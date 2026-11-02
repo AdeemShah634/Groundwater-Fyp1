@@ -73,11 +73,8 @@ ALIASES = {
     "jafarabad": "jaffarabad",
     "naseerabad": "nasirabad",
     "tamboo": "nasirabad",
-    "sohbatpur": "sohbatpur",
     "harnay": "harnai",
     "deragbugti": "derabugti",
-    "washuk": "washuk",
-    "lehri": "lehri",
     "hubchowki": "hub",
     "sorab": "surab",
     "shaheedsikandarabad": "surab",   # official district name; headquarters Surab (PBS calls it Surab)
@@ -222,7 +219,6 @@ def main():
         axis=1)
 
     res = res.drop(columns=["key"]).sort_values("district")
-    res["block_area"] = res.pbs_block.map(block_area)
     for c in ["area_km2_map", "pop_density_per_km2", "tubewells_per_100_km2", "tubewells_per_10k_people"]:
         res[c] = res[c].round(2)
     cols = ["district", "pbs_district", "area_km2_map", "area_km2_pbs", "population_2023", "tubewells_total",
@@ -238,7 +234,7 @@ def main():
 
     # --- notes ---------------------------------------------------------------
     blocks = res[res.shares_pbs_figures_with != ""]
-    res["block_area"] = res.pbs_block.map(block_area) if "pbs_block" in res else res.area_km2_map
+    res["block_area"] = res.pbs_block.map(block_area)
     big_diff = res[(res.block_area - res.area_km2_pbs).abs() / res.block_area > 0.2]
     est = res[res.tubewells_estimated == 1]
     lines = [
