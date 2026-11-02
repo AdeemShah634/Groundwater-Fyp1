@@ -52,6 +52,7 @@ Run from the project root, with Docker Desktop running.
 | Container restarted | All 35 rows still present |
 | Raw files in `CHECKSUMS.txt` | 9 of 9 match |
 | Tests | 81 passed (52 from earlier parts, 29 new) |
+| Fresh download from GitHub, rerun | 81 tests passed; 9 of 9 raw fingerprints match; no files changed by the run; no `.env` or `.venv` |
 
 ### Comparison of the CSV files with the PBS PDFs
 
