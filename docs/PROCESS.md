@@ -137,3 +137,68 @@ No obsolete files were found to delete.
 - In a fresh download, rerunning the cleaning made Git report the data quality report as changed. Its content was identical; only line endings differed. `.gitattributes` now also protects `docs/reports/*.md`.
 
 **Next:** Part 2 — PostgreSQL + PostGIS in Docker.
+
+## Part 02 — PostgreSQL + PostGIS in Docker (2 November 2026)
+
+**Why:** The data layer of the proposal's architecture, supporting Objectives 1 and 2. Every later part reads from or writes to this database.
+
+**What was done:**
+1. Ran the start checks: Docker running, port 5432 free, 26 tests passing.
+2. Asked how to handle the missing GAUL codes. Syed chose to leave `gaul_code` empty with v2 files.
+3. Added SQLAlchemy, psycopg and GeoAlchemy2 to `requirements.txt`.
+4. Generated a random password into the git-ignored `.env`, and wrote `.env.example` and `docker-compose.yml`.
+5. Started the database and confirmed PostgreSQL 17.5 with PostGIS 3.5.2.
+6. Wrote `core/db.py`, added row-preparing functions to `core/clean.py`, and wrote tests alongside.
+7. Loaded the data, measured six simplification settings, and chose 0.001 degrees.
+8. Restarted the container and read the data directly with `psql`, without project code.
+9. Ran the dead-code checks, wrote the documents, committed and pushed.
+
+**Commands to reproduce:**
+```powershell
+Copy-Item .env.example .env   # then replace both CHANGE_ME values with the same long random password
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+docker compose up -d --wait
+.\.venv\Scripts\python.exe -m core.db
+.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe -m vulture core scripts tests --min-confidence 80
+```
+
+**Results:**
+
+| Item | Result |
+|---|---|
+| Tables | `districts` 35 rows, `groundwater_monthly` 9,800 rows, `rainfall_monthly` 9,800 rows |
+| Stored values against the CSV text | Exactly identical |
+| Shapes | 35 valid MultiPolygon, EPSG:4326 |
+| `grace_gap` = 1 | 385 rows |
+| Flags in `groundwater_monthly` | 9,765 `ok`, 35 `unverified_completeness` |
+| Total area from PostGIS | 346,003.5 km² |
+| Boundaries | 158 KB simplified, 608 KB full; target under 300 KB |
+| Largest area change from simplifying | 0.19% |
+| Load time | 1.4 seconds |
+| Container stopped and restarted | All rows still present |
+| Tests | 52 passed |
+| Raw files in `CHECKSUMS.txt` | 9 of 9 match |
+
+**Decisions:**
+
+| Decision | Reason | Alternative considered |
+|---|---|---|
+| Leave `gaul_code` empty with v2 files (Syed's decision) | v2 files have no codes and no calculation needs them | Export v3 files first |
+| Create only the 3 tables this part fills | The other 9 belong to later parts | Create all 12 now |
+| Read `.env` with plain Python | `python-dotenv` is not in section 4 | Ask to add it |
+| Separate test database | Tests rebuild tables and must never touch real data | Test against the real database |
+| One transaction with a check before saving | A failed load leaves the old data untouched | Separate steps |
+| Add `geom_simplified` | Section 7b asks to store the simplified version once | Simplify on each request |
+| Tolerance 0.001 degrees | Measured: 158 KB, 0.19% largest area change, about 10 km² overlap | 0.005 degrees: 60 KB, 1.04%, about 149 km² |
+
+**Removed / changed:**
+- No dead code was found to remove.
+- `core/clean.py`: the district numbering inside `build_combined` moved into `district_ids()`, so `build_district_rows` can share it. The 26 Part 1 tests still pass.
+
+**Problems met and how they were solved:**
+- The first tolerance, 0.005 degrees, was chosen without measuring. It passed every test but caused about 149 km² of overlap between neighbouring districts. Measuring six values led to 0.001 degrees.
+- The first run log showed long decimal numbers such as `607.5800781250000000`. The size calculation now returns ordinary numbers.
+- PostGIS gives a total area of 346,003.5 km², not the 346,510 km² in CLAUDE.md. The difference is 0.15% and comes from the sphere used by `prepare_demand_data.py` and the ellipsoid used by PostGIS. Both are recorded, and Part 3 must state which it uses.
+
+**Next:** Part 3 — Demand data.

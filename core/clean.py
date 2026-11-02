@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 import pandas as pd
-from shapely.geometry import shape
+from shapely.geometry import MultiPolygon, Polygon, shape
 
 from core import config
 
@@ -126,6 +126,11 @@ def build_flags(monthly, value_column, completeness_column, minimum_complete):
     return flags.mask(monthly[value_column].isna(), config.FLAG_MISSING)
 
 
+def district_ids():
+    """Return {district name: district_id}, numbered alphabetically from 1."""
+    return {name: position for position, name in enumerate(config.DISTRICT_NAMES, start=1)}
+
+
 def build_combined(groundwater, rainfall):
     """Take validated groundwater and rainfall tables; return the 8-column combined table, sorted."""
     groundwater = groundwater.assign(gws_flag=build_flags(
@@ -135,8 +140,7 @@ def build_combined(groundwater, rainfall):
 
     combined = groundwater[["district", "month", "gws_mm", "gws_flag"]].merge(
         rainfall[["district", "month", "rain_mm", "rain_flag"]], on=["district", "month"], validate="one_to_one")
-    district_ids = {name: position for position, name in enumerate(config.DISTRICT_NAMES, start=1)}
-    combined["district_id"] = combined["district"].map(district_ids)
+    combined["district_id"] = combined["district"].map(district_ids())
     combined["grace_gap"] = combined["month"].between(
         config.GRACE_GAP_FIRST_MONTH, config.GRACE_GAP_LAST_MONTH).astype(int)
     return combined.sort_values(["district_id", "month"], ignore_index=True)[COMBINED_COLUMNS]
@@ -172,6 +176,44 @@ def validate_boundaries(path=config.DISTRICTS_GEOJSON):
     types = pd.Series([feature["geometry"]["type"] for feature in features]).value_counts().to_dict()
     version = "v3" if "gaul2_code" in features[0]["properties"] else "v2"
     return {"version": version, "features": len(features), "geometry_types": types}
+
+
+def to_multipolygon(geometry):
+    """Take a Polygon or MultiPolygon; return a MultiPolygon, so every district has the same shape type."""
+    return MultiPolygon([geometry]) if isinstance(geometry, Polygon) else geometry
+
+
+def build_district_rows(path=config.DISTRICTS_GEOJSON):
+    """Take the GeoJSON path; return one dict per district, in district_id order, ready for the database.
+
+    The geometry is returned as WKT, a text form of a shape. v2 files have no GAUL codes, so gaul_code
+    stays None rather than being filled from another source.
+    """
+    features = json.loads(Path(path).read_text(encoding="utf-8"))["features"]
+    ids = district_ids()
+    rows = []
+    for feature in features:
+        properties = feature["properties"]
+        code = properties.get("gaul2_code")
+        rows.append({
+            "district_id": ids[properties["district"]],
+            "name": properties["district"],
+            "gaul_code": None if code is None else str(code),
+            "geometry_wkt": to_multipolygon(shape(feature["geometry"])).wkt,
+        })
+    return sorted(rows, key=lambda row: row["district_id"])
+
+
+def split_combined(path=config.COMBINED_CSV):
+    """Take the combined CSV path; return (groundwater, rainfall) tables shaped for the database."""
+    combined = pd.read_csv(path)
+    # The database stores each month as its first day
+    combined["month"] = pd.to_datetime(combined["month"] + "-01").dt.date
+    groundwater = combined[["district_id", "month", "gws_mm", "grace_gap", "gws_flag"]].rename(
+        columns={"gws_flag": "quality_flag"})
+    rainfall = combined[["district_id", "month", "rain_mm", "rain_flag"]].rename(
+        columns={"rain_flag": "quality_flag"})
+    return groundwater, rainfall
 
 
 # --- PBS demand files (checked here, prepared in Part 3) ---

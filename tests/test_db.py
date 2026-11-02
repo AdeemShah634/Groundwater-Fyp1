@@ -1,0 +1,181 @@
+"""Tests for core/db.py. They use a separate test database, so the real data is never touched.
+
+The database must be running: if these fail to connect, open Docker Desktop and run docker compose up -d.
+"""
+
+import csv
+import datetime
+
+import pandas as pd
+import pytest
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import IntegrityError
+
+from core import clean, config, db
+
+EXPECTED_ROWS = 9_800
+GRACE_GAP_ROWS = 385
+
+
+@pytest.fixture(scope="module")
+def test_url():
+    """Return the test database's address, built from the real one by changing only the database name."""
+    return make_url(db.read_database_url()).set(database=config.TEST_DATABASE_NAME)
+
+
+@pytest.fixture(scope="module")
+def summary(test_url):
+    """Load the real project files into the test database; return the load's summary."""
+    return db.load_database(test_url)
+
+
+@pytest.fixture
+def connection(test_url, summary):
+    """Give a test a connection to the loaded test database, and undo anything the test writes."""
+    engine = db.get_engine(test_url)
+    with engine.connect() as open_connection:
+        yield open_connection
+        open_connection.rollback()
+    engine.dispose()
+
+
+# --- Settings ---
+
+def test_url_is_read_from_env_file(tmp_path, monkeypatch):
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    env_file = tmp_path / ".env"
+    env_file.write_text("OTHER=1\nDATABASE_URL=postgresql+psycopg://a:b@host/name\n", encoding="utf-8")
+    assert db.read_database_url(env_file) == "postgresql+psycopg://a:b@host/name"
+
+
+def test_environment_variable_wins_over_env_file(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", "from-environment")
+    env_file = tmp_path / ".env"
+    env_file.write_text("DATABASE_URL=from-file\n", encoding="utf-8")
+    assert db.read_database_url(env_file) == "from-environment"
+
+
+def test_missing_url_stops_with_clear_error(tmp_path, monkeypatch):
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    with pytest.raises(db.DatabaseSettingsError, match="DATABASE_URL not found"):
+        db.read_database_url(tmp_path / "no_such_file")
+
+
+def test_tests_never_use_the_real_database(test_url):
+    assert test_url.database == config.TEST_DATABASE_NAME
+    assert test_url.database != make_url(db.read_database_url()).database
+
+
+# --- What was stored ---
+
+def test_row_counts(summary):
+    assert summary["districts"] == 35
+    assert summary["groundwater_rows"] == EXPECTED_ROWS
+    assert summary["rainfall_rows"] == EXPECTED_ROWS
+
+
+def test_district_ids_are_alphabetical(connection):
+    stored = db.read_districts(connection)
+    assert stored["district_id"].tolist() == list(range(1, 36))
+    assert stored["name"].tolist() == sorted(config.DISTRICT_NAMES)
+
+
+def test_gaul_codes_stay_empty_with_v2_files(summary):
+    assert summary["gaul_codes"] == 0
+
+
+@pytest.mark.parametrize("table, value_column, flag_column, raw_column", [
+    (db.groundwater_monthly, "gws_mm", "gws_flag", "gws_mm"),
+    (db.rainfall_monthly, "rain_mm", "rain_flag", "rain_mm"),
+])
+def test_stored_values_exactly_match_the_csv_text(connection, table, value_column, flag_column, raw_column):
+    """Python's csv reader is used on purpose: it shares no code with the path that loaded the data."""
+    with open(config.COMBINED_CSV, encoding="utf-8", newline="") as csv_file:
+        expected = [(int(row["district_id"]), row["month"], float(row[raw_column]), row[flag_column])
+                    for row in csv.DictReader(csv_file)]
+    stored = db.read_monthly(connection, table)
+    found = [(row.district_id, row.month.strftime("%Y-%m"), getattr(row, value_column), row.quality_flag)
+             for row in stored.itertuples()]
+    assert found == expected
+
+
+def test_months_are_stored_as_first_day_of_month(connection):
+    stored = db.read_monthly(connection, db.rainfall_monthly)
+    assert stored["month"].iloc[0] == datetime.date(2003, 2, 1)
+    assert stored["month"].iloc[-1] == datetime.date(2026, 5, 1)
+    assert {month.day for month in stored["month"]} == {1}
+
+
+def test_grace_gap_rows(summary):
+    assert summary["grace_gap_rows"] == GRACE_GAP_ROWS
+
+
+# --- Map shapes ---
+
+def test_all_shapes_are_valid_multipolygons_in_longitude_latitude(summary):
+    assert summary["valid_shapes"] == 35
+    assert summary["valid_simplified_shapes"] == 35
+    assert summary["multipolygons"] == 35
+    assert summary["correct_srid"] == 35
+
+
+def test_total_area_agrees_with_the_verified_figure(summary):
+    assert summary["total_area_km2"] == pytest.approx(
+        config.MAP_TOTAL_AREA_KM2, rel=config.MAP_AREA_TOLERANCE_PERCENT / 100)
+
+
+def test_simplified_boundaries_are_small_and_lighter_than_full_detail(summary):
+    assert summary["simplified_boundaries_kb"] < config.MAX_BOUNDARIES_KB
+    assert summary["simplified_boundaries_kb"] < summary["full_boundaries_kb"]
+
+
+def test_simplifying_barely_changes_any_district_area(summary):
+    assert summary["largest_area_change_percent"] < config.MAX_SIMPLIFIED_AREA_CHANGE_PERCENT
+
+
+def test_required_indexes_exist(summary):
+    assert "idx_districts_geom" in summary["indexes"]
+    assert "groundwater_monthly_pkey" in summary["indexes"]
+    assert "rainfall_monthly_pkey" in summary["indexes"]
+
+
+# --- Protection ---
+
+def test_database_rejects_a_district_that_does_not_exist(connection):
+    row = pd.DataFrame([{"district_id": 99, "month": datetime.date(2003, 2, 1), "rain_mm": 1.0,
+                         "quality_flag": "ok"}])
+    with pytest.raises(IntegrityError):
+        db.insert_rows(connection, db.rainfall_monthly, row)
+
+
+def test_database_rejects_a_duplicate_district_month(connection):
+    row = pd.DataFrame([{"district_id": 1, "month": datetime.date(2003, 2, 1), "rain_mm": 1.0,
+                         "quality_flag": "ok"}])
+    with pytest.raises(IntegrityError):
+        db.insert_rows(connection, db.rainfall_monthly, row)
+
+
+def test_empty_value_is_stored_as_null_and_stays_flagged(connection):
+    row = pd.DataFrame([{"district_id": 1, "month": datetime.date(1999, 1, 1), "rain_mm": float("nan"),
+                         "quality_flag": config.FLAG_MISSING}])
+    db.insert_rows(connection, db.rainfall_monthly, row)
+    stored = db.read_monthly(connection, db.rainfall_monthly).iloc[0]
+    assert stored["month"] == datetime.date(1999, 1, 1)
+    assert pd.isna(stored["rain_mm"])
+    assert stored["quality_flag"] == config.FLAG_MISSING
+
+
+def test_failed_load_keeps_the_old_data(test_url, summary, tmp_path):
+    short_csv = tmp_path / "short.csv"
+    pd.read_csv(config.COMBINED_CSV).iloc[:-1].to_csv(short_csv, index=False)
+    with pytest.raises(clean.DataValidationError, match="rainfall_rows: expected 9800, found 9799"):
+        db.load_database(test_url, combined_csv=short_csv)
+
+    engine = db.get_engine(test_url)
+    with engine.connect() as open_connection:
+        assert db.database_summary(open_connection)["rainfall_rows"] == EXPECTED_ROWS
+    engine.dispose()
+
+
+def test_loading_twice_gives_the_same_result(test_url, summary):
+    assert db.load_database(test_url) == summary

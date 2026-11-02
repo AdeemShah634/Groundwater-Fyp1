@@ -1,9 +1,12 @@
 """Tests for core/clean.py: small made-up tables prove each check catches its problem, then the real files."""
 
+import datetime
 import json
 
 import pandas as pd
 import pytest
+from shapely.geometry import MultiPolygon, Polygon
+from shapely.wkt import loads as load_wkt
 
 from core import clean, config
 
@@ -228,3 +231,41 @@ def test_wrong_population_total_is_rejected(tmp_path):
     population.to_csv(changed_file, index=False)
     with pytest.raises(clean.DataValidationError, match="population total"):
         clean.check_demand_files(population_csv=changed_file)
+
+
+# --- Preparing rows for the database ---
+
+def test_polygon_becomes_multipolygon_with_the_same_shape():
+    square = Polygon([(66, 28), (67, 28), (67, 29), (66, 29)])
+    converted = clean.to_multipolygon(square)
+    assert isinstance(converted, MultiPolygon)
+    assert converted.equals(square)
+
+
+def test_multipolygon_is_left_unchanged():
+    shapes = MultiPolygon([Polygon([(66, 28), (67, 28), (67, 29)]), Polygon([(68, 28), (69, 28), (69, 29)])])
+    assert clean.to_multipolygon(shapes) is shapes
+
+
+def test_real_district_rows_are_in_id_order_and_all_multipolygons():
+    rows = clean.build_district_rows()
+    assert [row["district_id"] for row in rows] == list(range(1, 36))
+    assert [row["name"] for row in rows] == list(config.DISTRICT_NAMES)
+    assert all(load_wkt(row["geometry_wkt"]).geom_type == "MultiPolygon" for row in rows)
+    assert all(row["gaul_code"] is None for row in rows)
+
+
+def test_gaul_code_is_kept_when_a_v3_file_has_one(tmp_path):
+    ring = [[66, 28], [67, 28], [67, 29], [66, 29], [66, 28]]
+    path = tmp_path / "v3.geojson"
+    path.write_text(json.dumps({"type": "FeatureCollection", "features": [{
+        "type": "Feature", "properties": {"district": "Quetta", "gaul2_code": 12345},
+        "geometry": {"type": "Polygon", "coordinates": [ring]}}]}), encoding="utf-8")
+    assert clean.build_district_rows(path)[0]["gaul_code"] == "12345"
+
+
+def test_split_combined_gives_each_table_its_own_columns_and_real_dates():
+    groundwater, rainfall = clean.split_combined()
+    assert list(groundwater.columns) == ["district_id", "month", "gws_mm", "grace_gap", "quality_flag"]
+    assert list(rainfall.columns) == ["district_id", "month", "rain_mm", "quality_flag"]
+    assert groundwater["month"].iloc[0] == datetime.date(2003, 2, 1)

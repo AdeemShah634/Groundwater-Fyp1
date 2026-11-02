@@ -65,3 +65,21 @@ PBS_DISTRICT_WITHOUT_TUBEWELLS = "Sohbatpur"
 
 # --- Report ---
 LARGEST_JUMPS_TO_REPORT = 5
+
+# --- Database ---
+ENV_FILE = PROJECT_ROOT / ".env"
+MAINTENANCE_DATABASE = "postgres"  # PostgreSQL's built-in database, used only to create other databases
+TEST_DATABASE_NAME = "groundwater_test"  # Tests use this one, so they can never touch the real data
+MAP_SRID = 4326  # The code for longitude/latitude coordinates (EPSG:4326)
+SQUARE_METRES_PER_KM2 = 1_000_000
+
+# --- Map shapes ---
+# Total map area recorded when the boundaries were verified (29 Oct 2026); PostGIS must agree with it
+MAP_TOTAL_AREA_KM2 = 346_510
+MAP_AREA_TOLERANCE_PERCENT = 0.5
+# How far a simplified border may move from the real one, in degrees (0.001 degree is about 100 m here).
+# Chosen by measurement: docs/parts/part-02-postgres-postgis.md compares the values tried.
+SIMPLIFY_TOLERANCE_DEGREES = 0.001
+MAX_SIMPLIFIED_AREA_CHANGE_PERCENT = 0.5
+GEOJSON_DECIMALS = 4  # Decimal places sent to the website; 4 is about 10 m
+MAX_BOUNDARIES_KB = 300
