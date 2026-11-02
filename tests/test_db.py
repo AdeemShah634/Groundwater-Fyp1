@@ -11,10 +11,12 @@ import pytest
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError
 
-from core import clean, config, db
+from core import analysis, clean, config, db
 
 EXPECTED_ROWS = 9_800
 GRACE_GAP_ROWS = 385
+TREND_ROWS = 105  # 35 districts x 3 measures
+EVIDENCE_TEST_ROWS = 8  # 4 tests + test 1 again without 8 districts + 3 for the geography check
 
 
 @pytest.fixture(scope="module")
@@ -169,6 +171,65 @@ def test_missing_demand_file_keeps_the_old_data(test_url, summary, tmp_path):
     engine.dispose()
 
 
+# --- Trends and evidence tests ---
+
+def test_trend_and_evidence_row_counts(summary):
+    assert summary["trend_rows"] == TREND_ROWS
+    assert summary["evidence_test_rows"] == EVIDENCE_TEST_ROWS
+
+
+def test_stored_trends_equal_a_fresh_calculation(connection):
+    groundwater, rainfall = clean.split_combined()
+    pd.testing.assert_frame_equal(db.read_trends(connection), analysis.build_trend_rows(groundwater, rainfall))
+
+
+def test_stored_evidence_tests_equal_a_fresh_calculation(connection):
+    groundwater, rainfall = clean.split_combined()
+    trend_rows = analysis.build_trend_rows(groundwater, rainfall)
+    latitudes = analysis.district_latitudes(clean.build_district_rows())
+    expected = analysis.build_evidence_rows(trend_rows, clean.build_demand_rows(), latitudes)
+    pd.testing.assert_frame_equal(db.read_evidence_tests(connection), expected)
+
+
+def test_every_district_has_all_three_trend_measures(connection):
+    stored = db.read_trends(connection)
+    assert (stored.groupby("variable")["district_id"].nunique() == 35).all()
+    assert set(stored["variable"]) == {config.VARIABLE_GROUNDWATER, config.VARIABLE_RAINFALL_ANNUAL,
+                                       config.VARIABLE_RAINFALL_MONTHLY}
+
+
+def test_database_rejects_a_second_trend_for_the_same_district_and_measure(connection):
+    row = db.read_trends(connection).iloc[[0]]
+    with pytest.raises(IntegrityError):
+        db.insert_rows(connection, db.trends, row)
+
+
+def test_database_rejects_a_trend_for_a_district_that_does_not_exist(connection):
+    row = db.read_trends(connection).iloc[[0]].assign(district_id=99)
+    with pytest.raises(IntegrityError):
+        db.insert_rows(connection, db.trends, row)
+
+
+def test_database_rejects_a_second_copy_of_an_evidence_test(connection):
+    row = db.read_evidence_tests(connection).iloc[[0]]
+    with pytest.raises(IntegrityError):
+        db.insert_rows(connection, db.evidence_tests, row)
+
+
+def test_failed_load_keeps_the_old_trends_and_tests(test_url, summary, tmp_path):
+    short_csv = tmp_path / "short.csv"
+    pd.read_csv(config.COMBINED_CSV).iloc[:-1].to_csv(short_csv, index=False)
+    with pytest.raises(clean.DataValidationError):
+        db.load_database(test_url, combined_csv=short_csv)
+
+    engine = db.get_engine(test_url)
+    with engine.connect() as open_connection:
+        kept = db.database_summary(open_connection)
+    engine.dispose()
+    assert kept["trend_rows"] == TREND_ROWS
+    assert kept["evidence_test_rows"] == EVIDENCE_TEST_ROWS
+
+
 # --- Map shapes ---
 
 def test_all_shapes_are_valid_multipolygons_in_longitude_latitude(summary):
@@ -197,6 +258,8 @@ def test_required_indexes_exist(summary):
     assert "groundwater_monthly_pkey" in summary["indexes"]
     assert "rainfall_monthly_pkey" in summary["indexes"]
     assert "demand_pkey" in summary["indexes"]
+    assert "trends_pkey" in summary["indexes"]
+    assert "evidence_tests_pkey" in summary["indexes"]
 
 
 # --- Protection ---

@@ -7,6 +7,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 RAW_DIR = PROJECT_ROOT / "data" / "raw"
 PROCESSED_DIR = PROJECT_ROOT / "data" / "processed"
 REPORTS_DIR = PROJECT_ROOT / "docs" / "reports"
+FIGURES_DIR = PROJECT_ROOT / "docs" / "figures"
 
 GROUNDWATER_CSV = RAW_DIR / "balochistan_groundwater_monthly.csv"
 RAINFALL_CSV = RAW_DIR / "balochistan_rainfall_monthly.csv"
@@ -18,6 +19,7 @@ CHECKSUMS_FILE = RAW_DIR / "CHECKSUMS.txt"
 COMBINED_CSV = PROCESSED_DIR / "combined_monthly.csv"
 DEMAND_CSV = PROCESSED_DIR / "demand_by_district.csv"
 DATA_QUALITY_REPORT = REPORTS_DIR / "part-01-data-quality.md"
+TREND_REPORT = REPORTS_DIR / "part-04-trends.md"
 
 # --- Districts: exact map spelling, alphabetical, so district_id = position + 1 ---
 DISTRICT_NAMES = (
@@ -66,6 +68,63 @@ PBS_DISTRICT_WITHOUT_TUBEWELLS = "Sohbatpur"
 
 # --- Report ---
 LARGEST_JUMPS_TO_REPORT = 5
+
+# --- Trends ---
+MONTHS_PER_YEAR = 12
+SIGNIFICANCE_LEVEL = 0.05  # A p-value below this is called significant, in the trend tests and the evidence test
+WETTEST_MONTHS = 3  # Used only to show how unevenly rain falls through the year
+
+# Values of trends.variable. Rainfall has two: whole-year totals decide evidence test 3 (Syed's decision in Part 4);
+# the monthly slope uses groundwater's method and is shown beside it, because the two give different answers.
+VARIABLE_GROUNDWATER = "groundwater"
+VARIABLE_RAINFALL_ANNUAL = "rainfall_annual"
+VARIABLE_RAINFALL_MONTHLY = "rainfall_monthly"
+
+# --- Evidence test ---
+# Values of evidence_tests.test_name
+TEST_TUBEWELLS = "groundwater_slope_vs_tubewells_per_100_km2"
+TEST_POPULATION = "groundwater_slope_vs_population_per_km2"
+TEST_RAINFALL_ANNUAL = "groundwater_slope_vs_rainfall_annual_slope"
+TEST_RAINFALL_MONTHLY = "groundwater_slope_vs_rainfall_monthly_slope"
+# The geography check, beyond the three tests in CLAUDE.md (Syed approved it in Part 4)
+TEST_SLOPE_LATITUDE = "groundwater_slope_vs_latitude"
+TEST_TUBEWELLS_LATITUDE = "tubewells_per_100_km2_vs_latitude"
+TEST_TUBEWELLS_HOLDING_LATITUDE = "groundwater_slope_vs_tubewells_holding_latitude_fixed"
+
+# Map and PBS areas differ by more than 20% here (CLAUDE.md section 3), so test 1 is repeated without them
+BOUNDARY_MISMATCH_DISTRICTS = ("Kalat", "Kharan", "Killa Abdullah", "Killa Saifullah", "Mastung",
+                               "Shaheed Sikandarabad", "Sherani", "Zhob")
+
+# Size words for a correlation, whichever its sign (Cohen's common guide)
+MODERATE_CORRELATION = 0.3
+STRONG_CORRELATION = 0.5
+
+# GRACE series are meaningful only over regions at least about this large (Humphrey, Rodell and Eicker review, page 9)
+GRACE_MEANINGFUL_AREA_KM2 = 200_000
+LARGEST_DISTRICT_AREA_KM2 = 44_468  # Chagai, on the map
+
+# The only wording allowed for this finding, and only under the rule in analysis.over_extraction_wording_allowed
+OVER_EXTRACTION_SENTENCE = ("Districts with more tubewells are losing groundwater faster while rainfall shows no "
+                            "matching pattern — consistent with over-extraction.")
+
+# --- Charts ---
+SOURCE_LINE = "Source: NASA GLDAS-2.2 GRACE-DA, CHIRPS, PBS"
+CHART_SIZE_INCHES = (8, 5)
+CHART_DPI = 150
+CHART_SURFACE = "#fcfcfb"
+CHART_TEXT = "#0b0b0b"
+CHART_TEXT_SECONDARY = "#52514e"
+CHART_GRID = "#e1e0d9"
+CHART_AXIS = "#c3c2b7"
+CHART_POINT_SIZE = 42
+CHART_POINT = "#2a78d6"
+CHART_POINT_FLAGGED = "#eb6834"  # This pair was checked with a colour-blindness validator; shape also differs
+FASTEST_FALLING_TO_LABEL = 5
+HIGHEST_VALUES_TO_LABEL = 2
+# Where a point's name may go, tried in this order: right, left, above, below (shift in points, then alignment)
+CHART_NAME_POSITIONS = ((6, 0, "left", "center"), (-6, 0, "right", "center"),
+                        (0, 7, "center", "bottom"), (0, -7, "center", "top"))
+CHART_POINT_CLEARANCE_PIXELS = 4
 
 # --- Database ---
 ENV_FILE = PROJECT_ROOT / ".env"

@@ -11,11 +11,11 @@ from pathlib import Path
 import pandas as pd
 from geoalchemy2 import Geometry
 from geoalchemy2.elements import WKTElement
-from sqlalchemy import (Column, Date, Double, ForeignKey, Integer, MetaData, SmallInteger, Table, Text, create_engine,
-                        select, text)
+from sqlalchemy import (Boolean, Column, Date, Double, ForeignKey, Integer, MetaData, SmallInteger, Table, Text,
+                        create_engine, select, text)
 from sqlalchemy.engine import make_url
 
-from core import clean, config
+from core import analysis, clean, config
 
 logger = logging.getLogger(__name__)
 
@@ -62,6 +62,26 @@ demand = Table(
     Column("tubewells_estimated", SmallInteger, nullable=False),
     Column("shares_pbs_figures_with", Text),  # Empty unless PBS counts this district inside another
     Column("pct_individually_owned", Double),  # Empty where PBS has no figure (Sohbatpur); never zero
+)
+
+# variable names the measure: config.VARIABLE_GROUNDWATER, _RAINFALL_ANNUAL or _RAINFALL_MONTHLY
+trends = Table(
+    "trends", metadata,
+    Column("district_id", SmallInteger, ForeignKey("districts.district_id"), primary_key=True, autoincrement=False),
+    Column("variable", Text, primary_key=True),
+    Column("sen_slope_mm_per_year", Double, nullable=False),
+    Column("mk_p_value", Double, nullable=False),
+    Column("trend", Text, nullable=False),
+)
+
+# One test can appear twice: on all districts, and again without the boundary-mismatch ones
+evidence_tests = Table(
+    "evidence_tests", metadata,
+    Column("test_name", Text, primary_key=True),
+    Column("n_districts", SmallInteger, nullable=False),
+    Column("spearman_rho", Double, nullable=False),
+    Column("p_value", Double, nullable=False),
+    Column("excludes_boundary_mismatch", Boolean, primary_key=True),
 )
 
 
@@ -153,6 +173,19 @@ def read_demand(connection):
     return pd.DataFrame(rows)
 
 
+def read_trends(connection):
+    """Return one row per district per measure, sorted by district and measure."""
+    rows = connection.execute(select(trends).order_by(trends.c.district_id, trends.c.variable)).mappings().all()
+    return pd.DataFrame(rows)
+
+
+def read_evidence_tests(connection):
+    """Return one row per evidence test, sorted by test name, with the all-districts version first."""
+    rows = connection.execute(select(evidence_tests).order_by(
+        evidence_tests.c.test_name, evidence_tests.c.excludes_boundary_mismatch)).mappings().all()
+    return pd.DataFrame(rows)
+
+
 def database_summary(connection):
     """Return the key facts about what is stored, as a dict, for the load check, tests and the run log."""
     shapes = connection.execute(text("""
@@ -181,16 +214,21 @@ def database_summary(connection):
                COUNT(pct_individually_owned) AS districts_with_ownership
         FROM demand
     """)).mappings().one()
+    trend_rows = connection.execute(text("SELECT COUNT(*) FROM trends")).scalar()
+    evidence_test_rows = connection.execute(text("SELECT COUNT(*) FROM evidence_tests")).scalar()
     indexes = connection.execute(text("""
         SELECT indexname FROM pg_indexes
-        WHERE tablename IN ('districts', 'groundwater_monthly', 'rainfall_monthly', 'demand') ORDER BY indexname
+        WHERE tablename IN ('districts', 'groundwater_monthly', 'rainfall_monthly', 'demand', 'trends',
+                            'evidence_tests')
+        ORDER BY indexname
     """)).scalars().all()
-    return {**shapes, **groundwater, "rainfall_rows": rainfall_rows, **demand_counts, "indexes": list(indexes)}
+    return {**shapes, **groundwater, "rainfall_rows": rainfall_rows, **demand_counts, "trend_rows": trend_rows,
+            "evidence_test_rows": evidence_test_rows, "indexes": list(indexes)}
 
 
 # --- Checking a load before it is kept ---
 
-def load_problems(connection, groundwater, rainfall, demand_rows):
+def load_problems(connection, groundwater, rainfall, demand_rows, trend_rows, evidence_rows):
     """Take what should have been stored; return a list of differences from what really was (empty = good)."""
     summary = database_summary(connection)
     district_count = len(config.DISTRICT_NAMES)
@@ -216,6 +254,10 @@ def load_problems(connection, groundwater, rainfall, demand_rows):
         problems.append("stored rainfall rows differ from the combined table")
     if not read_demand(connection).equals(demand_rows):
         problems.append("stored demand rows differ from the demand file")
+    if not read_trends(connection).equals(trend_rows):
+        problems.append("stored trends differ from the calculated ones")
+    if not read_evidence_tests(connection).equals(evidence_rows):
+        problems.append("stored evidence tests differ from the calculated ones")
     return problems
 
 
@@ -233,6 +275,9 @@ def load_database(database_url=None, districts_geojson=config.DISTRICTS_GEOJSON,
     district_rows = clean.build_district_rows(districts_geojson)
     groundwater, rainfall = clean.split_combined(combined_csv)
     demand_rows = clean.build_demand_rows(demand_csv)
+    # A rebuild drops every table, so the results worked out from these rows are stored again with them
+    trend_rows = analysis.build_trend_rows(groundwater, rainfall)
+    evidence_rows = analysis.build_evidence_rows(trend_rows, demand_rows, analysis.district_latitudes(district_rows))
 
     create_database_if_missing(database_url)
     engine = get_engine(database_url)
@@ -245,7 +290,9 @@ def load_database(database_url=None, districts_geojson=config.DISTRICTS_GEOJSON,
             insert_rows(connection, groundwater_monthly, groundwater)
             insert_rows(connection, rainfall_monthly, rainfall)
             insert_rows(connection, demand, demand_rows)
-            problems = load_problems(connection, groundwater, rainfall, demand_rows)
+            insert_rows(connection, trends, trend_rows)
+            insert_rows(connection, evidence_tests, evidence_rows)
+            problems = load_problems(connection, groundwater, rainfall, demand_rows, trend_rows, evidence_rows)
             if problems:
                 raise clean.DataValidationError("Database load: " + "; ".join(problems))
             return database_summary(connection)

@@ -266,3 +266,76 @@ docker compose up -d --wait
 - A stray command waited for input and hung the dead-code check. It was stopped, and the check was rerun in full.
 
 **Next:** Part 4 — Trends, rainfall deficit & evidence test.
+
+## Part 04 — Trends, rainfall deficit & evidence test (3 November 2026)
+
+**Why:** Objective 4. It provides the depletion rate and rainfall deficit for the composite risk index in Part 6, and the evidence test required by CLAUDE.md section 3.
+
+**What was done:**
+1. Ran the start checks: database healthy, 81 tests passing. Read the source of `pymannkendall` to see how it treats the part-year at the end of the record.
+2. Ran a read-only trial in a temporary folder. It showed that evidence test 3 gives opposite answers depending on how the rainfall slope is calculated, and that groundwater trends follow a north-south line.
+3. Gave Syed the plan and asked which rainfall measure should decide test 3. Syed chose whole-year totals and approved the plan.
+4. Added SciPy, pymannkendall and matplotlib, then wrote `core/analysis.py` and `core/plots.py`, with tests alongside.
+5. Checked the limits of the data against published sources, and added them to the report.
+6. Added the `trends` and `evidence_tests` tables to `core/db.py`, so a rebuild restores them.
+7. Rebuilt the real database and read it back with `psql`.
+8. Broke a temporary copy of the project in 10 ways to prove the tests catch mistakes.
+9. Ran the dead-code checks, wrote the documents, committed and pushed.
+
+**Commands to reproduce:**
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+docker compose up -d --wait
+.\.venv\Scripts\python.exe -m core.analysis
+.\.venv\Scripts\python.exe -m core.db
+.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe -m vulture core scripts tests --min-confidence 80
+```
+
+**Results:**
+
+| Item | Result |
+|---|---|
+| Groundwater, Seasonal Mann-Kendall | 21 significant falls, 4 significant rises, 10 no significant trend |
+| Groundwater, corrected test | 10 significant falls, 0 significant rises (9 to 12 and 0 to 1 across the 12 possible starting months) |
+| Fastest fall | Sherani, -1.034 mm/year |
+| Rainfall, whole-year totals | 0 significant falls, 7 significant rises, 28 no significant trend |
+| Rainfall deficit, June 2025 to May 2026 | Driest Panjgur (percentile 32.6); wettest Jhal Magsi and Kachhi (89.1) |
+| Test 1, tubewells | rho -0.447, p 0.007, significant; without the 8 districts rho -0.420, p 0.029, significant |
+| Test 2, population | rho -0.105, p 0.547, not significant |
+| Test 3, whole-year rainfall (decides) | rho +0.550, p < 0.001, significant |
+| Test 3, monthly rainfall (for comparison) | rho +0.134, p 0.443, not significant |
+| Over-extraction sentence | Not allowed by the rule, because whole-year rainfall also matches |
+| Geography check | Groundwater vs latitude rho -0.855; tubewells vs latitude rho +0.501; tubewell link with latitude held fixed rho -0.042, p 0.815 |
+| `trends` / `evidence_tests` rows | 105 / 8 |
+| Slopes and p-values against plain Python by hand | Match for all 35 districts and all 3 measures |
+| Deliberate breaks caught | 10 of 10 |
+| Raw files in `CHECKSUMS.txt` | 9 of 9 match |
+| Tests | 164 passed |
+
+**Decisions:**
+
+| Decision | Reason | Alternative considered |
+|---|---|---|
+| Whole-year rainfall totals decide test 3 (Syed chose; Claude recommended) | CLAUDE.md does not define "rainfall Sen's slope", and the two ways disagree. The monthly slope barely reflects the wet months, and test 3 needs a fair measure of rainfall. Chosen after seeing both results, so both are reported | The monthly slope, which would have allowed the sentence |
+| Add the geography check | It goes beyond CLAUDE.md, but leaving it out would mislead | A suggestion only |
+| Keep the Seasonal test as the main result and show the corrected count beside it | CLAUDE.md names the Seasonal test; it is overconfident here | Replace it |
+| The wording rule also needs test 1 to be negative | A significant positive result would make the sentence false | The two conditions as written |
+| Same June-May window each year for the rainfall deficit | Matches the stress levels' method; windows do not overlap | Rolling totals |
+| Do not store the deficit until Part 6 | CLAUDE.md section 10 has no place for it before `risk_index` | A new table |
+
+**Removed / changed:**
+- Removed the 8-district list from `tests/test_demand.py`; it now lives only in `core/config.py`. No other dead code was found.
+- `core/db.py`: `load_problems`, `load_database` and `database_summary` now also handle the two new tables.
+
+**Problems met and how they were solved:**
+- Test 3 flipped with the rainfall measure, and CLAUDE.md does not define it. Work stopped and Syed was asked.
+- A test found a real bug: if the newest month were empty for every district, `twelve_month_totals` quietly dropped that window and treated the year before as the latest. It now removes only the months at the start that cannot fill a year, and an empty newest window stops the run.
+- The wording rule returned NumPy's own True/False type, which failed a test. It now returns a plain value.
+- District names overlapped on the charts. A small rule now places each name where it covers no other name, point or edge.
+- The published review could not be read through the web fetcher, and this computer has no PDF viewer. A PDF reader was installed in the temporary folder only, and the review was read from there.
+- Two temporary scripts failed, one on a character the Windows console cannot print and one on a Python 3.11 syntax limit. Both were corrected. Neither is part of the project.
+- A shell command to append this entry was rejected for a quoting error before it changed anything. The entry was then added with the editing tool.
+- Some new lines were over the project's 120-character limit. They were wrapped, and the tests rerun.
+
+**Next:** Part 5 — Forecasting & validation.

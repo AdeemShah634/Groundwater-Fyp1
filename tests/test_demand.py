@@ -15,8 +15,6 @@ SIBI_BLOCK_AREA_KM2 = 3290.10 + 4972.42  # Lehri + Sibi map areas
 # Table 8.11 and Table 8.12 each add up to this; the PBS printed total is 147,477 because of rounding
 PBS_TUBEWELLS_SUM = 147_476
 SOHBATPUR_ESTIMATE = 45  # Jaffarabad 98 tubewells / 1,703.72 km2 x Sohbatpur 788.21 km2 = 45.3
-BOUNDARY_MISMATCH_DISTRICTS = ("Kalat", "Kharan", "Killa Abdullah", "Killa Saifullah", "Mastung",
-                               "Shaheed Sikandarabad", "Sherani", "Zhob")
 
 
 def run_script(outdir, **arguments):
@@ -114,7 +112,7 @@ def test_total_area_is_the_verified_map_figure(demand):
 
 def test_notes_list_the_boundary_mismatches_and_the_ownership_decision(output_folder):
     notes = (output_folder / "demand_data_notes.md").read_text(encoding="utf-8")
-    for district in BOUNDARY_MISMATCH_DISTRICTS:
+    for district in config.BOUNDARY_MISMATCH_DISTRICTS:
         assert f"{district} (map" in notes
     assert "never added to the tubewell count" in notes
 
