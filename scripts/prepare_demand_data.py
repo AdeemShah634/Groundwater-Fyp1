@@ -7,6 +7,7 @@ that lines up exactly with the district map used everywhere else in the project.
 Inputs (official PBS sources, already converted to CSV):
   - balochistan_population_census_2023.csv   (PBS 7th Population & Housing Census 2023, Table 1)
   - balochistan_tubewells_agri_census_2024.csv (PBS Agricultural Census 2024, Balochistan Table 8.11)
+  - balochistan_tubewell_ownership_agri_census_2024.csv (PBS Agricultural Census 2024, Balochistan Table 8.12)
   - balochistan_districts.geojson             (the project's district boundary map, FAO GAUL 2024)
 
 Output:
@@ -29,11 +30,11 @@ The five known problems are handled here, the same way every run:
      -> population_year and tubewell_year columns make this explicit; they are
         used as fixed "extraction pressure" inputs, never as a time series.
 
-Run from the project root:
-    python prepare_demand_data.py --geojson data/raw/balochistan_districts.geojson \
-        --population data/raw/balochistan_population_census_2023.csv \
-        --tubewells data/raw/balochistan_tubewells_agri_census_2024.csv \
-        --outdir data/processed
+Table 8.12 counts the SAME tubewells as Table 8.11, split by owner. Only its
+pct_individually_owned column is read, so no tubewell can be counted twice.
+
+Run from the project root (file locations come from core/config.py):
+    python -m scripts.prepare_demand_data
 """
 
 import argparse
@@ -44,6 +45,8 @@ import sys
 from pathlib import Path
 
 import pandas as pd
+
+from core import config
 
 # ---------------------------------------------------------------------------
 # District name matching
@@ -147,10 +150,11 @@ def load_map(path):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--geojson", required=True)
-    ap.add_argument("--population", required=True)
-    ap.add_argument("--tubewells", required=True)
-    ap.add_argument("--outdir", required=True)
+    ap.add_argument("--geojson", default=config.DISTRICTS_GEOJSON)
+    ap.add_argument("--population", default=config.POPULATION_CSV)
+    ap.add_argument("--tubewells", default=config.TUBEWELLS_CSV)
+    ap.add_argument("--ownership", default=config.OWNERSHIP_CSV)
+    ap.add_argument("--outdir", default=config.PROCESSED_DIR)
     a = ap.parse_args()
     out = Path(a.outdir)
     out.mkdir(parents=True, exist_ok=True)
@@ -158,8 +162,10 @@ def main():
     m, name_key = load_map(a.geojson)
     pop = pd.read_csv(a.population)
     tw = pd.read_csv(a.tubewells)
+    own = pd.read_csv(a.ownership)
     pop["key"] = pop["district"].map(norm)
     tw["key"] = tw["district"].map(norm)
+    own["key"] = own["district"].map(norm)
 
     # --- 1. name matching -------------------------------------------------
     block_members = {mem for mems in COMBINED_BLOCKS.values() for mem in mems}
@@ -187,6 +193,7 @@ def main():
     pbs = pop[["key", "district", "area_sq_km", "population_2023"]].rename(
         columns={"district": "pbs_district", "area_sq_km": "area_km2_pbs"})
     pbs = pbs.merge(tw[["key", "tubewells_total"]], on="key", how="left")
+    pbs = pbs.merge(own[["key", "pct_individually_owned"]], on="key", how="left")
     pbs["block_area_km2_map"] = pbs.key.map(block_area)
 
     # --- 2. Sohbatpur estimate --------------------------------------------
@@ -208,7 +215,8 @@ def main():
     pbs_idx = pbs.set_index("key")
     res = m.copy()
     for col in ["pbs_district", "area_km2_pbs", "population_2023", "tubewells_total", "tubewells_estimated",
-                "pop_density_per_km2", "tubewells_per_100_km2", "tubewells_per_10k_people"]:
+                "pop_density_per_km2", "tubewells_per_100_km2", "tubewells_per_10k_people",
+                "pct_individually_owned"]:
         res[col] = res.pbs_block.map(pbs_idx[col])
 
     # --- 5. snapshot years ------------------------------------------------
@@ -223,14 +231,17 @@ def main():
         res[c] = res[c].round(2)
     cols = ["district", "pbs_district", "area_km2_map", "area_km2_pbs", "population_2023", "tubewells_total",
             "pop_density_per_km2", "tubewells_per_100_km2", "tubewells_per_10k_people",
-            "tubewells_estimated", "shares_pbs_figures_with", "population_year", "tubewell_year"]
-    res[cols].to_csv(out / "demand_by_district.csv", index=False)
+            "tubewells_estimated", "shares_pbs_figures_with", "pct_individually_owned",
+            "population_year", "tubewell_year"]
+    res[cols].to_csv(out / "demand_by_district.csv", index=False, lineterminator="\n")
 
     # --- checks -------------------------------------------------------------
     assert res.district.is_unique, "a map district appears twice"
     assert res.population_2023.notna().all(), "population missing for a district"
     assert res.tubewells_total.notna().all(), "tubewells missing for a district"
     assert len(res) == len(m), "row count differs from the map"
+    no_ownership = res.loc[res.pct_individually_owned.isna(), "district"].map(norm)
+    assert set(no_ownership) == set(TUBEWELL_PROXY), f"ownership missing for: {sorted(no_ownership)}"
 
     # --- notes ---------------------------------------------------------------
     blocks = res[res.shares_pbs_figures_with != ""]
@@ -246,6 +257,8 @@ def main():
         "- Population: Pakistan Bureau of Statistics, 7th Population & Housing Census 2023, Table 1 (Balochistan districts).",
         "- Tubewells: Pakistan Bureau of Statistics, Agricultural Census 2024, Balochistan Table 8.11 "
         "(Tubewells and Lift Pumps by Type of Operating Power).",
+        "- Tubewell ownership: Pakistan Bureau of Statistics, Agricultural Census 2024, Balochistan Table 8.12 "
+        "(Private Tubewells and Lift Pumps by Type of Ownership).",
         "",
         "## Decisions",
         "1. **Districts combined by PBS:** " + (", ".join(sorted(set(blocks.shares_pbs_figures_with))) or "none") +
@@ -261,13 +274,18 @@ def main():
                               for r in big_diff.itertuples()) or "none") + ".",
         "5. **Snapshots:** population is 2023, tubewells are 2024. Used as fixed extraction-pressure inputs, "
         "not as a time series.",
+        "6. **Ownership is context only.** Table 8.12 counts the same tubewells as Table 8.11, so it is never added "
+        "to the tubewell count; only `pct_individually_owned` is carried forward. Districts combined by PBS share "
+        "the block's percentage. Districts with no figure stay empty, never zero: " +
+        ", ".join(res.loc[res.pct_individually_owned.isna(), "district"]) + ".",
     ]
-    (out / "demand_data_notes.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (out / "demand_data_notes.md").write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
 
     print(f"OK: {len(res)} districts written to {out/'demand_by_district.csv'}")
     print(f"Combined blocks: {sorted(set(blocks.shares_pbs_figures_with)) or 'none'}")
     print(f"Estimated tubewells: {list(est.district) or 'none'}")
     print(f"Area differences >20% vs PBS: {list(big_diff.district) or 'none'}")
+    print(f"No ownership figure: {list(res.loc[res.pct_individually_owned.isna(), 'district'])}")
 
 
 if __name__ == "__main__":

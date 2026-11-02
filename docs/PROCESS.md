@@ -203,3 +203,65 @@ docker compose up -d --wait
 - PostGIS gives a total area of 346,003.5 km², not the 346,510 km² in CLAUDE.md. The difference is 0.15% and comes from the sphere used by `prepare_demand_data.py` and the ellipsoid used by PostGIS. Both are recorded, and Part 3 must state which it uses.
 
 **Next:** Part 3 — Demand data.
+
+## Part 03 — Demand data (2 November 2026)
+
+**Why:** The demand part of Objective 1. It provides the inputs for the evidence test (Part 4) and the extraction-pressure score of the composite risk index (Part 6, Objective 4).
+
+**What was done:**
+1. Ran the start checks: database healthy, 52 tests passing. Ran the demand script into a temporary folder to see its output before changing anything.
+2. Compared the PBS CSV files with the PBS PDFs.
+3. Gave Syed the plan, and Syed approved it, including the change to `prepare_demand_data.py`.
+4. Changed the script to read `pct_individually_owned` from Table 8.12 and take its file locations from `core/config.py`, then ran it.
+5. Added `build_demand_rows` to `core/clean.py` and the `demand` table to `core/db.py`, so a rebuild restores it. Wrote tests alongside.
+6. Broke the code on purpose in three ways to prove the tests catch mistakes, then restored it.
+7. Rebuilt the real database, read it back with `psql`, and restarted the container.
+8. Ran the dead-code checks, wrote the documents, committed and pushed.
+
+**Commands to reproduce:**
+```powershell
+docker compose up -d --wait
+.\.venv\Scripts\python.exe -m scripts.prepare_demand_data
+.\.venv\Scripts\python.exe -m core.db
+.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe -m vulture core scripts tests --min-confidence 80
+```
+
+**Results:**
+
+| Item | Result |
+|---|---|
+| `demand` rows | 35 |
+| Population, each PBS district counted once | 14,894,402, equal to the PBS total |
+| Tubewells, each PBS district counted once | 147,476 (PBS prints 147,477); 147,521 with Sohbatpur's estimate of 45 |
+| Province-wide individually owned tubewells | 91.9% |
+| `pct_individually_owned` | 34 districts filled; Sohbatpur empty, never zero |
+| Earlier output columns compared with a run before the changes | Exactly identical |
+| Stored values against the CSV text | Exactly identical |
+| Container restarted | All rows still present |
+| Raw files in `CHECKSUMS.txt` | 9 of 9 match |
+| Tests | 81 passed |
+
+**Decisions:**
+
+| Decision | Reason | Alternative considered |
+|---|---|---|
+| Add the ownership column inside `prepare_demand_data.py` (Syed approved) | CLAUDE.md says demand data is prepared only by this script | A separate step in `core/clean.py` |
+| Read only the percentage from Table 8.12 | Its tubewells are the same as Table 8.11's, so counts must never be added | Read all columns |
+| Per-km² figures use the script's sphere area | CLAUDE.md says not to re-implement the script. Both areas give the same ranking order for all 35 districts, and a test keeps this true | PostGIS's area |
+| Keep the PBS PDFs as evidence | They are PBS's own tables; a download would add raw files | Download the `.xlsx` files |
+| Include demand in `load_database` | A rebuild drops every table it defines | A separate load command |
+
+**Removed / changed:**
+- No dead code was found to remove.
+- `scripts/prepare_demand_data.py`: new ownership column, file locations from `core/config.py`, fixed line endings and a corrected run command. Its earlier output columns did not change.
+- `core/db.py`: `load_problems` and `load_database` now also handle demand.
+- `.gitattributes`: added `data/processed/*.md -text`.
+
+**Problems met and how they were solved:**
+- The first automatic comparison with the PBS PDFs matched few rows. The PDFs' text layers shift or jumble rows, so it could not rely on labels. Table 8.12 was then confirmed by labels (30 automatically, 3 by eye) and Table 8.11 by neighbouring figures (33 of 33). Table 1 could only be confirmed by each figure existing in the PDF, and this limit is recorded.
+- An edit helper stopped on its own check because of the backslashes in the script's old run command, and wrote nothing. That block was then edited directly.
+- A `sed` command put a real line break inside a line of code, causing a syntax error on the next run. The line was corrected, and the output was compared with the earlier trial.
+- A stray command waited for input and hung the dead-code check. It was stopped, and the check was rerun in full.
+
+**Next:** Part 4 — Trends, rainfall deficit & evidence test.

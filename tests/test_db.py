@@ -72,6 +72,7 @@ def test_row_counts(summary):
     assert summary["districts"] == 35
     assert summary["groundwater_rows"] == EXPECTED_ROWS
     assert summary["rainfall_rows"] == EXPECTED_ROWS
+    assert summary["demand_rows"] == 35
 
 
 def test_district_ids_are_alphabetical(connection):
@@ -110,6 +111,64 @@ def test_grace_gap_rows(summary):
     assert summary["grace_gap_rows"] == GRACE_GAP_ROWS
 
 
+# --- Demand ---
+
+def test_stored_demand_exactly_matches_the_csv_text(connection):
+    """Python's csv reader is used on purpose: it shares no code with the path that loaded the data."""
+    ids = clean.district_ids()
+    with open(config.DEMAND_CSV, encoding="utf-8", newline="") as csv_file:
+        expected = sorted(
+            (ids[row["district"]], int(row["population_2023"]), int(float(row["tubewells_total"])),
+             float(row["pop_density_per_km2"]), float(row["tubewells_per_100_km2"]), int(row["tubewells_estimated"]),
+             row["shares_pbs_figures_with"] or None,
+             float(row["pct_individually_owned"]) if row["pct_individually_owned"] else None)
+            for row in csv.DictReader(csv_file))
+    stored = db.read_demand(connection).astype(object)
+    assert list(stored.where(stored.notna(), None).itertuples(index=False, name=None)) == expected
+
+
+def test_sohbatpur_is_flagged_and_its_ownership_is_null_not_zero(connection, summary):
+    assert summary["districts_with_estimated_tubewells"] == 1
+    assert summary["districts_with_ownership"] == 34
+    stored = db.read_demand(connection).set_index("district_id")
+    sohbatpur = stored.loc[config.DISTRICT_NAMES.index("Sohbatpur") + 1]
+    assert sohbatpur["tubewells_estimated"] == 1
+    assert pd.isna(sohbatpur["pct_individually_owned"])
+
+
+def test_either_area_measure_gives_the_same_district_ranking(connection):
+    """The per-km2 figures use the demand script's area; this proves PostGIS's area would rank districts the same."""
+    stored = db.read_demand(connection).merge(db.read_districts(connection), on="district_id")
+    in_sibi_block = stored["shares_pbs_figures_with"].notna()
+    block_area = stored["area_km2"].where(~in_sibi_block, stored.loc[in_sibi_block, "area_km2"].sum())
+    postgis_density = stored["population_2023"] / block_area
+    postgis_tubewells = stored["tubewells_total"] / block_area * 100
+    assert postgis_density.rank().equals(stored["pop_density_per_km2"].rank())
+    assert postgis_tubewells.rank().equals(stored["tubewells_per_100_km2"].rank())
+
+
+def test_database_rejects_demand_for_a_district_that_does_not_exist(connection):
+    row = clean.build_demand_rows().iloc[[0]].assign(district_id=99)
+    with pytest.raises(IntegrityError):
+        db.insert_rows(connection, db.demand, row)
+
+
+def test_database_rejects_a_second_demand_row_for_a_district(connection):
+    row = clean.build_demand_rows().iloc[[0]]
+    with pytest.raises(IntegrityError):
+        db.insert_rows(connection, db.demand, row)
+
+
+def test_missing_demand_file_keeps_the_old_data(test_url, summary, tmp_path):
+    with pytest.raises(clean.DataValidationError, match="prepare_demand_data"):
+        db.load_database(test_url, demand_csv=tmp_path / "no_such_file.csv")
+
+    engine = db.get_engine(test_url)
+    with engine.connect() as open_connection:
+        assert db.database_summary(open_connection)["demand_rows"] == 35
+    engine.dispose()
+
+
 # --- Map shapes ---
 
 def test_all_shapes_are_valid_multipolygons_in_longitude_latitude(summary):
@@ -137,6 +196,7 @@ def test_required_indexes_exist(summary):
     assert "idx_districts_geom" in summary["indexes"]
     assert "groundwater_monthly_pkey" in summary["indexes"]
     assert "rainfall_monthly_pkey" in summary["indexes"]
+    assert "demand_pkey" in summary["indexes"]
 
 
 # --- Protection ---

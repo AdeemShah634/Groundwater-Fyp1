@@ -2,3 +2,4 @@
 data/raw/** -text
 data/processed/*.csv -text
 docs/reports/*.md -text
+data/processed/*.md -text

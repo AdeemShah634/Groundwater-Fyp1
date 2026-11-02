@@ -16,6 +16,7 @@ TUBEWELLS_CSV = RAW_DIR / "balochistan_tubewells_agri_census_2024.csv"
 OWNERSHIP_CSV = RAW_DIR / "balochistan_tubewell_ownership_agri_census_2024.csv"
 CHECKSUMS_FILE = RAW_DIR / "CHECKSUMS.txt"
 COMBINED_CSV = PROCESSED_DIR / "combined_monthly.csv"
+DEMAND_CSV = PROCESSED_DIR / "demand_by_district.csv"
 DATA_QUALITY_REPORT = REPORTS_DIR / "part-01-data-quality.md"
 
 # --- Districts: exact map spelling, alphabetical, so district_id = position + 1 ---

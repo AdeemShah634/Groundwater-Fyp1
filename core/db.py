@@ -11,8 +11,8 @@ from pathlib import Path
 import pandas as pd
 from geoalchemy2 import Geometry
 from geoalchemy2.elements import WKTElement
-from sqlalchemy import (Column, Date, Double, ForeignKey, MetaData, SmallInteger, Table, Text, create_engine, select,
-                        text)
+from sqlalchemy import (Column, Date, Double, ForeignKey, Integer, MetaData, SmallInteger, Table, Text, create_engine,
+                        select, text)
 from sqlalchemy.engine import make_url
 
 from core import clean, config
@@ -49,6 +49,19 @@ rainfall_monthly = Table(
     Column("month", Date, primary_key=True),
     Column("rain_mm", Double),
     Column("quality_flag", Text, nullable=False),
+)
+
+# Fixed snapshots (population 2023, tubewells 2024), not a time series, so one row per district.
+demand = Table(
+    "demand", metadata,
+    Column("district_id", SmallInteger, ForeignKey("districts.district_id"), primary_key=True, autoincrement=False),
+    Column("population_2023", Integer, nullable=False),
+    Column("tubewells_total", Integer, nullable=False),
+    Column("pop_density_per_km2", Double, nullable=False),
+    Column("tubewells_per_100_km2", Double, nullable=False),
+    Column("tubewells_estimated", SmallInteger, nullable=False),
+    Column("shares_pbs_figures_with", Text),  # Empty unless PBS counts this district inside another
+    Column("pct_individually_owned", Double),  # Empty where PBS has no figure (Sohbatpur); never zero
 )
 
 
@@ -134,6 +147,12 @@ def read_monthly(connection, table):
     return pd.DataFrame(rows)
 
 
+def read_demand(connection):
+    """Return one row of demand figures per district, in district_id order."""
+    rows = connection.execute(select(demand).order_by(demand.c.district_id)).mappings().all()
+    return pd.DataFrame(rows)
+
+
 def database_summary(connection):
     """Return the key facts about what is stored, as a dict, for the load check, tests and the run log."""
     shapes = connection.execute(text("""
@@ -156,16 +175,22 @@ def database_summary(connection):
         SELECT COUNT(*) AS groundwater_rows, SUM(grace_gap) AS grace_gap_rows FROM groundwater_monthly
     """)).mappings().one()
     rainfall_rows = connection.execute(text("SELECT COUNT(*) FROM rainfall_monthly")).scalar()
+    demand_counts = connection.execute(text("""
+        SELECT COUNT(*) AS demand_rows,
+               SUM(tubewells_estimated) AS districts_with_estimated_tubewells,
+               COUNT(pct_individually_owned) AS districts_with_ownership
+        FROM demand
+    """)).mappings().one()
     indexes = connection.execute(text("""
         SELECT indexname FROM pg_indexes
-        WHERE tablename IN ('districts', 'groundwater_monthly', 'rainfall_monthly') ORDER BY indexname
+        WHERE tablename IN ('districts', 'groundwater_monthly', 'rainfall_monthly', 'demand') ORDER BY indexname
     """)).scalars().all()
-    return {**shapes, **groundwater, "rainfall_rows": rainfall_rows, "indexes": list(indexes)}
+    return {**shapes, **groundwater, "rainfall_rows": rainfall_rows, **demand_counts, "indexes": list(indexes)}
 
 
 # --- Checking a load before it is kept ---
 
-def load_problems(connection, groundwater, rainfall):
+def load_problems(connection, groundwater, rainfall, demand_rows):
     """Take what should have been stored; return a list of differences from what really was (empty = good)."""
     summary = database_summary(connection)
     district_count = len(config.DISTRICT_NAMES)
@@ -173,7 +198,7 @@ def load_problems(connection, groundwater, rainfall):
     expected_counts = {
         "districts": district_count, "valid_shapes": district_count, "valid_simplified_shapes": district_count,
         "multipolygons": district_count, "correct_srid": district_count,
-        "groundwater_rows": expected_rows, "rainfall_rows": expected_rows,
+        "groundwater_rows": expected_rows, "rainfall_rows": expected_rows, "demand_rows": district_count,
     }
     problems = [f"{name}: expected {expected}, found {summary[name]}"
                 for name, expected in expected_counts.items() if summary[name] != expected]
@@ -189,12 +214,15 @@ def load_problems(connection, groundwater, rainfall):
         problems.append("stored groundwater rows differ from the combined table")
     if not read_monthly(connection, rainfall_monthly).equals(rainfall):
         problems.append("stored rainfall rows differ from the combined table")
+    if not read_demand(connection).equals(demand_rows):
+        problems.append("stored demand rows differ from the demand file")
     return problems
 
 
 # --- Run everything ---
 
-def load_database(database_url=None, districts_geojson=config.DISTRICTS_GEOJSON, combined_csv=config.COMBINED_CSV):
+def load_database(database_url=None, districts_geojson=config.DISTRICTS_GEOJSON, combined_csv=config.COMBINED_CSV,
+                  demand_csv=config.DEMAND_CSV):
     """Rebuild the tables from the project's files; return database_summary, or stop and keep the old data.
 
     Everything happens in one transaction (an all-or-nothing unit of work). If any step or check fails,
@@ -204,6 +232,7 @@ def load_database(database_url=None, districts_geojson=config.DISTRICTS_GEOJSON,
     clean.validate_boundaries(districts_geojson)
     district_rows = clean.build_district_rows(districts_geojson)
     groundwater, rainfall = clean.split_combined(combined_csv)
+    demand_rows = clean.build_demand_rows(demand_csv)
 
     create_database_if_missing(database_url)
     engine = get_engine(database_url)
@@ -215,7 +244,8 @@ def load_database(database_url=None, districts_geojson=config.DISTRICTS_GEOJSON,
             compute_area_and_simplified_shapes(connection)
             insert_rows(connection, groundwater_monthly, groundwater)
             insert_rows(connection, rainfall_monthly, rainfall)
-            problems = load_problems(connection, groundwater, rainfall)
+            insert_rows(connection, demand, demand_rows)
+            problems = load_problems(connection, groundwater, rainfall, demand_rows)
             if problems:
                 raise clean.DataValidationError("Database load: " + "; ".join(problems))
             return database_summary(connection)
