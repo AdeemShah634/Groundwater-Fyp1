@@ -73,3 +73,65 @@ No obsolete files were found to delete.
 - The proposal mentions Mapbox, Flask and NASA POWER, which CLAUDE.md excludes. The approved proposal was left unchanged, and CLAUDE.md records the current decisions.
 
 **Next:** Part 1 — Data foundation (35 districts).
+
+## Part 01 — Data foundation (35 districts) (2 November 2026)
+
+**Why:** Objective 1 and the FYP-I deliverable "cleaned district-wise dataset": one checked table that every later part reads.
+
+**What was done:**
+1. Profiled the raw files read-only and confirmed they match CLAUDE.md.
+2. Read NASA's GLDAS-2 README for the GRACE gap months. It does not name them, so they were confirmed from a published review.
+3. Wrote `core/config.py` with every constant.
+4. Wrote `core/clean.py`: fingerprints, structure checks, flags, map checks, PBS checks, the combined table and the report.
+5. Wrote `tests/test_clean.py` alongside the code.
+6. Created `data/raw/CHECKSUMS.txt`, `data/processed/combined_monthly.csv` and `docs/reports/part-01-data-quality.md`.
+7. Ran the dead-code checks, wrote the documents, committed and pushed.
+
+**Commands to reproduce:**
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m core.clean
+.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe -m vulture core scripts tests --min-confidence 80
+```
+
+**Results:**
+
+| Item | Result |
+|---|---|
+| Combined table | 9,800 rows: 35 districts × 280 months |
+| Tests | 26 passed |
+| Saved values against raw text | Exactly identical for both value columns |
+| Raw files in `CHECKSUMS.txt` | 9 of 9 match; `git diff` shows no raw file changed |
+| `grace_gap` = 1 | 385 rows: 11 months × 35 districts |
+| Flags | 9,765 `ok`, 35 `unverified_completeness` (May 2026), in each flag column |
+| Empty or negative values | 0 |
+| Boundaries | 35 valid: 32 Polygon, 3 MultiPolygon |
+| Population total | 14,894,402 |
+| Tubewell total | 147,476, against CLAUDE.md's "about 147,477" |
+| Run time | About 0.2 seconds |
+
+**Decisions:**
+
+| Decision | Reason | Alternative considered |
+|---|---|---|
+| `grace_gap` = July 2017 to May 2018 | Stated in Humphrey, Rodell and Eicker's review; NASA's README does not name the months | Wait for the supervisor to confirm |
+| Flag only May 2026 as `unverified_completeness` | v2 files have no completeness columns, and CLAUDE.md records incomplete months as usually only the newest | Re-export v3 files |
+| Continue without `02_extract_earthengine_30plus.js` | Cleaning does not need it; the gap is stated in the report | Wait for the script |
+| Stop on structure problems, flag value problems | A wrong structure cannot be trusted; CLAUDE.md forbids silently fixing values | Drop or repair bad rows |
+| Never rewrite `CHECKSUMS.txt` automatically | A changed raw file must stop the run | Refresh it on every run |
+| Keep large groundwater jumps unflagged | Nothing shows they are errors; they are reported instead | Flag them as outliers |
+| Commit `combined_monthly.csv` | It is an FYP-I deliverable and only 0.63 MB | Keep it off GitHub |
+| Use `shapely` without GeoPandas for now | Only shape validity is needed; both are in section 4 | Install GeoPandas now |
+
+**Removed / changed:**
+- No dead code was found to remove.
+- During the build, `float_precision="round_trip"` was removed because pandas has deprecated it. The exact-text test shows values are still identical.
+- `.gitattributes` now also protects `data/processed/*.csv`.
+
+**Problems met and how they were solved:**
+- NASA's README PDF and the review PDF could not be read by the web tool. They were read with `pypdf`, installed only in a temporary folder and not added to the project.
+- Two research papers could not be opened: one showed a robot check and one refused the request. Neither is cited.
+- My first exact-values test compared the data with itself through the same loader, so it could not catch a change. It was replaced by a comparison of the original text.
+
+**Next:** Part 2 — PostgreSQL + PostGIS in Docker.
