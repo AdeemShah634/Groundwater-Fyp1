@@ -179,6 +179,7 @@ docker compose up -d --wait
 | Container stopped and restarted | All rows still present |
 | Tests | 52 passed |
 | Raw files in `CHECKSUMS.txt` | 9 of 9 match |
+| Fresh download from GitHub, rerun | 52 tests passed; 9 of 9 raw fingerprints match; no files changed by the run; no `.env` or `.venv` |
 
 **Decisions:**
 
