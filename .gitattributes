@@ -1,3 +1,4 @@
 # Raw data must stay byte-for-byte identical on every computer, so Git never converts its line endings
 data/raw/** -text
 data/processed/*.csv -text
+docs/reports/*.md -text

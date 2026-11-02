@@ -110,6 +110,7 @@ No obsolete files were found to delete.
 | Population total | 14,894,402 |
 | Tubewell total | 147,476, against CLAUDE.md's "about 147,477" |
 | Run time | About 0.2 seconds |
+| Fresh download from GitHub, rerun | 26 tests passed; 9 of 9 raw fingerprints match; `combined_monthly.csv` identical to the laptop's; no `.env` or `.venv` |
 
 **Decisions:**
 
@@ -133,5 +134,6 @@ No obsolete files were found to delete.
 - NASA's README PDF and the review PDF could not be read by the web tool. They were read with `pypdf`, installed only in a temporary folder and not added to the project.
 - Two research papers could not be opened: one showed a robot check and one refused the request. Neither is cited.
 - My first exact-values test compared the data with itself through the same loader, so it could not catch a change. It was replaced by a comparison of the original text.
+- In a fresh download, rerunning the cleaning made Git report the data quality report as changed. Its content was identical; only line endings differed. `.gitattributes` now also protects `docs/reports/*.md`.
 
 **Next:** Part 2 — PostgreSQL + PostGIS in Docker.
