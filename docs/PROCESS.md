@@ -42,6 +42,8 @@ winget install --id Python.Python.3.11 --exact --source winget --scope user
 | `pytest` | No tests ran, because no tests exist yet |
 | `prepare_demand_data.py` from its new location | Runs and writes 35 districts |
 | Output before and after dead-code removal | Byte-for-byte identical |
+| Push check | Laptop and GitHub on the same commit (`92a9a69`) |
+| Fresh download from GitHub | 21 files; all 9 raw files byte-identical; no `.env` or `.venv` |
 
 **Decisions:**
 
