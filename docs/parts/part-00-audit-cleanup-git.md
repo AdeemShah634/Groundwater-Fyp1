@@ -50,7 +50,27 @@ git log --oneline
 Twelve files were moved with identical SHA-256 fingerprints. The output of `prepare_demand_data.py` was byte-for-byte identical before and after dead-code removal.
 
 ## Decisions and why
-See the Decisions table in the Part 00 entry of `docs/PROCESS.md`.
+"Syed" means Syed Adeem Shah chose it directly. "Claude, in approved plan" means Claude proposed it and Syed approved the plan containing it. "Claude, during build" means it was not in the plan, and Syed was told when it was done.
+
+| Decision | Decided by | Reason | Alternative considered |
+|---|---|---|---|
+| Approve the Part 0 plan | Syed | Required before building | Change the plan |
+| Push `data/raw/` to the private repository | Syed | About 3 MB in total, largest file 1.35 MB; the database must be rebuildable from it | Keep raw data off GitHub |
+| Skip the `streamlit-prototype` branch | Syed | No copy of the prototype exists to keep | Supply a copy first |
+| Install Python 3.11 in `.venv` | Syed | CLAUDE.md requires 3.11; this keeps 3.13 untouched | Use 3.13 for Part 0 only |
+| Remove the three dead-code items from `scripts/prepare_demand_data.py` | Syed | They had no effect; the output stayed byte-for-byte identical | Leave the script unchanged |
+| Use commit email `adeemshah634@gmail.com` | Syed | Matches the existing GitHub commit | `adeemshah233@gmail.com` |
+| Build on the existing Initial commit | Claude, in approved plan | Keeps GitHub's history, so no force-push is needed | Overwrite GitHub's history |
+| Store the proposal in `docs/` | Claude, in approved plan | Section 6 has no set place for it | Leave it in the root folder |
+| Add `.gitattributes` for `data/raw/` | Claude, during build | CLAUDE.md forbids modifying raw data, and Git could otherwise change line endings when restoring files | Change Git's line-ending setting on each computer |
+
+### Dead code removed
+
+| Item | Why it was dead |
+|---|---|
+| Repeated `block_area` assignment | Overwritten before anything read it |
+| Unreachable `else` in the second `block_area` assignment | `pbs_block` is always present |
+| Aliases for `sohbatpur`, `washuk`, `lehri` | Each mapped a name to itself |
 
 ## Tests
 No automated tests exist yet, so `pytest` reports "no tests ran". This part has no calculation code of its own. The moved files were verified by fingerprint and the script by comparing its output.

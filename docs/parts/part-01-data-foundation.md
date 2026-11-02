@@ -46,7 +46,20 @@ Full results are in `docs/reports/part-01-data-quality.md`.
 | 6. Obsolete references | None in new files |
 
 ## Decisions and why
-See the Decisions table in the Part 01 entry of `docs/PROCESS.md`.
+"Syed" means Syed Adeem Shah chose it directly. "Claude, in approved plan" means Claude proposed it and Syed approved the plan containing it. "Claude, during build" means it was not in the plan, and Syed was told when it was done.
+
+| Decision | Decided by | Reason | Alternative considered |
+|---|---|---|---|
+| Approve the Part 1 plan | Syed | Required before building | Change the plan |
+| Set `grace_gap` to July 2017 to May 2018 | Syed | Stated in Humphrey, Rodell and Eicker's review; NASA's README does not name the months. The supervisor has not confirmed them yet | Wait for the supervisor to confirm |
+| Flag only May 2026 as `unverified_completeness` | Syed | v2 files have no completeness columns, and CLAUDE.md records incomplete months as usually only the newest | Re-export v3 files |
+| Continue without `02_extract_earthengine_30plus.js` | Syed | Cleaning does not need it; the gap is stated in the report | Add the script first |
+| Stop on structure problems, flag value problems | Claude, in approved plan | A wrong structure cannot be trusted; CLAUDE.md forbids silently fixing values | Drop or repair bad rows |
+| Never rewrite `CHECKSUMS.txt` automatically | Claude, in approved plan | A changed raw file must stop the run | Refresh it on every run |
+| Keep large groundwater jumps unflagged | Claude, in approved plan | Nothing shows they are errors; they are reported instead | Flag them as outliers |
+| Commit `combined_monthly.csv` | Claude, in approved plan | It is an FYP-I deliverable and only 0.63 MB | Keep it off GitHub |
+| Use `shapely` without GeoPandas for now | Claude, during build | Only shape validity is needed; both are in section 4 | Install GeoPandas now |
+| Protect `data/processed/*.csv` and `docs/reports/*.md` in `.gitattributes` | Claude, during build | A fresh download on Windows would otherwise get different line endings | Leave Git's default handling |
 
 ### How each kind of problem is handled
 
