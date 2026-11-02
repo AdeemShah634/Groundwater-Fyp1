@@ -13,6 +13,7 @@ Measure how groundwater and rainfall have changed in each district, how dry the 
 | `core/db.py` (changed) | Adds the `trends` and `evidence_tests` tables and their read functions. A rebuild now calculates and restores them, and compares what was stored with what was calculated |
 | `core/config.py` (changed) | Adds the significance level, variable and test names, the 8 boundary-mismatch districts, size words, the over-extraction sentence, chart settings and new paths |
 | `requirements.txt` (changed) | Adds SciPy, pymannkendall and matplotlib, all listed in CLAUDE.md section 4 |
+| `CLAUDE.md` (changed) | Section 3 now names whole-year totals as the rainfall measure for test 3, added with Syed's approval after the part was finished |
 | `docs/reports/part-04-trends.md` | The trend report, written by `core/analysis.py` |
 | `docs/figures/part-04-*.png` | Five charts, 409 KB in total |
 | `tests/test_analysis.py` | 75 tests needing no database |
@@ -156,7 +157,7 @@ This ran on a temporary copy of the project, never on the real files. The unbrok
 | Decision | Decided by | Reason | Alternative considered |
 |---|---|---|---|
 | Approve the Part 4 plan | Syed | Required before building | Change the plan |
-| Whole-year rainfall totals decide test 3 | Syed, asked by name; Claude recommended it | CLAUDE.md does not say how to calculate "rainfall Sen's slope", and the two ways give opposite answers. In a typical district 57% of the rain falls in its 3 wettest months, which the monthly slope barely reflects. Test 3 exists to rule rainfall out, so it needs a fair measure of rainfall. Chosen after both results were seen, so both are reported. It is the more cautious choice, because it does not allow the over-extraction sentence | The monthly slope, which uses groundwater's method and would have allowed the sentence |
+| Whole-year rainfall totals decide test 3 | Syed, asked by name; Claude recommended it | CLAUDE.md did not say how to calculate "rainfall Sen's slope", and the two ways give opposite answers. It now does, in section 3. In a typical district 57% of the rain falls in its 3 wettest months, which the monthly slope barely reflects. Test 3 exists to rule rainfall out, so it needs a fair measure of rainfall. Chosen after both results were seen, so both are reported. It is the more cautious choice, because it does not allow the over-extraction sentence | The monthly slope, which uses groundwater's method and would have allowed the sentence |
 | Store both rainfall measures in `trends` | Claude, in approved plan | The table allows it, and a reader can check both | Store one |
 | Compare the latest June-May total with the same window in each year | Claude, in approved plan | Follows the "Septembers vs Septembers" idea of the stress levels, and windows do not overlap | All rolling 12-month totals: 269 overlapping values, which order the districts similarly |
 | Do not store the rainfall deficit yet | Claude, in approved plan | CLAUDE.md section 10 has no column for it before `risk_index` in Part 6. `rainfall_deficit_rows` is ready for that part | Add a table not in the contract |

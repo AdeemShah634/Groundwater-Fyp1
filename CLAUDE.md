@@ -235,6 +235,11 @@ say "districts with more tubewells are losing groundwater faster while rainfall 
 pattern — consistent with over-extraction". Flag the 8 districts whose map and PBS boundaries differ
 (section 3) and repeat test (1) without them as a robustness check.
 
+**"Rainfall Sen's slope" in test (3)** means the Sen's slope (Mann-Kendall test) of whole-year rainfall
+totals: 12-month windows counted back from the newest month (June–May while the data ends in May).
+I decided this in Part 4, after seeing both results. The slope of monthly totals (Seasonal Mann-Kendall)
+gives a different answer, so it is reported beside it for comparison, but it never decides test (3).
+
 ### Updates (Objective 2: "updated as new satellite data becomes available")
 - `scripts/update_satellite_data.py` uses the **Earth Engine Python API** (`earthengine-api`) to pull
   any new months for groundwater and rainfall, then runs the full pipeline. One command.

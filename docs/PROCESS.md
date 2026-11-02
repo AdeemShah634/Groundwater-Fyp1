@@ -318,7 +318,7 @@ docker compose up -d --wait
 
 | Decision | Reason | Alternative considered |
 |---|---|---|
-| Whole-year rainfall totals decide test 3 (Syed chose; Claude recommended) | CLAUDE.md does not define "rainfall Sen's slope", and the two ways disagree. The monthly slope barely reflects the wet months, and test 3 needs a fair measure of rainfall. Chosen after seeing both results, so both are reported | The monthly slope, which would have allowed the sentence |
+| Whole-year rainfall totals decide test 3 (Syed chose; Claude recommended) | CLAUDE.md did not define "rainfall Sen's slope", and the two ways disagree. The monthly slope barely reflects the wet months, and test 3 needs a fair measure of rainfall. Chosen after seeing both results, so both are reported | The monthly slope, which would have allowed the sentence |
 | Add the geography check | It goes beyond CLAUDE.md, but leaving it out would mislead | A suggestion only |
 | Keep the Seasonal test as the main result and show the corrected count beside it | CLAUDE.md names the Seasonal test; it is overconfident here | Replace it |
 | The wording rule also needs test 1 to be negative | A significant positive result would make the sentence false | The two conditions as written |
@@ -328,9 +328,10 @@ docker compose up -d --wait
 **Removed / changed:**
 - Removed the 8-district list from `tests/test_demand.py`; it now lives only in `core/config.py`. No other dead code was found.
 - `core/db.py`: `load_problems`, `load_database` and `database_summary` now also handle the two new tables.
+- `CLAUDE.md` section 3: now names whole-year totals as the rainfall measure for test 3. Syed approved adding this after the part was finished.
 
 **Problems met and how they were solved:**
-- Test 3 flipped with the rainfall measure, and CLAUDE.md does not define it. Work stopped and Syed was asked.
+- Test 3 flipped with the rainfall measure, and CLAUDE.md did not define it. Work stopped and Syed was asked.
 - A test found a real bug: if the newest month were empty for every district, `twelve_month_totals` quietly dropped that window and treated the year before as the latest. It now removes only the months at the start that cannot fill a year, and an empty newest window stops the run.
 - The wording rule returned NumPy's own True/False type, which failed a test. It now returns a plain value.
 - District names overlapped on the charts. A small rule now places each name where it covers no other name, point or edge.

@@ -43,4 +43,3 @@ Last updated: 3 November 2026
 | Rainfall deficit is not stored yet | Part 6 | `analysis.rainfall_deficit_rows` is ready. `risk_index` stores its score. |
 | Months flagged `incomplete` | Part 7 | Part 4 uses every non-empty value, which is correct for v2 files. With v3 files the newest month may be `incomplete`, and `rainfall_deficit_rows` stops if the newest window has an empty month. Decide how to handle this. |
 | Importing `core.db` takes about 2.3 seconds | Parts 7-8 | `load_database` needs `core.analysis`, which loads SciPy and matplotlib. Part 7's pipeline could take over that call, so the API does not load them when it starts. |
-| Rainfall measure is not named in CLAUDE.md | Syed's decision | Syed chose whole-year totals for test 3 in Part 4. CLAUDE.md section 3 still says only "rainfall Sen's slope". |
