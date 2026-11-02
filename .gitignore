@@ -1,0 +1,14 @@
+# Secrets: real passwords and keys live only in .env and must never reach GitHub
+.env
+.env.*
+!.env.example
+
+# Python: rebuilt on any computer from requirements.txt
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Windows clutter
+Thumbs.db
+desktop.ini
