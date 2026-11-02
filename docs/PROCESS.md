@@ -312,6 +312,7 @@ docker compose up -d --wait
 | Deliberate breaks caught | 10 of 10 |
 | Raw files in `CHECKSUMS.txt` | 9 of 9 match |
 | Tests | 164 passed |
+| Fresh download from GitHub, in a new environment built from `requirements.txt` | 164 tests passed; 9 of 9 raw fingerprints match; `vulture` clean; no files changed by the run; no `.env` or `.venv` |
 
 **Decisions:**
 

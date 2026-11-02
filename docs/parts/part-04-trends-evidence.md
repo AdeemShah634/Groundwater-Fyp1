@@ -120,6 +120,8 @@ The whole-year result is steady under each change tried, and the wording rule's 
 | Second run of `python -m core.analysis` | Charts and report byte-identical |
 | Raw files in `CHECKSUMS.txt` | 9 of 9 match |
 | Tests | 164 passed (81 from earlier parts, 83 new) |
+| Container restarted | All `trends` and `evidence_tests` rows still present |
+| Fresh download from GitHub, in a new environment built from `requirements.txt` | 164 tests passed; 9 of 9 raw fingerprints match; `vulture` clean; no files changed by the run; no `.env` or `.venv` |
 
 ### Deliberately broken code, to test the tests
 
