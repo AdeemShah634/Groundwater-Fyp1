@@ -11,8 +11,8 @@ from pathlib import Path
 import pandas as pd
 from geoalchemy2 import Geometry
 from geoalchemy2.elements import WKTElement
-from sqlalchemy import (Boolean, Column, Date, Double, ForeignKey, Integer, MetaData, SmallInteger, Table, Text,
-                        create_engine, select, text)
+from sqlalchemy import (Boolean, Column, Date, DateTime, Double, ForeignKey, Integer, MetaData, PrimaryKeyConstraint,
+                        SmallInteger, Table, Text, create_engine, select, text)
 from sqlalchemy.engine import make_url
 
 from core import analysis, clean, config
@@ -82,6 +82,52 @@ evidence_tests = Table(
     Column("spearman_rho", Double, nullable=False),
     Column("p_value", Double, nullable=False),
     Column("excludes_boundary_mismatch", Boolean, primary_key=True),
+)
+
+# One row per future month for each model. Prophet's forecast is the one shown; the other two are kept so the
+# comparison can be checked. The key starts with (district_id, month), so it is also the index section 7b asks for.
+forecasts = Table(
+    "forecasts", metadata,
+    Column("district_id", SmallInteger, ForeignKey("districts.district_id"), nullable=False),
+    Column("model", Text, nullable=False),
+    Column("month", Date, nullable=False),
+    Column("horizon_month", SmallInteger, nullable=False),  # 1 to 60: months after trained_until
+    Column("yhat_mm", Double, nullable=False),
+    Column("lower_mm", Double),  # The 80% band is Prophet's; empty for the comparison models
+    Column("upper_mm", Double),
+    Column("trained_until", Date, nullable=False),
+    Column("run_at", DateTime(timezone=True), nullable=False),
+    PrimaryKeyConstraint("district_id", "month", "model"),
+)
+
+# Every forecast the backtest made, beside what really happened. origin is the cut-off: the last month the model
+# was allowed to see. The band is kept so the coverage in model_accuracy can be checked from these rows.
+backtest_results = Table(
+    "backtest_results", metadata,
+    Column("district_id", SmallInteger, ForeignKey("districts.district_id"), nullable=False),
+    Column("model", Text, nullable=False),
+    Column("origin", Date, nullable=False),
+    Column("month", Date, nullable=False),
+    Column("horizon_month", SmallInteger, nullable=False),
+    Column("predicted_mm", Double, nullable=False),
+    Column("lower_mm", Double),
+    Column("upper_mm", Double),
+    Column("actual_mm", Double, nullable=False),
+    PrimaryKeyConstraint("district_id", "month", "model", "origin"),
+)
+
+# used_for_tuning is part of the key: accuracy on the cut-offs that chose the settings is stored apart from the
+# accuracy that is reported, and must never be shown as if it were a fair measure.
+model_accuracy = Table(
+    "model_accuracy", metadata,
+    Column("district_id", SmallInteger, ForeignKey("districts.district_id"), nullable=False),
+    Column("model", Text, nullable=False),
+    Column("horizon_year", SmallInteger, nullable=False),  # 1 to 5
+    Column("rmse_mm", Double, nullable=False),
+    Column("mae_mm", Double, nullable=False),
+    Column("coverage_pct", Double),  # Only Prophet has a band
+    Column("used_for_tuning", Boolean, nullable=False),
+    PrimaryKeyConstraint("district_id", "model", "horizon_year", "used_for_tuning"),
 )
 
 
@@ -186,6 +232,46 @@ def read_evidence_tests(connection):
     return pd.DataFrame(rows)
 
 
+def read_forecasts(connection):
+    """Return every forecast row, sorted by district, model and month."""
+    rows = connection.execute(select(forecasts).order_by(
+        forecasts.c.district_id, forecasts.c.model, forecasts.c.month)).mappings().all()
+    stored = pd.DataFrame(rows)
+    # The database gives a time back in its own time-zone setting; UTC is the same on every computer
+    stored["run_at"] = stored["run_at"].dt.tz_convert("UTC")
+    return stored
+
+
+def read_backtest_results(connection):
+    """Return every backtest row, sorted by district, model, cut-off and month."""
+    rows = connection.execute(select(backtest_results).order_by(
+        backtest_results.c.district_id, backtest_results.c.model, backtest_results.c.origin,
+        backtest_results.c.month)).mappings().all()
+    return pd.DataFrame(rows)
+
+
+def read_model_accuracy(connection):
+    """Return every accuracy row, sorted by district, model and horizon year, with the reported cut-offs first."""
+    rows = connection.execute(select(model_accuracy).order_by(
+        model_accuracy.c.district_id, model_accuracy.c.model, model_accuracy.c.horizon_year,
+        model_accuracy.c.used_for_tuning)).mappings().all()
+    return pd.DataFrame(rows)
+
+
+def stored_rows(connection):
+    """Return {table name: every row now stored}, for the tables a load fills from pandas tables."""
+    return {
+        "groundwater_monthly": read_monthly(connection, groundwater_monthly),
+        "rainfall_monthly": read_monthly(connection, rainfall_monthly),
+        "demand": read_demand(connection),
+        "trends": read_trends(connection),
+        "evidence_tests": read_evidence_tests(connection),
+        "forecasts": read_forecasts(connection),
+        "backtest_results": read_backtest_results(connection),
+        "model_accuracy": read_model_accuracy(connection),
+    }
+
+
 def database_summary(connection):
     """Return the key facts about what is stored, as a dict, for the load check, tests and the run log."""
     shapes = connection.execute(text("""
@@ -216,20 +302,27 @@ def database_summary(connection):
     """)).mappings().one()
     trend_rows = connection.execute(text("SELECT COUNT(*) FROM trends")).scalar()
     evidence_test_rows = connection.execute(text("SELECT COUNT(*) FROM evidence_tests")).scalar()
+    # A backtest row is out of date if the real value it was scored against is no longer the stored one
+    forecasting = connection.execute(text("""
+        SELECT (SELECT COUNT(*) FROM forecasts) AS forecast_rows,
+               (SELECT COUNT(*) FROM model_accuracy) AS accuracy_rows,
+               COUNT(*) AS backtest_rows,
+               COUNT(*) FILTER (WHERE backtest.actual_mm IS DISTINCT FROM groundwater.gws_mm)
+                   AS backtest_rows_out_of_date
+        FROM backtest_results AS backtest
+        LEFT JOIN groundwater_monthly AS groundwater USING (district_id, month)
+    """)).mappings().one()
     indexes = connection.execute(text("""
-        SELECT indexname FROM pg_indexes
-        WHERE tablename IN ('districts', 'groundwater_monthly', 'rainfall_monthly', 'demand', 'trends',
-                            'evidence_tests')
-        ORDER BY indexname
-    """)).scalars().all()
+        SELECT indexname FROM pg_indexes WHERE tablename = ANY(:tables) ORDER BY indexname
+    """), {"tables": list(metadata.tables)}).scalars().all()
     return {**shapes, **groundwater, "rainfall_rows": rainfall_rows, **demand_counts, "trend_rows": trend_rows,
-            "evidence_test_rows": evidence_test_rows, "indexes": list(indexes)}
+            "evidence_test_rows": evidence_test_rows, **forecasting, "indexes": list(indexes)}
 
 
 # --- Checking a load before it is kept ---
 
-def load_problems(connection, groundwater, rainfall, demand_rows, trend_rows, evidence_rows):
-    """Take what should have been stored; return a list of differences from what really was (empty = good)."""
+def load_problems(connection, loaded):
+    """Take {table name: the rows that were loaded}; return a list of what is wrong with the result (empty = good)."""
     summary = database_summary(connection)
     district_count = len(config.DISTRICT_NAMES)
     expected_rows = district_count * len(clean.expected_months())
@@ -248,23 +341,27 @@ def load_problems(connection, groundwater, rainfall, demand_rows, trend_rows, ev
         problems.append(f"simplified boundaries are {summary['simplified_boundaries_kb']:.0f} KB")
     if summary["largest_area_change_percent"] > config.MAX_SIMPLIFIED_AREA_CHANGE_PERCENT:
         problems.append(f"simplifying changed a district's area by {summary['largest_area_change_percent']:.2f}%")
-    if not read_monthly(connection, groundwater_monthly).equals(groundwater):
-        problems.append("stored groundwater rows differ from the combined table")
-    if not read_monthly(connection, rainfall_monthly).equals(rainfall):
-        problems.append("stored rainfall rows differ from the combined table")
-    if not read_demand(connection).equals(demand_rows):
-        problems.append("stored demand rows differ from the demand file")
-    if not read_trends(connection).equals(trend_rows):
-        problems.append("stored trends differ from the calculated ones")
-    if not read_evidence_tests(connection).equals(evidence_rows):
-        problems.append("stored evidence tests differ from the calculated ones")
+    stored = stored_rows(connection)
+    problems += [f"stored {name} rows differ from the rows that were loaded"
+                 for name, rows in loaded.items() if not stored[name].equals(rows)]
+
+    # Forecast results are made by a separate, slow step, so they could belong to older data than the rest
+    newest_month = loaded["groundwater_monthly"]["month"].max()
+    trained_until = set(loaded["forecasts"]["trained_until"])
+    if trained_until != {newest_month}:
+        problems.append(f"forecasts were trained to {sorted(map(str, trained_until))} but the data ends on "
+                        f"{newest_month}: run python -m core.evaluate")
+    if summary["backtest_rows_out_of_date"]:
+        problems.append(f"{summary['backtest_rows_out_of_date']} backtest rows were scored against other "
+                        "groundwater values than the stored ones: run python -m core.evaluate")
     return problems
 
 
 # --- Run everything ---
 
 def load_database(database_url=None, districts_geojson=config.DISTRICTS_GEOJSON, combined_csv=config.COMBINED_CSV,
-                  demand_csv=config.DEMAND_CSV):
+                  demand_csv=config.DEMAND_CSV, forecast_csv=config.FORECAST_CSV, backtest_csv=config.BACKTEST_CSV,
+                  accuracy_csv=config.ACCURACY_CSV, forecast_run_file=config.FORECAST_RUN_FILE):
     """Rebuild the tables from the project's files; return database_summary, or stop and keep the old data.
 
     Everything happens in one transaction (an all-or-nothing unit of work). If any step or check fails,
@@ -278,6 +375,18 @@ def load_database(database_url=None, districts_geojson=config.DISTRICTS_GEOJSON,
     # A rebuild drops every table, so the results worked out from these rows are stored again with them
     trend_rows = analysis.build_trend_rows(groundwater, rainfall)
     evidence_rows = analysis.build_evidence_rows(trend_rows, demand_rows, analysis.district_latitudes(district_rows))
+    # Table name -> its rows, in the order they are inserted. The forecast results take minutes to make, so they
+    # are read from the files python -m core.evaluate wrote instead of being worked out again here.
+    loaded = {
+        "groundwater_monthly": groundwater,
+        "rainfall_monthly": rainfall,
+        "demand": demand_rows,
+        "trends": trend_rows,
+        "evidence_tests": evidence_rows,
+        "forecasts": clean.build_forecast_rows(forecast_csv, forecast_run_file),
+        "backtest_results": clean.build_backtest_rows(backtest_csv),
+        "model_accuracy": clean.build_accuracy_rows(accuracy_csv),
+    }
 
     create_database_if_missing(database_url)
     engine = get_engine(database_url)
@@ -287,12 +396,9 @@ def load_database(database_url=None, districts_geojson=config.DISTRICTS_GEOJSON,
             metadata.create_all(connection)
             insert_districts(connection, district_rows)
             compute_area_and_simplified_shapes(connection)
-            insert_rows(connection, groundwater_monthly, groundwater)
-            insert_rows(connection, rainfall_monthly, rainfall)
-            insert_rows(connection, demand, demand_rows)
-            insert_rows(connection, trends, trend_rows)
-            insert_rows(connection, evidence_tests, evidence_rows)
-            problems = load_problems(connection, groundwater, rainfall, demand_rows, trend_rows, evidence_rows)
+            for name, rows in loaded.items():
+                insert_rows(connection, metadata.tables[name], rows)
+            problems = load_problems(connection, loaded)
             if problems:
                 raise clean.DataValidationError("Database load: " + "; ".join(problems))
             return database_summary(connection)

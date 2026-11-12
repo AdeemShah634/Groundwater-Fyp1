@@ -21,6 +21,28 @@ def style_axes(axes):
     axes.tick_params(colors=config.CHART_TEXT_SECONDARY, labelsize=9, length=0)
 
 
+def new_chart():
+    """Return an empty chart, as (figure, axes), in the project's style."""
+    figure = Figure(figsize=config.CHART_SIZE_INCHES, layout="constrained", facecolor=config.CHART_SURFACE)
+    axes = figure.subplots()
+    style_axes(axes)
+    return figure, axes
+
+
+def add_titles(figure, axes, title, subtitle, note):
+    """Take a chart; add its title, the line under the title, and the source line with a note at the foot."""
+    axes.set_title(subtitle, loc="left", fontsize=9.5, color=config.CHART_TEXT_SECONDARY)
+    figure.suptitle(title, x=0.01, ha="left", fontsize=13, fontweight="bold", color=config.CHART_TEXT)
+    figure.supxlabel(f"{config.SOURCE_LINE}. {note}", x=0.01, ha="left", fontsize=7.5,
+                     color=config.CHART_TEXT_SECONDARY)
+
+
+def label_axes(axes, x_label, y_label):
+    """Take a chart's axes; name both, with units."""
+    axes.set_xlabel(x_label, color=config.CHART_TEXT_SECONDARY, fontsize=10)
+    axes.set_ylabel(y_label, color=config.CHART_TEXT_SECONDARY, fontsize=10)
+
+
 def name_points(figure, axes, inputs, named, x_column, y_column):
     """Take a finished chart and the rows to name; write each name where it covers no other name, point or edge.
 
@@ -52,9 +74,7 @@ def district_scatter(inputs, x_column, title, x_label, statistics, log_x=False):
     The boundary-mismatch districts differ in colour and in shape, so they can be told apart in black
     and white. Only the fastest-falling districts and the highest x values are named, to keep it readable.
     """
-    figure = Figure(figsize=config.CHART_SIZE_INCHES, layout="constrained", facecolor=config.CHART_SURFACE)
-    axes = figure.subplots()
-    style_axes(axes)
+    figure, axes = new_chart()
     slope = config.VARIABLE_GROUNDWATER
 
     groups = ((inputs[~inputs["boundary_mismatch"]], config.CHART_POINT, "o", "Map and PBS boundaries agree"),
@@ -68,18 +88,87 @@ def district_scatter(inputs, x_column, title, x_label, statistics, log_x=False):
         axes.set_xscale("log")
         axes.xaxis.set_major_formatter(FuncFormatter(lambda value, _: f"{value:g}"))
     axes.axhline(0, color=config.CHART_TEXT_SECONDARY, linewidth=0.8, zorder=2)
-    axes.set_xlabel(x_label, color=config.CHART_TEXT_SECONDARY, fontsize=10)
-    axes.set_ylabel("Groundwater trend (mm of stored water per year)", color=config.CHART_TEXT_SECONDARY, fontsize=10)
-    axes.set_title(statistics, loc="left", fontsize=9.5, color=config.CHART_TEXT_SECONDARY)
+    label_axes(axes, x_label, "Groundwater trend (mm of stored water per year)")
     axes.legend(frameon=False, fontsize=8.5, labelcolor=config.CHART_TEXT_SECONDARY)
-    figure.suptitle(title, x=0.01, ha="left", fontsize=13, fontweight="bold", color=config.CHART_TEXT)
-    figure.supxlabel(f"{config.SOURCE_LINE}. Each point is one district: an average over the whole district, "
-                     "not a single-well measurement.",
-                     x=0.01, ha="left", fontsize=7.5, color=config.CHART_TEXT_SECONDARY)
+    add_titles(figure, axes, title, statistics,
+               "Each point is one district: an average over the whole district, not a single-well measurement.")
 
     named = pd.concat([inputs.nsmallest(config.FASTEST_FALLING_TO_LABEL, slope),
                        inputs.nlargest(config.HIGHEST_VALUES_TO_LABEL, x_column)]).drop_duplicates("district")
     name_points(figure, axes, inputs, named, x_column, slope)
+    return figure
+
+
+def horizon_lines(values, title, subtitle, y_label, note):
+    """Take one row per horizon year and one column per model; return a line chart with one line per model.
+
+    Each line is named at its right-hand end as well as in the legend, and each model has its own marker
+    shape, so the lines can be told apart without relying on colour.
+    """
+    figure, axes = new_chart()
+    for model in values.columns:
+        axes.plot(values.index, values[model], color=config.MODEL_COLOURS[model], linewidth=2, markersize=7.5,
+                  marker=config.MODEL_MARKERS[model], markeredgecolor=config.CHART_SURFACE, markeredgewidth=1.2,
+                  label=config.MODEL_LABELS[model], zorder=3)
+    axes.set_xticks(values.index, [f"Year {year}" for year in values.index])
+    axes.set_xlim(values.index[0] - 0.3, values.index[-1] + 1.45)  # Room for the names at the ends of the lines
+    axes.set_ylim(0, values.to_numpy().max() * 1.15)
+
+    # Names are placed lowest first; one that would touch the name below it is moved up just enough to clear it
+    gap = (axes.get_ylim()[1] - axes.get_ylim()[0]) * config.CHART_LABEL_GAP
+    height = -gap
+    for model, value in values.iloc[-1].sort_values().items():
+        height = max(value, height + gap)
+        axes.annotate(f"{config.MODEL_LABELS[model]} {value:.1f}", (values.index[-1], height), xytext=(9, 0),
+                      textcoords="offset points", va="center", fontsize=8.5, color=config.CHART_TEXT)
+    label_axes(axes, "How far ahead the forecast looks", y_label)
+    axes.legend(frameon=False, fontsize=8.5, labelcolor=config.CHART_TEXT_SECONDARY, loc="upper left")
+    add_titles(figure, axes, title, subtitle, note)
+    return figure
+
+
+def coverage_bars(coverage, title, subtitle, note):
+    """Take the share of real values inside Prophet's band per horizon year (%); return a bar chart.
+
+    A dashed line marks the share the band promises, so each bar can be read against it.
+    """
+    figure, axes = new_chart()
+    promised = config.PROPHET_INTERVAL_WIDTH * 100
+    bars = axes.bar(coverage.index, coverage, width=0.5, color=config.MODEL_COLOURS[config.MODEL_PROPHET], zorder=3)
+    axes.bar_label(bars, fmt="%.0f%%", padding=3, fontsize=9, color=config.CHART_TEXT)
+    axes.axhline(promised, color=config.CHART_TEXT_SECONDARY, linewidth=1, linestyle=(0, (4, 3)), zorder=4)
+    axes.annotate(f"{promised:.0f}%: what the band promises", (coverage.index[-1] + 0.45, promised), xytext=(0, 4),
+                  textcoords="offset points", ha="right", fontsize=8.5, color=config.CHART_TEXT_SECONDARY)
+    axes.set_xticks(coverage.index, [f"Year {year}" for year in coverage.index])
+    axes.set_ylim(0, 100)
+    axes.grid(False, axis="x")
+    label_axes(axes, "How far ahead the forecast looks", "Real values inside the band (%)")
+    add_titles(figure, axes, title, subtitle, note)
+    return figure
+
+
+def forecast_example(actual, test_forecast, final_forecast, title, subtitle, note):
+    """Take a district's real values, one past forecast and the new forecast; return them on one time line.
+
+    actual and test_forecast are values indexed by month. final_forecast has yhat_mm, lower_mm and upper_mm.
+    """
+    figure, axes = new_chart()
+    blue = config.MODEL_COLOURS[config.MODEL_PROPHET]
+    axes.fill_between(final_forecast.index, final_forecast["lower_mm"], final_forecast["upper_mm"],
+                      color=config.CHART_BAND, linewidth=0, label="Prophet's 80% band", zorder=2)
+    axes.plot(actual.index, actual, color=config.CHART_TEXT_SECONDARY, linewidth=1.4, label="Real values", zorder=3)
+    axes.plot(test_forecast.index, test_forecast, color=blue, linewidth=2, linestyle=(0, (4, 2)), zorder=4,
+              label=f"Test: Prophet's forecast from data to {test_forecast.index[0] - pd.DateOffset(months=1):%b %Y}")
+    axes.plot(final_forecast.index, final_forecast["yhat_mm"], color=blue, linewidth=2, zorder=4,
+              label=f"Prophet's forecast from data to {actual.index[-1]:%b %Y}")
+    axes.axhline(actual.min(), color=config.CHART_TEXT_SECONDARY, linewidth=0.8, linestyle=(0, (1, 3)), zorder=2)
+    axes.annotate("Lowest value in the record", (actual.index[0], actual.min()), xytext=(0, -4),
+                  textcoords="offset points", va="top", fontsize=8, color=config.CHART_TEXT_SECONDARY)
+    low, high = axes.get_ylim()
+    axes.set_ylim(low - (high - low) * 0.06, high + (high - low) * 0.22)  # Room for the legend and the floor's name
+    label_axes(axes, "Month", "Groundwater storage (mm of stored water)")
+    axes.legend(frameon=False, fontsize=8.5, labelcolor=config.CHART_TEXT_SECONDARY, loc="upper left", ncols=2)
+    add_titles(figure, axes, title, subtitle, note)
     return figure
 
 

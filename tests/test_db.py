@@ -17,6 +17,9 @@ EXPECTED_ROWS = 9_800
 GRACE_GAP_ROWS = 385
 TREND_ROWS = 105  # 35 districts x 3 measures
 EVIDENCE_TEST_ROWS = 8  # 4 tests + test 1 again without 8 districts + 3 for the geography check
+FORECAST_ROWS = 6_300  # 35 districts x 3 models x 60 months
+BACKTEST_ROWS = 56_700  # 35 districts x 3 models x 9 cut-offs x 60 months
+ACCURACY_ROWS = 1_050  # 35 districts x 3 models x 5 horizon years x 2 kinds of cut-off
 
 
 @pytest.fixture(scope="module")
@@ -230,6 +233,137 @@ def test_failed_load_keeps_the_old_trends_and_tests(test_url, summary, tmp_path)
     assert kept["evidence_test_rows"] == EVIDENCE_TEST_ROWS
 
 
+# --- Forecasts, backtest results and model accuracy ---
+
+def csv_rows(path):
+    """Read a CSV with Python's csv reader on purpose: it shares no code with the path that loaded the data."""
+    with open(path, encoding="utf-8", newline="") as csv_file:
+        return list(csv.DictReader(csv_file))
+
+
+def number_or_none(value):
+    """Take a CSV cell or a stored value; return a number, or None if it is empty."""
+    if value == "" or value is None or (isinstance(value, float) and pd.isna(value)):
+        return None
+    return float(value)
+
+
+def test_forecast_result_row_counts(summary):
+    assert summary["forecast_rows"] == FORECAST_ROWS
+    assert summary["backtest_rows"] == BACKTEST_ROWS
+    assert summary["accuracy_rows"] == ACCURACY_ROWS
+    assert summary["backtest_rows_out_of_date"] == 0
+
+
+def test_stored_forecasts_exactly_match_the_csv_text(connection):
+    expected = [(int(row["district_id"]), row["model"], row["month"], int(row["horizon_month"]),
+                 float(row["yhat_mm"]), number_or_none(row["lower_mm"]), number_or_none(row["upper_mm"]),
+                 row["trained_until"]) for row in csv_rows(config.FORECAST_CSV)]
+    found = [(row.district_id, row.model, f"{row.month:%Y-%m}", row.horizon_month, row.yhat_mm,
+              number_or_none(row.lower_mm), number_or_none(row.upper_mm), f"{row.trained_until:%Y-%m}")
+             for row in db.read_forecasts(connection).itertuples()]
+    assert found == expected
+
+
+def test_stored_backtest_results_exactly_match_the_csv_text(connection):
+    expected = [(int(row["district_id"]), row["model"], row["origin"], row["month"], int(row["horizon_month"]),
+                 float(row["predicted_mm"]), number_or_none(row["lower_mm"]), number_or_none(row["upper_mm"]),
+                 float(row["actual_mm"])) for row in csv_rows(config.BACKTEST_CSV)]
+    found = [(row.district_id, row.model, f"{row.origin:%Y-%m}", f"{row.month:%Y-%m}", row.horizon_month,
+              row.predicted_mm, number_or_none(row.lower_mm), number_or_none(row.upper_mm), row.actual_mm)
+             for row in db.read_backtest_results(connection).itertuples()]
+    assert found == expected
+
+
+def test_stored_model_accuracy_exactly_matches_the_csv_text(connection):
+    expected = [(int(row["district_id"]), row["model"], int(row["horizon_year"]), float(row["rmse_mm"]),
+                 float(row["mae_mm"]), number_or_none(row["coverage_pct"]), row["used_for_tuning"] == "True")
+                for row in csv_rows(config.ACCURACY_CSV)]
+    found = [(row.district_id, row.model, row.horizon_year, row.rmse_mm, row.mae_mm,
+              number_or_none(row.coverage_pct), bool(row.used_for_tuning))
+             for row in db.read_model_accuracy(connection).itertuples()]
+    assert found == expected
+
+
+def test_stored_run_time_is_the_one_in_the_run_record(connection):
+    run_at = set(db.read_forecasts(connection)["run_at"])
+    assert run_at == {pd.Timestamp(clean.read_forecast_run()["run_at"])}
+
+
+def test_only_prophet_has_a_band_and_a_coverage_figure(connection):
+    forecasts = db.read_forecasts(connection)
+    accuracy = db.read_model_accuracy(connection)
+    is_prophet = forecasts["model"] == config.MODEL_PROPHET
+    assert forecasts.loc[is_prophet, ["lower_mm", "upper_mm"]].notna().all(axis=None)
+    assert forecasts.loc[~is_prophet, ["lower_mm", "upper_mm"]].isna().all(axis=None)
+    assert accuracy["coverage_pct"].notna().equals(accuracy["model"] == config.MODEL_PROPHET)
+
+
+def test_accuracy_from_tuning_cutoffs_is_stored_apart_from_the_reported_accuracy(connection):
+    accuracy = db.read_model_accuracy(connection)
+    kinds = accuracy.groupby(["district_id", "model", "horizon_year"])["used_for_tuning"].apply(sorted)
+    assert len(kinds) == 35 * 3 * 5
+    assert kinds.map(lambda values: values == [False, True]).all()
+
+
+def test_forecast_keys_start_with_district_and_month():
+    """Section 7b asks for an index on (district_id, month); the primary key provides it."""
+    assert list(db.forecasts.primary_key.columns.keys())[:2] == ["district_id", "month"]
+    assert list(db.backtest_results.primary_key.columns.keys())[:2] == ["district_id", "month"]
+
+
+def test_database_rejects_a_second_forecast_for_the_same_district_month_and_model(connection):
+    row = db.read_forecasts(connection).iloc[[0]]
+    with pytest.raises(IntegrityError):
+        db.insert_rows(connection, db.forecasts, row)
+
+
+def test_database_rejects_a_forecast_for_a_district_that_does_not_exist(connection):
+    row = db.read_forecasts(connection).iloc[[0]].assign(district_id=99)
+    with pytest.raises(IntegrityError):
+        db.insert_rows(connection, db.forecasts, row)
+
+
+def test_database_rejects_a_second_accuracy_row_for_the_same_key(connection):
+    row = db.read_model_accuracy(connection).iloc[[0]]
+    with pytest.raises(IntegrityError):
+        db.insert_rows(connection, db.model_accuracy, row)
+
+
+def assert_forecast_results_were_kept(test_url):
+    """Check that the test database still holds the forecast results it held before a refused load."""
+    engine = db.get_engine(test_url)
+    with engine.connect() as open_connection:
+        kept = db.database_summary(open_connection)
+    engine.dispose()
+    assert (kept["forecast_rows"], kept["backtest_rows"], kept["accuracy_rows"]) == (
+        FORECAST_ROWS, BACKTEST_ROWS, ACCURACY_ROWS)
+
+
+def test_missing_forecast_file_names_the_command_and_keeps_the_old_data(test_url, summary, tmp_path):
+    with pytest.raises(clean.DataValidationError, match="python -m core.evaluate"):
+        db.load_database(test_url, forecast_csv=tmp_path / "no_such_file.csv")
+    assert_forecast_results_were_kept(test_url)
+
+
+def test_forecasts_trained_on_older_data_are_refused(test_url, summary, tmp_path):
+    older = tmp_path / "forecasts.csv"
+    pd.read_csv(config.FORECAST_CSV).assign(trained_until="2026-04").to_csv(older, index=False)
+    with pytest.raises(clean.DataValidationError, match="forecasts were trained to .*run python -m core.evaluate"):
+        db.load_database(test_url, forecast_csv=older)
+    assert_forecast_results_were_kept(test_url)
+
+
+def test_backtest_results_scored_against_other_values_are_refused(test_url, summary, tmp_path):
+    other = tmp_path / "backtest.csv"
+    backtest = pd.read_csv(config.BACKTEST_CSV)
+    backtest.loc[0, "actual_mm"] += 1.0
+    backtest.to_csv(other, index=False)
+    with pytest.raises(clean.DataValidationError, match="1 backtest rows were scored against other"):
+        db.load_database(test_url, backtest_csv=other)
+    assert_forecast_results_were_kept(test_url)
+
+
 # --- Map shapes ---
 
 def test_all_shapes_are_valid_multipolygons_in_longitude_latitude(summary):
@@ -260,6 +394,9 @@ def test_required_indexes_exist(summary):
     assert "demand_pkey" in summary["indexes"]
     assert "trends_pkey" in summary["indexes"]
     assert "evidence_tests_pkey" in summary["indexes"]
+    assert "forecasts_pkey" in summary["indexes"]
+    assert "backtest_results_pkey" in summary["indexes"]
+    assert "model_accuracy_pkey" in summary["indexes"]
 
 
 # --- Protection ---

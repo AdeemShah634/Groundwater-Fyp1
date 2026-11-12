@@ -1,6 +1,6 @@
 # Progress
 
-Last updated: 3 November 2026
+Last updated: 12 November 2026
 
 ## Roadmap status
 
@@ -11,8 +11,8 @@ Last updated: 3 November 2026
 | 2 | PostgreSQL + PostGIS in Docker | Done (2 Nov 2026) |
 | 3 | Demand data | Done (2 Nov 2026) |
 | 4 | Trends, rainfall deficit & evidence test | Done (3 Nov 2026) |
-| 5 | Forecasting & validation | **Next** |
-| 6 | Stress levels & composite risk index | Not started |
+| 5 | Forecasting & validation | Done (12 Nov 2026) |
+| 6 | Stress levels & composite risk index | **Next** |
 | 7 | One-command pipeline & updates | Not started |
 | 8 | FastAPI service | Not started |
 | 9 | React + Leaflet stress map | Not started |
@@ -26,6 +26,8 @@ Last updated: 3 November 2026
 - Rebuild the environment: `python -m venv .venv`, then `.\.venv\Scripts\python.exe -m pip install -r requirements.txt` (use Python 3.11 for the first command).
 - Git branch `main`, connected to the private GitHub repository as `origin`.
 - Database: `docker compose up -d --wait` starts it; `.\.venv\Scripts\python.exe -m scripts.prepare_demand_data` remakes the demand file; `.\.venv\Scripts\python.exe -m core.db` rebuilds its tables. The settings and password are in `.env` (git-ignored). On a new computer, copy `.env.example` to `.env` and set a password.
+- Forecasts: `.\.venv\Scripts\python.exe -m core.evaluate` remakes the forecast result files, the accuracy report and its charts. It takes about 3 minutes, and skips the fitting when the data, settings and forecasting code are unchanged (`--force` redoes it). Run `python -m core.db` after it.
+- Memory: the forecasting step uses 3 workers (`FORECAST_WORKERS`). 6 used enough memory to crash Docker Desktop.
 
 ## Open items
 
@@ -36,10 +38,15 @@ Last updated: 3 November 2026
 | Real boundaries response size | Part 8 | 158 KB was measured on the shapes alone. Confirm the real API response stays under 300 KB. |
 | GRACE gap months need supervisor confirmation | Next supervisor meeting | July 2017 to May 2018 comes from a published review, not NASA's GLDAS-2 README. |
 | Two area measures remain | Final report | Per-km² figures use the demand script's sphere area (346,509.8 km²); `districts.area_km2` uses PostGIS (346,003.5 km²). Same ranking order for all 35 districts; a test keeps this true. State it in the report. |
-| Later tables and rebuilds | Parts 5-6 | `python -m core.db` rebuilds every table it defines. Each new table must be restored by a rebuild, as `demand`, `trends` and `evidence_tests` now are. |
-| GRACE battery-management months not marked | Part 5 | The review reports missing months during 2011-2017. `grace_gap` covers only the gap between missions. |
+| Later tables and rebuilds | Part 6 | `python -m core.db` rebuilds every table it defines. Each new table must be restored by a rebuild. Part 5's three tables are loaded from the result files in `data/processed/`. |
+| GRACE battery-management months not marked | Final report | The review reports missing months during 2011-2017. They are not marked in the data, so Part 5 could not check their effect. Stated as a limitation in the accuracy report. |
 | Evidence test results and the limits of the data | Next supervisor meeting | The over-extraction sentence is not allowed, because whole-year rainfall also matches. The tubewell link almost disappears with latitude held fixed. GRACE's series are only meaningful over about 200,000 km², and the largest district is 44,468 km². Ask how this should shape the report and the dashboard's wording. |
 | `trend` labels overstate falling districts | Parts 9-11 | The `trends` table stores the plain Seasonal test: 21 falls, against about 10 after correction. Any screen or PDF showing the labels must carry this caveat. |
 | Rainfall deficit is not stored yet | Part 6 | `analysis.rainfall_deficit_rows` is ready. `risk_index` stores its score. |
-| Months flagged `incomplete` | Part 7 | Part 4 uses every non-empty value, which is correct for v2 files. With v3 files the newest month may be `incomplete`, and `rainfall_deficit_rows` stops if the newest window has an empty month. Decide how to handle this. |
+| Months flagged `incomplete` | Part 7 | Part 4 uses every non-empty value, which is correct for v2 files. With v3 files the newest month may be `incomplete`, and `rainfall_deficit_rows` stops if the newest window has an empty month. Part 5's forecasting also stops on an empty value. Decide how to handle this. |
 | Importing `core.db` takes about 2.3 seconds | Parts 7-8 | `load_database` needs `core.analysis`, which loads SciPy and matplotlib. Part 7's pipeline could take over that call, so the API does not load them when it starts. |
+| Prophet is not the most accurate model | Next supervisor meeting | In the backtest ARIMA has the lowest error in 28 of 35 districts, Prophet in 6. Over 5 years Prophet is level with seasonal-naive. Prophet stays the forecast shown, as the proposal says. Ask the supervisor whether that should change. |
+| The floor in the groundwater values | Next supervisor meeting, Part 6 | 2,454 of 9,800 values lie within 0.5 mm of their district's lowest value, and in 16 districts the lowest value is within 0.5 mm of 492.06 mm. It looks like a lower limit of NASA's model; this is not confirmed in NASA's documentation. Prophet's forecast goes below it in 11 districts. Decide whether to hold forecasts at the floor. It also bears on Part 4's slopes and on Part 6's stress levels for forecast months. |
+| Forecast caveats on every screen and PDF | Parts 9-11 | Wherever the forecast is shown: ARIMA was more accurate; error roughly triples after year 1; Prophet's 80% band held 85% in year 1 but 69% in year 5 and does not widen. |
+| Prophet 1.5.0 and pandas 4 | Whenever packages are upgraded | Prophet 1.5.0 uses a pandas option that pandas 4 removes. Keep pandas at 3.x until Prophet supports 4. `pytest.ini` hides the one deprecation message. |
+| Forecast step in the pipeline | Part 7 | `evaluate.run_forecasting` returns whether the models ran. When a new month arrives everything is refitted (about 3 minutes), although the backtest's own months have not changed. |

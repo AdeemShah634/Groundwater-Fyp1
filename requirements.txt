@@ -7,6 +7,8 @@ GeoAlchemy2==0.20.0
 scipy==1.17.1
 pymannkendall==1.4.3
 matplotlib==3.11.2
+prophet==1.5.0
+statsmodels==0.15.0
 
 # Testing and code-quality tools (run from the terminal, never imported by project code)
 pytest==9.2.0

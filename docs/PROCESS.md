@@ -341,3 +341,85 @@ docker compose up -d --wait
 - Some new lines were over the project's 120-character limit. They were wrapped, and the tests rerun.
 
 **Next:** Part 5 — Forecasting & validation.
+
+## Part 05 — Forecasting & validation (12 November 2026)
+
+**Why:** Objective 3 (forecast groundwater 1 to 5 years ahead per district) and the FYP-I deliverable "validated ARIMA/Prophet forecasting models". Part 6 needs Prophet's forecast for the stress levels of future months.
+
+**What was done:**
+1. Ran the start checks: database healthy, 164 tests passing.
+2. Gave Syed the plan and asked how strictly to separate choosing the settings from reporting accuracy. Syed chose the strict split, before any result existed.
+3. Installed Prophet 1.5.0 and statsmodels 0.15.0 after a dry run showed pandas and NumPy would not change, and proved both run here.
+4. Found that each district's values have a floor, measured it, and decided to report it without changing data or method.
+5. Fixed the candidate settings and the choosing rule in `core/config.py`, then wrote `core/forecast.py` and `core/evaluate.py` with tests alongside.
+6. Ran trial backtests into a temporary folder, reading only timing and fit health. One ARIMA candidate broke down, so the way ARIMA is fitted was changed on fit health alone.
+7. The session ended on a usage limit and Docker Desktop crashed. The stopping point was written to `PROGRESS.md`, and work resumed from it with 3 workers instead of 6.
+8. Added the three tables to `core/db.py`, the result-file readers to `core/clean.py`, three charts to `core/plots.py` and the report to `core/evaluate.py`.
+9. Made the real run, rebuilt the real database, and ran all tests.
+10. Planted 10 mistakes one at a time in a temporary copy of the project to prove the tests catch them.
+11. Ran the dead-code checks, wrote the documents, committed and pushed.
+
+**Commands to reproduce:**
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+docker compose up -d --wait
+.\.venv\Scripts\python.exe -m core.evaluate
+.\.venv\Scripts\python.exe -m core.db
+.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe -m vulture core scripts tests --min-confidence 80
+```
+
+**Results:**
+
+| Item | Result |
+|---|---|
+| Tuning cut-offs / reporting cut-offs | 2009-05 to 2012-05 (forecasts end 2017-05) / 2017-05 to 2021-05 (forecasts start 2017-06) |
+| Chosen settings | Prophet `changepoint_prior_scale=0.01`; ARIMA `(1,0,0)(0,1,1,12)` |
+| Middle district's RMSE, year 1 | Prophet 5.9 mm, ARIMA 5.3 mm, seasonal-naive 7.6 mm |
+| Middle district's RMSE, year 5 | Prophet 16.9 mm, ARIMA 15.5 mm, seasonal-naive 16.9 mm |
+| Middle district's RMSE, all 60 months | Prophet 15.3 mm, ARIMA 14.5 mm, seasonal-naive 15.4 mm |
+| Lowest RMSE over all 60 months | ARIMA in 28 districts, Prophet in 6, seasonal-naive in 1 |
+| Prophet's 80% band, real values inside | 85.0% in year 1, falling to 69.3% in year 5 |
+| Prophet's band width in the new forecast | 25.3 mm in year 1, 25.6 mm in year 5: it does not widen |
+| Values on the floor | 2,454 of 9,800 within 0.5 mm of their district's lowest value |
+| Forecast months below the district's lowest value | New forecast: Prophet 234 of 2,100 (11 districts), ARIMA 7, seasonal-naive 0. Backtest: Prophet 41.2%, ARIMA 1.4%, seasonal-naive 0% |
+| `forecasts` / `backtest_results` / `model_accuracy` rows | 6,300 / 56,700 / 1,050 |
+| Run time with 3 workers | 190 seconds. Database rebuild 6.6 seconds |
+| Second run with nothing changed | Fitting skipped; all 10 output files byte-identical |
+| Part 4 report and charts after the chart-code change | Byte-identical |
+| Deliberate mistakes caught | 10 of 10 |
+| Tests | 252 passed |
+
+**Decisions:**
+
+| Decision | Reason | Alternative considered |
+|---|---|---|
+| Strict split (Syed chose; Claude recommended), decided before any result | Section 12 forbids tuning on data used to report accuracy; only this split shares no month | Tuning cut-offs 2013 to 2016, with four shared years |
+| Candidates and the choosing rule fixed before accuracy was seen | No choice can be coloured by results | Tune after looking |
+| One setting per model for all districts | Four cut-offs are too few to tune each district | A setting per district |
+| Fit ARIMA with statsmodels' `ARIMA` class | With `SARIMAX`, 31 of 350 fits of one candidate broke down or stopped early; with `ARIMA`, none. Decided on fit health, before accuracy was seen | Keep `SARIMAX` and rescue failures |
+| Keep and mark fits that do not go the standard way | Dropping them would flatter the model | Drop them |
+| Do not clip forecasts at the floor | The method was fixed before the floor was found | Clip, pending the supervisor's view |
+| Prophet stays the forecast shown although ARIMA is more accurate | The approved proposal and CLAUDE.md say so; the result is reported plainly | Switch the main model without approval |
+| Result files in `data/processed/`, loaded by `python -m core.db` | Fitting takes minutes; a rebuild must take seconds | Refit during the load |
+| Fingerprint includes the two forecasting source files | Stored results always match the committed code; a test enforces it | Fingerprint the data only |
+| 3 workers | 6 used enough memory to crash Docker Desktop | 6 workers |
+
+**Removed / changed:**
+- No dead code was found.
+- `core/db.py`: `load_problems` now takes one table of names and rows, `load_database` inserts the tables in a loop, and the index check lists the tables from the schema. The 164 earlier tests pass unchanged.
+- `core/clean.py`: `first_day_of_month` was taken out of `split_combined`, so the month conversion exists once.
+- `core/plots.py`: `new_chart`, `add_titles` and `label_axes` were taken out of `district_scatter`, so chart styling exists once. Part 4's five charts are byte-identical.
+- `pytest.ini`: one known Prophet deprecation message is hidden.
+
+**Problems met and how they were solved:**
+- A value rounded to one decimal looked repeated for seven months. Checking it showed the values are not identical but rest on a floor. It is reported, not corrected.
+- The first trial run stopped: one ARIMA fit raised a LinAlgError. A census of 1,400 fits found the fault in one candidate only. Refitting from a vague starting state rescued all six.
+- A new test then showed that rescue gave a biased forecast (495.6 for a series averaging 500). Fitting with the `ARIMA` class removed the failures and the bias (499.5).
+- Prophet and statsmodels printed hundreds of notices. Harmless ones are now silenced by name, and fits that did not go the standard way are counted and reported.
+- A quick shell edit added a byte-order mark to `core/forecast.py`. It was removed, and later edits used the editing tool.
+- A throwaway script printed a field that had been renamed, which looked like a failed run. The run itself had succeeded.
+- The session ended on a usage limit with the test suite not green, and Docker Desktop crashed. `PROGRESS.md` recorded the stopping point, and the worker count was halved.
+- `vulture` flagged test fixtures passed as unused arguments. They are now attached with `usefixtures`.
+
+**Next:** Part 6 — Stress levels & composite risk index.

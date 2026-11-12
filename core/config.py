@@ -18,8 +18,13 @@ OWNERSHIP_CSV = RAW_DIR / "balochistan_tubewell_ownership_agri_census_2024.csv"
 CHECKSUMS_FILE = RAW_DIR / "CHECKSUMS.txt"
 COMBINED_CSV = PROCESSED_DIR / "combined_monthly.csv"
 DEMAND_CSV = PROCESSED_DIR / "demand_by_district.csv"
+FORECAST_CSV = PROCESSED_DIR / "forecasts.csv"
+BACKTEST_CSV = PROCESSED_DIR / "backtest_results.csv"
+ACCURACY_CSV = PROCESSED_DIR / "model_accuracy.csv"
+FORECAST_RUN_FILE = PROCESSED_DIR / "forecast_run.json"  # When the forecasts were made, and with which settings
 DATA_QUALITY_REPORT = REPORTS_DIR / "part-01-data-quality.md"
 TREND_REPORT = REPORTS_DIR / "part-04-trends.md"
+ACCURACY_REPORT = REPORTS_DIR / "part-05-accuracy.md"
 
 # --- Districts: exact map spelling, alphabetical, so district_id = position + 1 ---
 DISTRICT_NAMES = (
@@ -107,6 +112,46 @@ LARGEST_DISTRICT_AREA_KM2 = 44_468  # Chagai, on the map
 OVER_EXTRACTION_SENTENCE = ("Districts with more tubewells are losing groundwater faster while rainfall shows no "
                             "matching pattern — consistent with over-extraction.")
 
+# --- Forecasting ---
+FORECAST_HORIZON_MONTHS = 60  # 1 to 5 years ahead; results are always reported per horizon year
+PROPHET_INTERVAL_WIDTH = 0.80  # Prophet's band should hold the real value 8 times out of 10
+
+# Values of the model column. Prophet's forecast is the one shown; the other two exist only to test it.
+MODEL_PROPHET = "prophet"
+MODEL_ARIMA = "arima"
+MODEL_SEASONAL_NAIVE = "seasonal_naive"
+FORECAST_MODELS = (MODEL_PROPHET, MODEL_ARIMA, MODEL_SEASONAL_NAIVE)
+MODEL_LABELS = {MODEL_PROPHET: "Prophet", MODEL_ARIMA: "ARIMA", MODEL_SEASONAL_NAIVE: "Seasonal-naive"}
+
+# Cut-off points of the backtest: the last month a model may see before it forecasts the next 60.
+# Strict split (Syed's decision in Part 5): every forecast from a tuning cut-off ends by 2017-05 and every
+# reporting forecast starts in 2017-06, so no month is used both to choose a setting and to report accuracy.
+TUNING_ORIGINS = ("2009-05", "2010-05", "2011-05", "2012-05")
+REPORTING_ORIGINS = ("2017-05", "2018-05", "2019-05", "2020-05", "2021-05")
+
+# Candidate settings, fixed before any accuracy was seen. For each model, the candidate with the lowest average
+# RMSE on the tuning cut-offs is used for the reporting cut-offs and for the final forecast.
+# Prophet: how freely the trend line may bend. 0.05 is the library's default; its documentation suggests 0.001 to 0.5.
+PROPHET_CHANGEPOINT_PRIOR_SCALES = (0.001, 0.01, 0.05, 0.5)
+# ARIMA: one candidate for each long-run behaviour, as (order, seasonal order, "c" for a constant term or "n" for none)
+ARIMA_CANDIDATES = (
+    ((0, 1, 1), (0, 1, 1, MONTHS_PER_YEAR), "n"),  # Both kinds of differencing: carries the latest trend forward
+    ((1, 0, 0), (0, 1, 1, MONTHS_PER_YEAR), "n"),  # Seasonal differencing only: returns to last year's pattern
+    ((1, 1, 1), (1, 0, 0, MONTHS_PER_YEAR), "n"),  # Ordinary differencing only: settles at a level
+    ((1, 0, 0), (1, 0, 0, MONTHS_PER_YEAR), "c"),  # No differencing: returns to the long-run average
+)
+
+ARIMA_MAX_ITERATIONS = 200  # The library's default of 50 often stops a seasonal model before it has settled
+
+FORECAST_RANDOM_SEED = 2026  # Prophet builds its band from random samples; a fixed seed makes every rerun identical
+FORECAST_WORKERS = 3  # Districts fitted at the same time. Kept low: 6 used enough memory to crash Docker Desktop
+
+# Many districts return to the same lowest value and stay there (found in Part 5). A value this close to a district's
+# lowest counts as "on the floor", and a forecast more than this far below it as "below the floor".
+FLOOR_MARGIN_MM = 0.5
+# The district drawn in the accuracy report. Named before any result was seen: it is the provincial capital.
+EXAMPLE_DISTRICT = "Quetta"
+
 # --- Charts ---
 SOURCE_LINE = "Source: NASA GLDAS-2.2 GRACE-DA, CHIRPS, PBS"
 CHART_SIZE_INCHES = (8, 5)
@@ -119,6 +164,11 @@ CHART_AXIS = "#c3c2b7"
 CHART_POINT_SIZE = 42
 CHART_POINT = "#2a78d6"
 CHART_POINT_FLAGGED = "#eb6834"  # This pair was checked with a colour-blindness validator; shape also differs
+# One colour and one marker shape per model. The three colours passed the same validator together (Part 5).
+MODEL_COLOURS = {MODEL_PROPHET: CHART_POINT, MODEL_ARIMA: CHART_POINT_FLAGGED, MODEL_SEASONAL_NAIVE: "#1baf7a"}
+MODEL_MARKERS = {MODEL_PROPHET: "o", MODEL_ARIMA: "s", MODEL_SEASONAL_NAIVE: "^"}
+CHART_BAND = "#cde2fb"  # A light step of Prophet's blue, for its 80% band
+CHART_LABEL_GAP = 0.055  # Smallest gap between two names at the ends of lines, as a share of the chart's height
 FASTEST_FALLING_TO_LABEL = 5
 HIGHEST_VALUES_TO_LABEL = 2
 # Where a point's name may go, tried in this order: right, left, above, below (shift in points, then alignment)

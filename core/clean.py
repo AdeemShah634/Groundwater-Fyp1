@@ -19,6 +19,12 @@ logger = logging.getLogger(__name__)
 COMBINED_COLUMNS = ["district_id", "district", "month", "gws_mm", "rain_mm", "grace_gap", "gws_flag", "rain_flag"]
 DEMAND_COLUMNS = ["district_id", "population_2023", "tubewells_total", "pop_density_per_km2", "tubewells_per_100_km2",
                   "tubewells_estimated", "shares_pbs_figures_with", "pct_individually_owned"]
+FORECAST_FILE_COLUMNS = ["district_id", "model", "month", "horizon_month", "yhat_mm", "lower_mm", "upper_mm",
+                         "trained_until"]
+FORECAST_COLUMNS = FORECAST_FILE_COLUMNS + ["run_at"]  # The time of the run is kept in the run record
+BACKTEST_COLUMNS = ["district_id", "model", "origin", "month", "horizon_month", "predicted_mm", "lower_mm",
+                    "upper_mm", "actual_mm"]
+ACCURACY_COLUMNS = ["district_id", "model", "horizon_year", "rmse_mm", "mae_mm", "coverage_pct", "used_for_tuning"]
 
 
 class DataValidationError(Exception):
@@ -206,11 +212,15 @@ def build_district_rows(path=config.DISTRICTS_GEOJSON):
     return sorted(rows, key=lambda row: row["district_id"])
 
 
+def first_day_of_month(months):
+    """Take a column of 'YYYY-MM' text; return dates. The database stores each month as its first day."""
+    return pd.to_datetime(months + "-01").dt.date
+
+
 def split_combined(path=config.COMBINED_CSV):
     """Take the combined CSV path; return (groundwater, rainfall) tables shaped for the database."""
     combined = pd.read_csv(path)
-    # The database stores each month as its first day
-    combined["month"] = pd.to_datetime(combined["month"] + "-01").dt.date
+    combined["month"] = first_day_of_month(combined["month"])
     groundwater = combined[["district_id", "month", "gws_mm", "grace_gap", "gws_flag"]].rename(
         columns={"gws_flag": "quality_flag"})
     rainfall = combined[["district_id", "month", "rain_mm", "rain_flag"]].rename(
@@ -282,6 +292,68 @@ def build_demand_rows(path=config.DEMAND_CSV):
     demand["district_id"] = demand["district"].map(district_ids())
     demand["tubewells_total"] = demand["tubewells_total"].astype(int)
     return demand.sort_values("district_id")[DEMAND_COLUMNS].reset_index(drop=True)
+
+
+# --- Forecast results (checked here, made in Part 5 by python -m core.evaluate) ---
+
+def read_forecast_run(run_file=config.FORECAST_RUN_FILE):
+    """Take the path of the run record; return it: when the forecasts were made and how the settings were chosen."""
+    if not Path(run_file).exists():
+        raise DataValidationError(f"{run_file} not found. Create it with: python -m core.evaluate")
+    return json.loads(Path(run_file).read_text(encoding="utf-8"))
+
+
+def read_result_file(path, name, must_be_filled, rows_per_district_and_model):
+    """Take a result file and what it must hold; return its rows, or stop listing every difference."""
+    if not Path(path).exists():
+        raise DataValidationError(f"{path} not found. Create it with: python -m core.evaluate")
+    rows = pd.read_csv(path)
+    expected_rows = len(config.DISTRICT_NAMES) * len(config.FORECAST_MODELS) * rows_per_district_and_model
+    problems = []
+    if len(rows) != expected_rows:
+        problems.append(f"{len(rows)} rows, expected {expected_rows}")
+    if set(rows["model"]) != set(config.FORECAST_MODELS):
+        problems.append(f"models {sorted(set(rows['model']))}")
+    if rows[must_be_filled].isna().any(axis=None):
+        problems.append("empty values")
+    if rows.loc[rows["model"] == config.MODEL_PROPHET].isna().any(axis=None):
+        problems.append("Prophet's band or coverage is empty")
+    if problems:
+        raise DataValidationError(f"{name}: " + "; ".join(problems))
+    return rows
+
+
+def build_forecast_rows(forecast_csv=config.FORECAST_CSV, run_file=config.FORECAST_RUN_FILE):
+    """Take the forecast file and its run record; return one row per district, model and future month.
+
+    The file holds only what the models produced, so it is the same on every rerun. The time of the run
+    comes from the run record.
+    """
+    forecasts = read_result_file(forecast_csv, "Forecast file", ["yhat_mm", "trained_until"],
+                                 config.FORECAST_HORIZON_MONTHS)
+    forecasts["month"] = first_day_of_month(forecasts["month"])
+    forecasts["trained_until"] = first_day_of_month(forecasts["trained_until"])
+    # UTC and whole microseconds: exactly the form in which the database gives a time back
+    forecasts["run_at"] = pd.Timestamp(read_forecast_run(run_file)["run_at"]).tz_convert("UTC").as_unit("us")
+    return forecasts[FORECAST_COLUMNS]
+
+
+def build_backtest_rows(backtest_csv=config.BACKTEST_CSV):
+    """Take the backtest file; return one row per district, model, cut-off and forecast month."""
+    origins = len(config.TUNING_ORIGINS) + len(config.REPORTING_ORIGINS)
+    backtest = read_result_file(backtest_csv, "Backtest file", ["predicted_mm", "actual_mm"],
+                                origins * config.FORECAST_HORIZON_MONTHS)
+    backtest["month"] = first_day_of_month(backtest["month"])
+    backtest["origin"] = first_day_of_month(backtest["origin"])
+    return backtest[BACKTEST_COLUMNS]
+
+
+def build_accuracy_rows(accuracy_csv=config.ACCURACY_CSV):
+    """Take the accuracy file; return one row per district, model and horizon year, for each kind of cut-off."""
+    horizon_years = config.FORECAST_HORIZON_MONTHS // config.MONTHS_PER_YEAR
+    kinds_of_cutoff = 2  # Tuning cut-offs and reporting cut-offs are kept apart
+    accuracy = read_result_file(accuracy_csv, "Accuracy file", ["rmse_mm", "mae_mm"], horizon_years * kinds_of_cutoff)
+    return accuracy[ACCURACY_COLUMNS]
 
 
 # --- Data quality report ---

@@ -1,0 +1,79 @@
+{
+  "fingerprint": "6dfde23813fb9767df3fdd61f467fdc91a2e220916724ddaa54151015979d350",
+  "run_at": "2026-11-12T18:15:19+00:00",
+  "chosen": {
+    "prophet": "changepoint_prior_scale=0.01",
+    "arima": "(1,0,0)(0,1,1,12)",
+    "seasonal_naive": "none"
+  },
+  "tuning": [
+    {
+      "model": "prophet",
+      "setting": "changepoint_prior_scale=0.001",
+      "mean_rmse_mm": 11.43522742858446,
+      "marked_fits": 8,
+      "chosen": false
+    },
+    {
+      "model": "prophet",
+      "setting": "changepoint_prior_scale=0.01",
+      "mean_rmse_mm": 10.739521363793424,
+      "marked_fits": 0,
+      "chosen": true
+    },
+    {
+      "model": "prophet",
+      "setting": "changepoint_prior_scale=0.05",
+      "mean_rmse_mm": 13.465626999264153,
+      "marked_fits": 0,
+      "chosen": false
+    },
+    {
+      "model": "prophet",
+      "setting": "changepoint_prior_scale=0.5",
+      "mean_rmse_mm": 27.367235912385244,
+      "marked_fits": 0,
+      "chosen": false
+    },
+    {
+      "model": "arima",
+      "setting": "(0,1,1)(0,1,1,12)",
+      "mean_rmse_mm": 10.528399099019385,
+      "marked_fits": 0,
+      "chosen": false
+    },
+    {
+      "model": "arima",
+      "setting": "(1,0,0)(0,1,1,12)",
+      "mean_rmse_mm": 7.540666818121143,
+      "marked_fits": 0,
+      "chosen": true
+    },
+    {
+      "model": "arima",
+      "setting": "(1,1,1)(1,0,0,12)",
+      "mean_rmse_mm": 10.032861467458831,
+      "marked_fits": 0,
+      "chosen": false
+    },
+    {
+      "model": "arima",
+      "setting": "(1,0,0)(1,0,0,12) with constant",
+      "mean_rmse_mm": 8.426208507166923,
+      "marked_fits": 0,
+      "chosen": false
+    },
+    {
+      "model": "seasonal_naive",
+      "setting": "none",
+      "mean_rmse_mm": 9.110735908647785,
+      "marked_fits": 0,
+      "chosen": true
+    }
+  ],
+  "marked_fits": {
+    "arima": 0,
+    "prophet": 0,
+    "seasonal_naive": 0
+  }
+}
