@@ -389,6 +389,8 @@ docker compose up -d --wait
 | Part 4 report and charts after the chart-code change | Byte-identical |
 | Deliberate mistakes caught | 10 of 10 |
 | Tests | 252 passed |
+| Push to GitHub | Commit `2d45399`: the same id on the laptop and on GitHub |
+| Fresh download from GitHub, tests run with the laptop's environment | 252 tests passed; 66 files; no files changed by the run; no `.env` or `.venv` |
 
 **Decisions:**
 
