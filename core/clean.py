@@ -20,7 +20,7 @@ COMBINED_COLUMNS = ["district_id", "district", "month", "gws_mm", "rain_mm", "gr
 DEMAND_COLUMNS = ["district_id", "population_2023", "tubewells_total", "pop_density_per_km2", "tubewells_per_100_km2",
                   "tubewells_estimated", "shares_pbs_figures_with", "pct_individually_owned"]
 FORECAST_FILE_COLUMNS = ["district_id", "model", "month", "horizon_month", "yhat_mm", "lower_mm", "upper_mm",
-                         "trained_until"]
+                         "below_floor", "trained_until"]
 FORECAST_COLUMNS = FORECAST_FILE_COLUMNS + ["run_at"]  # The time of the run is kept in the run record
 BACKTEST_COLUMNS = ["district_id", "model", "origin", "month", "horizon_month", "predicted_mm", "lower_mm",
                     "upper_mm", "actual_mm"]
@@ -316,8 +316,8 @@ def read_result_file(path, name, must_be_filled, rows_per_district_and_model):
         problems.append(f"models {sorted(set(rows['model']))}")
     if rows[must_be_filled].isna().any(axis=None):
         problems.append("empty values")
-    if rows.loc[rows["model"] == config.MODEL_PROPHET].isna().any(axis=None):
-        problems.append("Prophet's band or coverage is empty")
+    if rows.loc[rows["model"].isin(config.MODELS_WITH_BAND)].isna().any(axis=None):
+        problems.append("a band or coverage figure is empty for a model that has a band")
     if problems:
         raise DataValidationError(f"{name}: " + "; ".join(problems))
     return rows
@@ -329,7 +329,7 @@ def build_forecast_rows(forecast_csv=config.FORECAST_CSV, run_file=config.FORECA
     The file holds only what the models produced, so it is the same on every rerun. The time of the run
     comes from the run record.
     """
-    forecasts = read_result_file(forecast_csv, "Forecast file", ["yhat_mm", "trained_until"],
+    forecasts = read_result_file(forecast_csv, "Forecast file", ["yhat_mm", "below_floor", "trained_until"],
                                  config.FORECAST_HORIZON_MONTHS)
     forecasts["month"] = first_day_of_month(forecasts["month"])
     forecasts["trained_until"] = first_day_of_month(forecasts["trained_until"])

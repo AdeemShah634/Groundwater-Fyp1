@@ -1,4 +1,4 @@
-"""The three forecasting methods: Prophet (the main one), ARIMA and seasonal-naive (comparisons only).
+"""The three forecasting methods: ARIMA (the one shown), Prophet and seasonal-naive (comparisons only).
 
 One district's past values go in, the forecast for the months after them comes out. No database code here.
 Nothing here knows about backtests: core/evaluate.py decides which months a model is allowed to see.
@@ -96,7 +96,7 @@ def prophet_forecast(history, horizon, changepoint_prior_scale):
     during it, for example when its first fitting method fails and it falls back on its second.
     """
     model = Prophet(yearly_seasonality=True, weekly_seasonality=False, daily_seasonality=False,
-                    interval_width=config.PROPHET_INTERVAL_WIDTH, changepoint_prior_scale=changepoint_prior_scale)
+                    interval_width=config.FORECAST_INTERVAL_WIDTH, changepoint_prior_scale=changepoint_prior_scale)
     with library_warnings("prophet") as fit_warnings:
         model.fit(pd.DataFrame({"ds": history.index.to_timestamp(), "y": history.to_numpy()}))
     future = model.make_future_dataframe(periods=horizon, freq="MS", include_history=False)
@@ -126,7 +126,7 @@ def fit_arima(history, candidate, vague_start=False):
 
 
 def arima_forecast(history, horizon, candidate):
-    """Take a district's values in month order; return the seasonal ARIMA forecast.
+    """Take a district's values in month order; return the seasonal ARIMA forecast and its 80% band.
 
     ARIMA predicts each month from the months just before it and from the same month a year earlier.
     The fit is marked if it stops before settling, or if it had to be started the second way.
@@ -139,7 +139,10 @@ def arima_forecast(history, horizon, candidate):
         # allows. A deliberately vague starting state always can, so the same model is fitted again from that.
         result = fit_arima(history, candidate, vague_start=True)
         standard_start = False
-    return forecast_table(result.forecast(horizon),
+    prediction = result.get_forecast(horizon)
+    # The library's own prediction interval: how far the real value may stray, given the model's past misses
+    band = prediction.conf_int(alpha=1 - config.FORECAST_INTERVAL_WIDTH)
+    return forecast_table(prediction.predicted_mean, band[:, 0], band[:, 1],
                           clean_fit=standard_start and bool(result.mle_retvals["converged"]))
 
 

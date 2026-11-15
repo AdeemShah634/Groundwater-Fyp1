@@ -127,14 +127,14 @@ def horizon_lines(values, title, subtitle, y_label, note):
     return figure
 
 
-def coverage_bars(coverage, title, subtitle, note):
-    """Take the share of real values inside Prophet's band per horizon year (%); return a bar chart.
+def coverage_bars(coverage, model, title, subtitle, note):
+    """Take the share of real values inside one model's band per horizon year (%); return a bar chart.
 
     A dashed line marks the share the band promises, so each bar can be read against it.
     """
     figure, axes = new_chart()
-    promised = config.PROPHET_INTERVAL_WIDTH * 100
-    bars = axes.bar(coverage.index, coverage, width=0.5, color=config.MODEL_COLOURS[config.MODEL_PROPHET], zorder=3)
+    promised = config.FORECAST_INTERVAL_WIDTH * 100
+    bars = axes.bar(coverage.index, coverage, width=0.5, color=config.MODEL_COLOURS[model], zorder=3)
     axes.bar_label(bars, fmt="%.0f%%", padding=3, fontsize=9, color=config.CHART_TEXT)
     axes.axhline(promised, color=config.CHART_TEXT_SECONDARY, linewidth=1, linestyle=(0, (4, 3)), zorder=4)
     axes.annotate(f"{promised:.0f}%: what the band promises", (coverage.index[-1] + 0.45, promised), xytext=(0, 4),
@@ -147,20 +147,21 @@ def coverage_bars(coverage, title, subtitle, note):
     return figure
 
 
-def forecast_example(actual, test_forecast, final_forecast, title, subtitle, note):
-    """Take a district's real values, one past forecast and the new forecast; return them on one time line.
+def forecast_example(actual, test_forecast, final_forecast, model, title, subtitle, note):
+    """Take a district's real values, one model's past forecast and its new forecast; return them on one time line.
 
     actual and test_forecast are values indexed by month. final_forecast has yhat_mm, lower_mm and upper_mm.
     """
     figure, axes = new_chart()
-    blue = config.MODEL_COLOURS[config.MODEL_PROPHET]
-    axes.fill_between(final_forecast.index, final_forecast["lower_mm"], final_forecast["upper_mm"],
-                      color=config.CHART_BAND, linewidth=0, label="Prophet's 80% band", zorder=2)
+    colour, name = config.MODEL_COLOURS[model], config.MODEL_LABELS[model]
+    band = f"{name}'s {config.FORECAST_INTERVAL_WIDTH * 100:.0f}% band"
+    axes.fill_between(final_forecast.index, final_forecast["lower_mm"], final_forecast["upper_mm"], color=colour,
+                      alpha=config.CHART_BAND_OPACITY, linewidth=0, label=band, zorder=2)
     axes.plot(actual.index, actual, color=config.CHART_TEXT_SECONDARY, linewidth=1.4, label="Real values", zorder=3)
-    axes.plot(test_forecast.index, test_forecast, color=blue, linewidth=2, linestyle=(0, (4, 2)), zorder=4,
-              label=f"Test: Prophet's forecast from data to {test_forecast.index[0] - pd.DateOffset(months=1):%b %Y}")
-    axes.plot(final_forecast.index, final_forecast["yhat_mm"], color=blue, linewidth=2, zorder=4,
-              label=f"Prophet's forecast from data to {actual.index[-1]:%b %Y}")
+    axes.plot(test_forecast.index, test_forecast, color=colour, linewidth=2, linestyle=(0, (4, 2)), zorder=4,
+              label=f"Test: {name}'s forecast from data to {test_forecast.index[0] - pd.DateOffset(months=1):%b %Y}")
+    axes.plot(final_forecast.index, final_forecast["yhat_mm"], color=colour, linewidth=2, zorder=4,
+              label=f"{name}'s forecast from data to {actual.index[-1]:%b %Y}")
     axes.axhline(actual.min(), color=config.CHART_TEXT_SECONDARY, linewidth=0.8, linestyle=(0, (1, 3)), zorder=2)
     axes.annotate("Lowest value in the record", (actual.index[0], actual.min()), xytext=(0, -4),
                   textcoords="offset points", va="top", fontsize=8, color=config.CHART_TEXT_SECONDARY)

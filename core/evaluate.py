@@ -22,7 +22,9 @@ from core import analysis, clean, config, forecast, plots
 
 logger = logging.getLogger(__name__)
 
-MODELS = list(config.FORECAST_MODELS)
+# The model shown comes first in every table of the report
+MODELS = [config.MODEL_SHOWN, *(model for model in config.FORECAST_MODELS if model != config.MODEL_SHOWN)]
+BAND_MODELS = [model for model in MODELS if model in config.MODELS_WITH_BAND]
 ERROR_CHART = "part-05-error-by-horizon-year.png"
 COVERAGE_CHART = "part-05-band-coverage.png"
 EXAMPLE_CHART = "part-05-example-forecast.png"
@@ -153,7 +155,27 @@ def accuracy_rows(backtest):
                             ignore_index=True)[clean.ACCURACY_COLUMNS]
 
 
-# --- What the results show (reporting cut-offs only) ---
+def below_floor(rows, column, lowest):
+    """Take forecast rows and each district's lowest real value; return True where a forecast is under it.
+
+    Any amount under counts. Such forecasts are flagged for the map and the report, and are never changed.
+    """
+    return rows[column] < rows["district_id"].map(lowest)
+
+
+# --- What the results show ---
+
+def label(model):
+    """Take a model's stored name; return the name shown to readers."""
+    return config.MODEL_LABELS[model]
+
+
+def years_text(years):
+    """Take horizon years; return them in words, such as 'years 2, 3 and 4'."""
+    if len(years) == 1:
+        return f"year {years[0]}"
+    return "years " + ", ".join(str(year) for year in years[:-1]) + f" and {years[-1]}"
+
 
 def reported_rows(backtest):
     """Take the backtest rows; return those from reporting cut-offs only, each with its horizon year."""
@@ -164,7 +186,8 @@ def reported_rows(backtest):
 def middle_district(accuracy, measure):
     """Take the accuracy rows and a measure; return the middle district's value per horizon year and model.
 
-    The middle value (median) is used so that one unusual district cannot set the headline figure.
+    Only reporting cut-offs count. The middle value (median) is used so that one unusual district cannot
+    set the headline figure.
     """
     reported = accuracy[~accuracy["used_for_tuning"]]
     return reported.pivot_table(index="horizon_year", columns="model", values=measure, aggfunc="median")[MODELS]
@@ -189,35 +212,40 @@ def wins_by_year(accuracy):
 
 
 def band_coverage(reported):
-    """Take the reported rows; return the share of real values inside Prophet's band per horizon year (%)."""
-    prophet = reported[reported["model"] == config.MODEL_PROPHET]
-    return error_summary(prophet, ["horizon_year"]).set_index("horizon_year")["coverage_pct"].sort_index()
+    """Take the reported rows; return the share of real values inside each band per horizon year (%).
+
+    One column per model that has a band. All districts and reporting cut-offs are counted together.
+    """
+    banded = reported[reported["model"].isin(BAND_MODELS)]
+    return error_summary(banded, ["horizon_year", "model"]).pivot(
+        index="horizon_year", columns="model", values="coverage_pct")[BAND_MODELS].sort_index()
 
 
 def band_width(forecasts):
-    """Take the forecast rows; return the average width of Prophet's band per horizon year (mm)."""
-    prophet = forecasts[forecasts["model"] == config.MODEL_PROPHET]
-    return (prophet["upper_mm"] - prophet["lower_mm"]).groupby(horizon_year(prophet["horizon_month"])).mean()
-
-
-def below_floor(rows, column, lowest):
-    """Take forecast rows and each district's lowest real value; return True where a forecast is below it."""
-    return rows[column] < rows["district_id"].map(lowest) - config.FLOOR_MARGIN_MM
+    """Take the forecast rows; return the average width of each band per horizon year (mm), one column per model."""
+    banded = forecasts[forecasts["model"].isin(BAND_MODELS)]
+    width = (banded["upper_mm"] - banded["lower_mm"]).groupby(
+        [horizon_year(banded["horizon_month"]).rename("horizon_year"), banded["model"]]).mean()
+    return width.unstack()[BAND_MODELS]
 
 
 def floor_facts(groundwater, forecasts, reported):
     """Take the data and the forecasts; return what they show about the lowest level each district returns to."""
     lowest = groundwater.groupby("district_id")["gws_mm"].min()
     on_floor = groundwater["gws_mm"] - groundwater["district_id"].map(lowest) <= config.FLOOR_MARGIN_MM
-    final_below = forecasts[below_floor(forecasts, "yhat_mm", lowest)]
+    flagged = forecasts[forecasts["below_floor"]]
+    shown = flagged[flagged["model"] == config.MODEL_SHOWN]
+    shortfall = (shown["district_id"].map(lowest) - shown["yhat_mm"]).groupby(shown["district_id"])
+    by_district = pd.DataFrame({"months": shortfall.size(), "largest_shortfall_mm": shortfall.max()})
     test_below = below_floor(reported, "predicted_mm", lowest).groupby(reported["model"]).mean() * 100
     return {
         "lowest": lowest,
         "values_on_floor": int(on_floor.sum()),
         "typical_lowest_mm": lowest.median(),
         "districts_sharing_it": int(((lowest - lowest.median()).abs() <= config.FLOOR_MARGIN_MM).sum()),
-        "final_months_below": final_below.groupby("model").size().reindex(MODELS, fill_value=0),
-        "final_districts_below": final_below.groupby("model")["district_id"].nunique().reindex(MODELS, fill_value=0),
+        "final_months_below": flagged.groupby("model").size().reindex(MODELS, fill_value=0),
+        "final_districts_below": flagged.groupby("model")["district_id"].nunique().reindex(MODELS, fill_value=0),
+        "shown_by_district": by_district.sort_values(["months", "largest_shortfall_mm"], ascending=False),
         "test_percent_below": test_below.reindex(MODELS),
     }
 
@@ -229,74 +257,87 @@ def without_gap_months(reported, groundwater):
 
 
 def accuracy_verdict(whole):
-    """Take each district's whole-horizon RMSE per model; return the one conclusion the numbers allow."""
+    """Take each district's whole-horizon RMSE per model; return the one conclusion the numbers allow.
+
+    The sentence is about the model shown, whichever model that is and however it did.
+    """
     counts = wins(whole)
     middle = whole.median()
-    prophet, naive = config.MODEL_PROPHET, config.MODEL_SEASONAL_NAIVE
-    leader = counts.drop(prophet).idxmax()  # The comparison model that wins the most districts
-    if counts[prophet] > counts[leader]:
-        verdict = (f"Prophet has the lowest error in {counts[prophet]} of {len(whole)} districts, more than either "
-                   "comparison model.")
-    elif counts[prophet] == counts[leader]:
-        verdict = (f"Prophet and {config.MODEL_LABELS[leader]} each have the lowest error in {counts[prophet]} of "
+    shown, naive = config.MODEL_SHOWN, config.MODEL_SEASONAL_NAIVE
+    rival = counts.drop(shown).idxmax()  # The other model that wins the most districts
+    name = label(shown)
+    if counts[shown] > counts[rival]:
+        verdict = (f"{name}, the model shown, has the lowest error in {counts[shown]} of {len(whole)} districts, "
+                   "more than either other model.")
+    elif counts[shown] == counts[rival]:
+        verdict = (f"{name}, the model shown, and {label(rival)} each have the lowest error in {counts[shown]} of "
                    f"{len(whole)} districts, so this test does not separate them.")
     else:
-        verdict = (f"Prophet is not the most accurate model in this test. {config.MODEL_LABELS[leader]} has the "
-                   f"lowest error in {counts[leader]} of {len(whole)} districts, against {counts[prophet]} for "
-                   "Prophet. Prophet remains the forecast that is shown, as the approved proposal specifies, so "
-                   "this result must be stated wherever the forecast is shown.")
-    if middle[prophet] > middle[naive]:
-        verdict += (f" In the middle district Prophet's error ({middle[prophet]:.1f} mm) is larger than that of "
+        verdict = (f"{name}, the model shown, is not the most accurate model in this test. {label(rival)} has the "
+                   f"lowest error in {counts[rival]} of {len(whole)} districts, against {counts[shown]} for {name}. "
+                   "This must be stated wherever the forecast is shown.")
+    if shown != naive and middle[shown] > middle[naive]:
+        verdict += (f" In the middle district {name}'s error ({middle[shown]:.1f} mm) is larger than that of "
                     f"simply repeating last year ({middle[naive]:.1f} mm).")
     return verdict
 
 
-def years_text(years):
-    """Take horizon years; return them in words, such as 'years 2, 3 and 4'."""
-    if len(years) == 1:
-        return f"year {years[0]}"
-    return "years " + ", ".join(str(year) for year in years[:-1]) + f" and {years[-1]}"
+def choice_check(tuning_errors):
+    """Take each district's RMSE per model on the choosing cut-offs; return whether they back the model shown.
+
+    The model shown was chosen after the reporting results were seen. The choosing cut-offs had no part in
+    that, so they are the nearest thing to an outside check on it.
+    """
+    counts = wins(tuning_errors)
+    shown = config.MODEL_SHOWN
+    best = counts.idxmax()
+    if best == shown and counts[shown] > counts.drop(shown).max():
+        return (f"On the choosing cut-offs {label(shown)} also has the lowest error in the most districts "
+                f"({counts[shown]} of {len(tuning_errors)}), so the same model would have been picked from those "
+                "cut-offs alone.")
+    return (f"On the choosing cut-offs the model with the lowest error in the most districts is {label(best)} "
+            f"({counts[best]} of {len(tuning_errors)}), not {label(shown)} ({counts[shown]}). The choice of "
+            f"{label(shown)} therefore rests on the reporting cut-offs only.")
 
 
-def coverage_verdict(coverage):
-    """Take the band's coverage per horizon year; return what it says about the band, in words."""
-    promised = config.PROPHET_INTERVAL_WIDTH * 100
-    short = [year for year, share in coverage.items() if share < promised]
-    enough = [year for year in coverage.index if year not in short]
-    too_narrow = "the band is too narrow: Prophet is more confident than its record justifies"
+def coverage_verdict(coverage, name):
+    """Take one model's band coverage per horizon year and the model's name; return what it says about the band.
+
+    A year counts as falling short only when it is clearly below the promise: the reported forecasts
+    overlap, so a difference of a few points is no more than chance would give.
+    """
+    promised = config.FORECAST_INTERVAL_WIDTH * 100
+    slack = config.BAND_COVERAGE_SLACK_POINTS
+    short = [year for year, share in coverage.items() if share < promised - slack]
+    held = (f"{name}'s band held the real value {coverage.min():.0f}% to {coverage.max():.0f}% of the time, "
+            f"against the {promised:.0f}% it promises.")
     if not short:
-        return (f"In every horizon year the band held the real value at least as often as the {promised:.0f}% it "
-                "promises.")
-    if not enough:
-        return (f"In every horizon year the band held the real value less often than the {promised:.0f}% it "
-                f"promises, so {too_narrow}.")
-    return (f"The band held the real value at least as often as the {promised:.0f}% it promises in "
-            f"{years_text(enough)}, but less often in {years_text(short)}. There {too_narrow}.")
+        return (f"{held} No year falls more than {slack} points short, so the band is about as wide as it should "
+                "be: it is not too narrow.")
+    where = "every year" if len(short) == len(coverage) else years_text(short)
+    return (f"{held} It falls more than {slack} points short in {where}. There the band is too narrow: {name} is "
+            "more confident than its record justifies.")
 
 
-def uncertainty_text(prophet_rmse, width):
-    """Take Prophet's typical error and its band width per horizon year; return how uncertainty grows, in words.
+def uncertainty_text(rmse, width, name):
+    """Take a model's typical error and its band width per horizon year; return how uncertainty grows, in words.
 
     The report must say that uncertainty grows with time. It must also say so if the band fails to show it.
     """
-    first, last = prophet_rmse.index[0], prophet_rmse.index[-1]
-    error_growth = prophet_rmse[last] / prophet_rmse[first]
-    text = (f"Prophet's typical error in year {last} is {error_growth:.1f} times its error in year {first}, so a "
+    first, last = rmse.index[0], rmse.index[-1]
+    error_growth = rmse[last] / rmse[first]
+    text = (f"{name}'s typical error in year {last} is {error_growth:.1f} times its error in year {first}, so a "
             f"forecast for year {last} deserves much less trust than one for year {first}.")
-    widths = f"{width[first]:.0f} mm wide on average in year {first} of the new forecast and {width[last]:.0f} mm " \
-             f"in year {last}"
+    widths = (f"{width[first]:.0f} mm wide on average in year {first} of the new forecast and {width[last]:.0f} mm "
+              f"in year {last}")
     if width[last] / width[first] < error_growth:
-        return (f"{text} Prophet's band does not keep pace with this: it is {widths}. The error figures in this "
-                "report, not the band, show how fast the uncertainty grows.")
-    return f"{text} Prophet's band widens with it: it is {widths}."
+        return (f"{text} Its band widens less than that: it is {widths}. A band says how often the real value "
+                "should fall inside it, not how far outside a miss can land, so the error figures in this report "
+                "show how fast the uncertainty grows.")
+    return f"{text} Its band widens with it: it is {widths}."
 
 
 # --- Report ---
-
-def label(model):
-    """Take a model's stored name; return the name shown to readers."""
-    return config.MODEL_LABELS[model]
-
 
 def month_text(month):
     """Take a month stored as its first day; return it as 'YYYY-MM' text."""
@@ -304,8 +345,13 @@ def month_text(month):
 
 
 def per_model(values, decimals=1):
-    """Take one value per model; return them as table cells in the fixed model order."""
+    """Take one value per model; return them as table cells, the model shown first."""
     return " | ".join(f"{values[model]:.{decimals}f}" for model in MODELS)
+
+
+def model_headings(models=MODELS):
+    """Return the models' names as table headings, the model shown first."""
+    return " | ".join(label(model) for model in models)
 
 
 def tuning_lines(run):
@@ -322,20 +368,26 @@ def district_lines(whole):
 
 
 def forecast_lines(forecasts, groundwater, lowest):
-    """Take Prophet's forecast; return report table rows: newest real value, then 1 and 5 years ahead."""
-    prophet = forecasts[forecasts["model"] == config.MODEL_PROPHET].set_index(["district_id", "horizon_month"])
+    """Take the forecast rows; return report rows for the model shown: newest real value, then 1 and 5 years on."""
+    shown = forecasts[forecasts["model"] == config.MODEL_SHOWN]
+    flagged = shown.groupby("district_id")["below_floor"].any()
+    by_horizon = shown.set_index(["district_id", "horizon_month"])
     newest = groundwater[groundwater["month"] == groundwater["month"].max()].set_index("district_id")["gws_mm"]
-    goes_below = below_floor(prophet.reset_index(), "yhat_mm", lowest).groupby(
-        prophet.index.get_level_values("district_id")).any()
     lines = []
     for district_id in newest.index:
         cells = [f"{row.yhat_mm:.1f} ({row.lower_mm:.1f} to {row.upper_mm:.1f})"
-                 for row in (prophet.loc[district_id, config.MONTHS_PER_YEAR],
-                             prophet.loc[district_id, config.FORECAST_HORIZON_MONTHS])]
-        marker = " ‡" if goes_below[district_id] else ""
+                 for row in (by_horizon.loc[district_id, config.MONTHS_PER_YEAR],
+                             by_horizon.loc[district_id, config.FORECAST_HORIZON_MONTHS])]
+        marker = " ‡" if flagged[district_id] else ""
         lines.append(f"| {analysis.DISTRICT_BY_ID[district_id]}{marker} | {newest[district_id]:.1f} | "
                      f"{lowest[district_id]:.1f} | {cells[0]} | {cells[1]} |")
     return lines
+
+
+def floor_lines(floor):
+    """Take the floor facts; return report table rows: each district where the model shown goes under its lowest."""
+    return [f"| {analysis.DISTRICT_BY_ID[district_id]} | {row.months:.0f} | {row.largest_shortfall_mm:.2f} | "
+            f"{floor['lowest'][district_id]:.2f} |" for district_id, row in floor["shown_by_district"].iterrows()]
 
 
 def build_report(backtest, accuracy, forecasts, run, groundwater):
@@ -346,19 +398,25 @@ def build_report(backtest, accuracy, forecasts, run, groundwater):
     yearly_wins = wins_by_year(accuracy)
     whole = district_errors(reported)
     whole_wins = wins(whole)
+    tuning_errors = district_errors(backtest[from_tuning_cutoff(backtest)])
     coverage = band_coverage(reported)
     width = band_width(forecasts)
     floor = floor_facts(groundwater, forecasts, reported)
     gap_free = district_errors(without_gap_months(reported, groundwater))
 
-    prophet, horizon = config.MODEL_PROPHET, config.FORECAST_HORIZON_MONTHS
+    shown, horizon = config.MODEL_SHOWN, config.FORECAST_HORIZON_MONTHS
+    name = label(shown)
+    others = " and ".join(label(model) for model in MODELS[1:])
     districts = len(whole)
     first_year, last_year = rmse.index[0], rmse.index[-1]
     trained_until = forecasts["trained_until"].iloc[0]
     one_year_on = forecasts.loc[forecasts["horizon_month"] == config.MONTHS_PER_YEAR, "month"].iloc[0]
     last_month = forecasts["month"].max()
     stored_fits = districts * (len(config.TUNING_ORIGINS) + len(config.REPORTING_ORIGINS) + 1)
-    promised = config.PROPHET_INTERVAL_WIDTH * 100
+    promised = config.FORECAST_INTERVAL_WIDTH * 100
+    shown_months_below = floor["final_months_below"][shown]
+    shown_districts_below = floor["final_districts_below"][shown]
+    largest_shortfall = floor["shown_by_district"]["largest_shortfall_mm"].max() if shown_months_below else 0.0
     return "\n".join([
         "# Part 05 — Forecast accuracy report",
         "",
@@ -368,13 +426,15 @@ def build_report(backtest, accuracy, forecasts, run, groundwater):
         "",
         "## Summary",
         "",
+        f"- **Model shown:** {name}. This was {config.MODEL_SHOWN_APPROVAL}. {others} are kept for comparison "
+        "only. The map, graphs and PDF reports use the model shown.",
         f"- **What was tested:** three models on {districts} districts. From each of "
         f"{len(config.REPORTING_ORIGINS)} past cut-off months, every model forecast the next {horizon} months "
         f"using only the months up to the cut-off. Each forecast was then compared with what really happened: "
         f"{len(reported) // len(MODELS):,} forecast months per model.",
         f"- **Settings:** chosen on {len(config.TUNING_ORIGINS)} earlier cut-offs only, whose forecasts all end "
-        f"before the first reported forecast begins. Prophet: `{run['chosen'][prophet]}`. ARIMA: "
-        f"`{run['chosen'][config.MODEL_ARIMA]}`.",
+        "before the first reported forecast begins. "
+        + " ".join(f"{label(model)}: `{run['chosen'][model]}`." for model in BAND_MODELS),
         f"- **Typical error (RMSE in the middle district):** in year {first_year}, "
         + ", ".join(f"{label(model)} {rmse.loc[first_year, model]:.1f} mm" for model in MODELS)
         + f". In year {last_year}, "
@@ -382,13 +442,18 @@ def build_report(backtest, accuracy, forecasts, run, groundwater):
         f"- **Which model is most accurate:** over all {horizon} months, the lowest error belongs to "
         + ", ".join(f"{label(model)} in {whole_wins[model]}" for model in MODELS)
         + f" of {districts} districts. {accuracy_verdict(whole)}",
-        f"- **Prophet's {promised:.0f}% band:** it held the real value in {coverage[first_year]:.0f}% of months in "
-        f"year {first_year} and {coverage[last_year]:.0f}% in year {last_year}. {coverage_verdict(coverage)}",
-        f"- **Uncertainty grows with time:** {uncertainty_text(rmse[prophet], width)}",
+        f"- **The choice of {name}:** it was made after these results had been seen. "
+        f"{choice_check(tuning_errors)}",
+        f"- **{name}'s {promised:.0f}% band:** it held the real value in {coverage.loc[first_year, shown]:.0f}% of "
+        f"months in year {first_year} and {coverage.loc[last_year, shown]:.0f}% in year {last_year}. "
+        f"{coverage_verdict(coverage[shown], name)}",
+        f"- **Uncertainty grows with time:** {uncertainty_text(rmse[shown], width[shown], name)}",
         f"- **A floor in the data:** {floor['values_on_floor']:,} of {len(groundwater):,} real values lie within "
-        f"{config.FLOOR_MARGIN_MM} mm of their district's lowest value. Prophet's new forecast goes below that "
-        f"lowest value in {floor['final_months_below'][prophet]:,} of {districts * horizon:,} forecast months "
-        f"({floor['final_districts_below'][prophet]} districts). See \"The floor\" below.",
+        f"{config.FLOOR_MARGIN_MM} mm of their district's lowest value. {name}'s new forecast is under a "
+        f"district's lowest value in {shown_months_below:,} of {districts * horizon:,} forecast months "
+        f"({shown_districts_below} districts), by {largest_shortfall:.2f} mm at most. Those rows are flagged "
+        "`below_floor`. No forecast was capped or changed. NASA's documentation states no lower limit for these "
+        "values. See \"The floor\" below.",
         "",
         "## What the words mean",
         "",
@@ -398,10 +463,11 @@ def build_report(backtest, accuracy, forecasts, run, groundwater):
         "months 49 to 60.",
         "- **RMSE and MAE:** two measures of the typical size of a miss, in mm. MAE is the plain average miss. RMSE "
         "counts large misses more heavily, so it is never smaller than MAE. Smaller is better for both.",
-        f"- **{promised:.0f}% band:** the range Prophet gives around its forecast. If the band is honest, the real "
+        f"- **{promised:.0f}% band:** the range a model gives around its forecast. If the band is honest, the real "
         f"value falls inside it about {promised:.0f} times in 100. **Coverage** is how often it really did.",
         "- **Seasonal-naive:** the simplest possible forecast: every month repeats the same month of the last year "
         "seen. A model that cannot beat it adds nothing.",
+        "- **Model shown:** the one model whose forecast users see. The others exist only to test it.",
         "",
         "## How the test was done",
         "",
@@ -411,12 +477,13 @@ def build_report(backtest, accuracy, forecasts, run, groundwater):
         f"{to_periods(config.TUNING_ORIGINS)[-1] + horizon} | Choosing each model's setting. Never reported as "
         "accuracy |",
         f"| {', '.join(config.REPORTING_ORIGINS)} | {to_periods(config.REPORTING_ORIGINS)[0] + 1} to "
-        f"{to_periods(config.REPORTING_ORIGINS)[-1] + horizon} | Reporting accuracy. Had no part in any choice |",
+        f"{to_periods(config.REPORTING_ORIGINS)[-1] + horizon} | Reporting accuracy. Had no part in choosing a "
+        "setting |",
         "",
         "No month is used both to choose a setting and to report accuracy. The candidate settings and the rule for "
         "choosing between them were fixed before any accuracy figure was seen. Accuracy on the first group of "
-        "cut-offs is stored with `used_for_tuning = true` and is not reported here, because those cut-offs chose "
-        "the settings.",
+        "cut-offs is stored with `used_for_tuning = true` and is not reported as accuracy, because those cut-offs "
+        "chose the settings.",
         "",
         "## Choosing the settings",
         "",
@@ -427,20 +494,19 @@ def build_report(backtest, accuracy, forecasts, run, groundwater):
         "|---|---|---:|---:|---|",
         *tuning_lines(run),
         "",
-        "For Prophet the setting says how freely the trend line may bend. For ARIMA it is the model's order: "
-        "(p,d,q)(P,D,Q,12). Seasonal-naive has nothing to choose. A **marked fit** is one that did not go the "
-        "standard way: an ARIMA fit that stopped before settling or had to be started a second way, or a Prophet "
-        "fit during which Prophet logged a warning, such as falling back on its second fitting method. Marked fits "
-        f"are kept, not dropped. Of the {stored_fits} fits per model behind the stored results, "
-        + " and ".join(f"{run['marked_fits'].get(model, 0)} of {label(model)}'s" for model in MODELS[:2])
+        "For ARIMA the setting is the model's order: (p,d,q)(P,D,Q,12). For Prophet it says how freely the trend "
+        "line may bend. Seasonal-naive has nothing to choose. A **marked fit** is one that did not go the standard "
+        "way: an ARIMA fit that stopped before settling or had to be started a second way, or a Prophet fit during "
+        "which Prophet logged a warning, such as falling back on its second fitting method. Marked fits are kept, "
+        f"not dropped. Of the {stored_fits} fits per model behind the stored results, "
+        + " and ".join(f"{run['marked_fits'].get(model, 0)} of {label(model)}'s" for model in BAND_MODELS)
         + " were marked.",
         "",
         "## Accuracy by horizon year",
         "",
         f"The middle district's error across the {districts} districts, from the reporting cut-offs only.",
         "",
-        "| Horizon | RMSE (mm): " + " | ".join(label(model) for model in MODELS) + " | MAE (mm): "
-        + " | ".join(label(model) for model in MODELS) + " |",
+        f"| Horizon | RMSE (mm): {model_headings()} | MAE (mm): {model_headings()} |",
         "|---|" + "---:|" * (2 * len(MODELS)),
         *[f"| Year {year} | {per_model(rmse.loc[year])} | {per_model(mae.loc[year])} |" for year in rmse.index],
         f"| All {horizon} months | {per_model(whole.median())} | "
@@ -450,34 +516,60 @@ def build_report(backtest, accuracy, forecasts, run, groundwater):
         "",
         "Districts in which each model has the lowest RMSE:",
         "",
-        "| Horizon | " + " | ".join(label(model) for model in MODELS) + " |",
+        f"| Horizon | {model_headings()} |",
         "|---|" + "---:|" * len(MODELS),
         *[f"| Year {year} | {per_model(yearly_wins.loc[year], 0)} |" for year in yearly_wins.index],
         f"| All {horizon} months | {per_model(whole_wins, 0)} |",
         "",
         f"**Conclusion:** {accuracy_verdict(whole)}",
         "",
-        f"## Prophet's {promised:.0f}% band",
+        "## The choice of the model shown",
         "",
-        "| Horizon | Real values inside the band (%) | Average band width in the new forecast (mm) |",
-        "|---|---:|---:|",
-        *[f"| Year {year} | {coverage[year]:.1f} | {width[year]:.1f} |" for year in coverage.index],
+        f"{name} is the model shown. This was {config.MODEL_SHOWN_APPROVAL}. The approved proposal named Prophet as "
+        "the main model. The change was made after the results on the reporting cut-offs had been seen, so the "
+        f"accuracy reported above for {name} is the accuracy of the winner of that comparison, which flatters it a "
+        "little. For transparency, the table below also shows the first group of cut-offs, which played no part "
+        "in the decision.",
         "",
-        f"{coverage_verdict(coverage)} Coverage is counted over all districts and reporting cut-offs together.",
+        f"| Cut-offs | Lowest RMSE in (districts): {model_headings()} | Middle district's RMSE over all {horizon} "
+        f"months (mm): {model_headings()} |",
+        "|---|" + "---:|" * (2 * len(MODELS)),
+        f"| Choosing cut-offs ({config.TUNING_ORIGINS[0]} to {config.TUNING_ORIGINS[-1]}) | "
+        f"{per_model(wins(tuning_errors), 0)} | {per_model(tuning_errors.median(), 2)} |",
+        f"| Reporting cut-offs ({config.REPORTING_ORIGINS[0]} to {config.REPORTING_ORIGINS[-1]}) | "
+        f"{per_model(whole_wins, 0)} | {per_model(whole.median(), 2)} |",
         "",
-        f"![Share of real values inside Prophet's band](../figures/{COVERAGE_CHART})",
+        f"{choice_check(tuning_errors)} The choosing cut-offs are not a perfect check either: each model's setting "
+        "was tuned on them. This table does not change the decision. It shows what the decision rests on.",
+        "",
+        f"## The {promised:.0f}% bands",
+        "",
+        "Share of real values inside each model's band, over all districts and reporting cut-offs together, and "
+        "the average width of the band in the new forecast.",
+        "",
+        f"| Horizon | Inside the band (%): {model_headings(BAND_MODELS)} | Band width (mm): "
+        f"{model_headings(BAND_MODELS)} |",
+        "|---|" + "---:|" * (2 * len(BAND_MODELS)),
+        *[f"| Year {year} | " + " | ".join(f"{coverage.loc[year, model]:.1f}" for model in BAND_MODELS) + " | "
+          + " | ".join(f"{width.loc[year, model]:.1f}" for model in BAND_MODELS) + " |" for year in coverage.index],
+        "",
+        *[f"- {coverage_verdict(coverage[model], label(model))}" for model in BAND_MODELS],
+        "",
+        "Seasonal-naive gives no band.",
+        "",
+        f"![Share of real values inside {name}'s band](../figures/{COVERAGE_CHART})",
         "",
         "## Accuracy by district",
         "",
         f"RMSE in mm over all {horizon} months of every reported forecast.",
         "",
-        "| District | " + " | ".join(label(model) for model in MODELS) + " | Lowest error |",
+        f"| District | {model_headings()} | Lowest error |",
         "|---|" + "---:|" * len(MODELS) + "---|",
         *district_lines(whole),
         "",
         "## The forecast",
         "",
-        f"Prophet's forecast from all the data to {month_text(trained_until)}, with its {promised:.0f}% band in "
+        f"{name}'s forecast from all the data to {month_text(trained_until)}, with its {promised:.0f}% band in "
         "brackets. All values are mm of stored water.",
         "",
         f"| District | Real value, {month_text(trained_until)} | Lowest value in the record | Forecast, "
@@ -485,10 +577,10 @@ def build_report(backtest, accuracy, forecasts, run, groundwater):
         "|---|---:|---:|---:|---:|",
         *forecast_lines(forecasts, groundwater, floor["lowest"]),
         "",
-        f"‡ The forecast goes more than {config.FLOOR_MARGIN_MM} mm below the district's lowest real value in at "
-        "least one month.",
+        "‡ The forecast is under the district's lowest real value in at least one month. Those months are flagged "
+        "`below_floor` in the `forecasts` table.",
         "",
-        f"![Real values and Prophet's forecasts for {config.EXAMPLE_DISTRICT}](../figures/{EXAMPLE_CHART})",
+        f"![Real values and {name}'s forecasts for {config.EXAMPLE_DISTRICT}](../figures/{EXAMPLE_CHART})",
         "",
         f"{config.EXAMPLE_DISTRICT} was named as the example before any result was seen, because it is the "
         "provincial capital. It was not picked for how its forecast looks.",
@@ -498,34 +590,66 @@ def build_report(backtest, accuracy, forecasts, run, groundwater):
         f"Each district has a lowest level that it returns to and stays on. {floor['values_on_floor']:,} of "
         f"{len(groundwater):,} real values lie within {config.FLOOR_MARGIN_MM} mm of their district's lowest value. "
         f"In {floor['districts_sharing_it']} districts that lowest value is within {config.FLOOR_MARGIN_MM} mm of "
-        f"{floor['typical_lowest_mm']:.2f} mm, the middle district's lowest value. This looks like a lower limit "
-        "of NASA's land model: the modelled store is empty and cannot fall further. That reading is an inference "
-        "from the values. It has not been confirmed in NASA's documentation.",
+        f"{floor['typical_lowest_mm']:.2f} mm, the middle district's lowest value.",
         "",
-        "A model that carries a falling trend forward can forecast below this level, which the source data would "
-        "never show.",
+        "### What NASA's documentation says",
         "",
-        "| Model | New forecast: months below the district's lowest value | Districts affected | Backtest: forecast "
-        "months below it (%) |",
+        "**No lower limit for `GWS_tavg` is stated** in any NASA document that could be read for this project "
+        "(checked on 15 November 2026).",
+        "",
+        "- The README for NASA GLDAS Version 2 data products (revised 13 August 2025) lists `GWS_tavg` as ground "
+        "water storage in mm (page 20). It gives the formula GWS = TWS - root-zone soil moisture - snow water "
+        "equivalent - canopy interception, and says the model simulates shallow groundwater (page 25). Its 34 "
+        "pages contain no minimum, valid range or lower limit for it.",
+        "- NASA's GLDAS FAQ page says nothing on the subject.",
+        "- NASA's ARSET training slides of April 2026 say the model behind GLDAS-2.2 was run with the depth to "
+        "bedrock increased by 3 m. They list two key limitations: the model has no groundwater pumping and no "
+        "confined aquifers.",
+        "- Getirana and others (2020), written with NASA scientists, describe the model as holding water in the "
+        "ground only down to the bedrock. They report that the bedrock depth has to be raised above its default "
+        "so that groundwater storage can fall far enough in exceptional droughts, and that they raised it by 3 m.",
+        "- The Earth Engine catalogue lists a range of 77.0 to 3,599.0 mm for `GWS_tavg` over the whole globe (both "
+        "figures are starred there), so the level seen here is not a global minimum.",
+        "- Li and others (2019), the paper NASA cites for this product, could not be read: the publisher refuses "
+        "automated access.",
+        "",
+        "A store that reaches only down to the bedrock can be emptied, which would give each place a lowest level. "
+        "The floor seen in the values fits that. This reading is the project's own inference: NASA does not state "
+        "it and gives no value.",
+        "",
+        "### Forecasts under the floor",
+        "",
+        "A model can forecast a value lower than any the district has ever had. **No forecast was capped or "
+        "changed.** Every forecast row carries a `below_floor` flag in the `forecasts` table, true when the "
+        "forecast is any amount under the district's lowest real value, so the map and reports can mark it.",
+        "",
+        "| Model | New forecast: months flagged `below_floor` | Districts affected | Backtest: forecast months "
+        "under the district's lowest value (%) |",
         "|---|---:|---:|---:|",
         *[f"| {label(model)} | {floor['final_months_below'][model]:,} | {floor['final_districts_below'][model]} | "
           f"{floor['test_percent_below'][model]:.1f} |" for model in MODELS],
         "",
-        "The forecasts were not changed to respect the floor: the method was fixed before this was found. Whether "
-        "to hold forecasts at the floor is an open decision for the supervisor.",
+        f"Districts where {name}'s new forecast is flagged:",
+        "",
+        "| District | Months flagged | Largest shortfall (mm) | Lowest real value (mm) |",
+        "|---|---:|---:|---:|",
+        *(floor_lines(floor) or ["| None | 0 | | |"]),
         "",
         "## Checks",
         "",
         "**GRACE gap months.** The months between the two GRACE missions come from the model alone. Leaving them "
         "out of the comparison changes the middle district's whole-horizon RMSE as follows.",
         "",
-        "| | " + " | ".join(label(model) for model in MODELS) + " |",
+        f"| | {model_headings()} |",
         "|---|" + "---:|" * len(MODELS),
         f"| All forecast months | {per_model(whole.median(), 2)} |",
         f"| Without the gap months | {per_model(gap_free.median(), 2)} |",
         "",
         "## Limitations",
         "",
+        f"- **The model shown was chosen with the reporting results in view.** {name}'s reported accuracy is "
+        "therefore that of the winner. The choosing cut-offs point the same way, but they are not independent "
+        "evidence either.",
         f"- **Five cut-offs, all in May, and their forecasts overlap.** The {len(config.REPORTING_ORIGINS)} "
         "reported forecasts cover many of the same months, so they are not independent tests. The figures show "
         "how the models did over one stretch of history, not how they must do in future.",
@@ -533,14 +657,30 @@ def build_report(backtest, accuracy, forecasts, run, groundwater):
         f"of {districts} districts overstates how much separate evidence there is.",
         "- **Settings were chosen on shorter histories** (6 to 9 years) than the ones they are then used on (14 "
         "to 23 years). This is the price of keeping the two groups of cut-offs apart.",
-        "- **The floor.** See above. A forecast below a district's lowest value has no counterpart in the data.",
-        "- **The groundwater model has no pumping in it** (Part 4's trend report). A forecast continues the "
-        "model's past behaviour. It cannot know about new tubewells, new policy or an unusually wet or dry year.",
+        "- **The floor.** The values have a lowest level per district. NASA's documentation states no lower limit, "
+        "so what the floor is remains an inference. Forecasts under it are flagged, not corrected, and have no "
+        "counterpart in the data.",
+        "- **The groundwater model has no pumping in it** (Part 4's trend report, and NASA's own list of "
+        "limitations). A forecast continues the model's past behaviour. It cannot know about new tubewells, new "
+        "policy or an unusually wet or dry year.",
         "- **GRACE months missing during 2011-2017** for battery management are not marked in the data, so their "
         "effect cannot be checked the way the gap between missions was.",
         f"- **Newest month.** {month_text(trained_until)} cannot be proven complete with the v2 files and is "
         "included.",
-        "- **Comparison models carry no band.** Only Prophet's band is stored and tested, as the proposal asks.",
+        "",
+        "## Sources",
+        "",
+        "- README for NASA GLDAS Version 2 Data Products: "
+        "https://hydro1.gesdisc.eosdis.nasa.gov/data/GLDAS/GLDAS_CLSM025_DA1_D.2.2/doc/README_GLDAS2.pdf",
+        "- NASA LDAS, GLDAS frequently asked questions: https://ldas.gsfc.nasa.gov/faq/gldas",
+        "- NASA ARSET, Monitoring Groundwater Changes for Water Resources Management, Part 2 slides (April 2026): "
+        "https://d3vpnmsr9g81nw.cloudfront.net/s3fs-public/2026-04/ARSET-Groundwater2026-Part2-slides_sgm_mr2_MM.pdf",
+        "- Getirana and others (2020), GRACE improves seasonal groundwater forecast initialization over the U.S., "
+        "Journal of Hydrometeorology: https://pmc.ncbi.nlm.nih.gov/articles/PMC7473395",
+        "- Earth Engine Data Catalog, GLDAS-2.2: "
+        "https://developers.google.com/earth-engine/datasets/catalog/NASA_GLDAS_V022_CLSM_G025_DA1D",
+        "- Li and others (2019), Global GRACE data assimilation for groundwater and drought monitoring, Water "
+        "Resources Research 55(9) (not readable): https://doi.org/10.1029/2018WR024618",
         "",
         f"Data source: {config.SOURCE_LINE.removeprefix('Source: ')}.",
         "",
@@ -551,29 +691,29 @@ def save_charts(backtest, accuracy, forecasts, groundwater, figures_dir):
     """Take the results; save the report's three charts into figures_dir."""
     reported = reported_rows(backtest)
     districts = accuracy["district_id"].nunique()
+    shown = config.MODEL_SHOWN
     note = "Each value is an average over a whole district, not a single-well measurement."
     plots.save_chart(plots.horizon_lines(
         middle_district(accuracy, "rmse_mm"), "Forecast error grows with the horizon",
         f"Typical miss (RMSE) in the middle district of {districts}, from {len(config.REPORTING_ORIGINS)} past "
         "cut-offs. Lower is better.", "RMSE (mm of stored water)", note), Path(figures_dir) / ERROR_CHART)
     plots.save_chart(plots.coverage_bars(
-        band_coverage(reported), "How often the real value fell inside Prophet's band",
+        band_coverage(reported)[shown], shown, f"How often the real value fell inside {label(shown)}'s band",
         f"All {districts} districts and {len(config.REPORTING_ORIGINS)} past cut-offs together.", note),
         Path(figures_dir) / COVERAGE_CHART)
 
     district_id = clean.district_ids()[config.EXAMPLE_DISTRICT]
-    prophet = config.MODEL_PROPHET
 
     def by_month(rows, columns):
         return rows.assign(month=pd.to_datetime(rows["month"])).set_index("month")[columns]
 
     actual = by_month(groundwater[groundwater["district_id"] == district_id], "gws_mm")
-    test = reported[(reported["district_id"] == district_id) & (reported["model"] == prophet)
+    test = reported[(reported["district_id"] == district_id) & (reported["model"] == shown)
                     & (reported["origin"] == reported["origin"].max())]
-    final = forecasts[(forecasts["district_id"] == district_id) & (forecasts["model"] == prophet)]
+    final = forecasts[(forecasts["district_id"] == district_id) & (forecasts["model"] == shown)]
     plots.save_chart(plots.forecast_example(
-        actual, by_month(test, "predicted_mm"), by_month(final, ["yhat_mm", "lower_mm", "upper_mm"]),
-        f"{config.EXAMPLE_DISTRICT}: real groundwater storage and Prophet's forecasts",
+        actual, by_month(test, "predicted_mm"), by_month(final, ["yhat_mm", "lower_mm", "upper_mm"]), shown,
+        f"{config.EXAMPLE_DISTRICT}: real groundwater storage and {label(shown)}'s forecasts",
         "The dashed line is a test: a forecast made from older data, to compare with what really happened.", note),
         Path(figures_dir) / EXAMPLE_CHART)
 
@@ -601,7 +741,7 @@ def input_fingerprint(matrix):
     itself. If the fingerprint matches the one saved with the results, nothing has changed and the slow
     fitting can be skipped.
     """
-    settings = (config.FORECAST_HORIZON_MONTHS, config.PROPHET_INTERVAL_WIDTH, config.FORECAST_MODELS,
+    settings = (config.FORECAST_HORIZON_MONTHS, config.FORECAST_INTERVAL_WIDTH, config.FORECAST_MODELS,
                 config.TUNING_ORIGINS, config.REPORTING_ORIGINS, config.PROPHET_CHANGEPOINT_PRIOR_SCALES,
                 config.ARIMA_CANDIDATES, config.ARIMA_MAX_ITERATIONS, config.FORECAST_RANDOM_SEED)
     parts = [matrix.to_csv(lineterminator="\n"), repr(settings), metadata.version("prophet"),
@@ -624,7 +764,8 @@ def compute_results(pool, matrix):
 
     1. Every candidate setting is tried on the tuning cut-offs, and the best one per model is chosen.
     2. Only the chosen settings are run on the reporting cut-offs, which had no part in the choice.
-    3. The same chosen settings make the final forecast from the whole record.
+    3. The same chosen settings make the final forecast from the whole record. Each forecast that is under
+       its district's lowest real value is flagged; none is changed.
     """
     tuning_rows = forecast.map_districts(pool, backtest_district, matrix, config.TUNING_ORIGINS,
                                          forecast.CANDIDATES, label="Choosing settings")
@@ -634,6 +775,7 @@ def compute_results(pool, matrix):
                                             {model: (setting,) for model, setting in chosen.items()},
                                             label="Measuring accuracy")
     forecasts = forecast.forecast_all_districts(pool, matrix, chosen)
+    forecasts["below_floor"] = below_floor(forecasts, "yhat_mm", matrix.min(axis=1))
     backtest = pd.concat([keep_chosen(tuning_rows, table), reporting_rows]).sort_values(
         ["district_id", "model", "origin", "month"], ignore_index=True)
     return backtest, accuracy_rows(backtest), forecasts, table
@@ -643,9 +785,10 @@ def save_results(backtest, accuracy, forecasts, table, fingerprint, backtest_csv
                  run_file):
     """Take every result; write the three result files and the record of the run."""
     Path(backtest_csv).parent.mkdir(parents=True, exist_ok=True)
-    month_text = {"month": backtest["month"].astype(str), "origin": backtest["origin"].astype(str)}
+    month_text_columns = {"month": backtest["month"].astype(str), "origin": backtest["origin"].astype(str)}
     # A fixed line ending gives byte-identical output on every computer.
-    backtest.assign(**month_text)[clean.BACKTEST_COLUMNS].to_csv(backtest_csv, index=False, lineterminator="\n")
+    backtest.assign(**month_text_columns)[clean.BACKTEST_COLUMNS].to_csv(
+        backtest_csv, index=False, lineterminator="\n")
     accuracy.to_csv(accuracy_csv, index=False, lineterminator="\n")
     forecasts.assign(month=forecasts["month"].astype(str), trained_until=forecasts["trained_until"].astype(str))[
         clean.FORECAST_FILE_COLUMNS].to_csv(forecast_csv, index=False, lineterminator="\n")

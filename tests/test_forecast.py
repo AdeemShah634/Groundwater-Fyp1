@@ -174,9 +174,8 @@ def test_prophets_band_is_the_width_set_in_config(monkeypatch):
     """A 50% band must be narrower than the 80% one, which proves the setting reaches Prophet."""
     history = monthly_series(trend_and_cycle(120) + noise(120, 2.0))
     wide = forecast.prophet_forecast(history, 24, 0.05)
-    monkeypatch.setattr(config, "PROPHET_INTERVAL_WIDTH", 0.50)
+    monkeypatch.setattr(config, "FORECAST_INTERVAL_WIDTH", 0.50)
     narrow = forecast.prophet_forecast(history, 24, 0.05)
-    assert config.PROPHET_INTERVAL_WIDTH != 0.80
     assert ((narrow["upper_mm"] - narrow["lower_mm"]) < (wide["upper_mm"] - wide["lower_mm"])).all()
 
 
@@ -232,7 +231,27 @@ def test_arima_continues_a_yearly_cycle():
     table = forecast.arima_forecast(history, 24, SEASONAL_DIFFERENCE_ONLY)
     assert np.abs(table["yhat_mm"] - (500 + cycle[120:])).max() < 0.5
     assert table["clean_fit"].all()
-    assert table["lower_mm"].isna().all() and table["upper_mm"].isna().all()
+
+
+def test_arimas_band_surrounds_its_forecast_and_widens_with_time():
+    """The noise is 0.2 mm, so a band meant to hold 80% of real values is a fraction of a mm wide at first."""
+    cycle = np.resize(np.array(YEARLY_CYCLE, dtype=float), 120)
+    table = forecast.arima_forecast(monthly_series(500 + cycle + noise(120, 0.2)), 24, SEASONAL_DIFFERENCE_ONLY)
+    width = table["upper_mm"] - table["lower_mm"]
+    assert (table["lower_mm"] < table["yhat_mm"]).all() and (table["yhat_mm"] < table["upper_mm"]).all()
+    assert 0.2 < width.iloc[0] < 1.5
+    assert width.iloc[-1] > width.iloc[0]
+
+
+def test_arimas_band_is_the_width_set_in_config(monkeypatch):
+    """A 50% band must be narrower than the 80% one, which proves the setting reaches ARIMA."""
+    cycle = np.resize(np.array(YEARLY_CYCLE, dtype=float), 120)
+    history = monthly_series(500 + cycle + noise(120, 0.2))
+    wide = forecast.arima_forecast(history, 24, SEASONAL_DIFFERENCE_ONLY)
+    monkeypatch.setattr(config, "FORECAST_INTERVAL_WIDTH", 0.50)
+    narrow = forecast.arima_forecast(history, 24, SEASONAL_DIFFERENCE_ONLY)
+    assert ((narrow["upper_mm"] - narrow["lower_mm"]) < (wide["upper_mm"] - wide["lower_mm"])).all()
+    pd.testing.assert_series_equal(narrow["yhat_mm"], wide["yhat_mm"])
 
 
 def test_arima_with_a_constant_returns_to_the_long_run_average():

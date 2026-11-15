@@ -84,8 +84,9 @@ evidence_tests = Table(
     Column("excludes_boundary_mismatch", Boolean, primary_key=True),
 )
 
-# One row per future month for each model. Prophet's forecast is the one shown; the other two are kept so the
-# comparison can be checked. The key starts with (district_id, month), so it is also the index section 7b asks for.
+# One row per future month for each model. The forecast shown is the one whose model is config.MODEL_SHOWN; the
+# other two are kept so the comparison can be checked. The key starts with (district_id, month), so it is also
+# the index section 7b asks for.
 forecasts = Table(
     "forecasts", metadata,
     Column("district_id", SmallInteger, ForeignKey("districts.district_id"), nullable=False),
@@ -93,8 +94,10 @@ forecasts = Table(
     Column("month", Date, nullable=False),
     Column("horizon_month", SmallInteger, nullable=False),  # 1 to 60: months after trained_until
     Column("yhat_mm", Double, nullable=False),
-    Column("lower_mm", Double),  # The 80% band is Prophet's; empty for the comparison models
+    Column("lower_mm", Double),  # The 80% band; empty for seasonal-naive, which has none
     Column("upper_mm", Double),
+    # True when the forecast is under the district's lowest real value. The forecast itself is never changed.
+    Column("below_floor", Boolean, nullable=False),
     Column("trained_until", Date, nullable=False),
     Column("run_at", DateTime(timezone=True), nullable=False),
     PrimaryKeyConstraint("district_id", "month", "model"),
@@ -125,7 +128,7 @@ model_accuracy = Table(
     Column("horizon_year", SmallInteger, nullable=False),  # 1 to 5
     Column("rmse_mm", Double, nullable=False),
     Column("mae_mm", Double, nullable=False),
-    Column("coverage_pct", Double),  # Only Prophet has a band
+    Column("coverage_pct", Double),  # Empty for seasonal-naive, which has no band
     Column("used_for_tuning", Boolean, nullable=False),
     PrimaryKeyConstraint("district_id", "model", "horizon_year", "used_for_tuning"),
 )
@@ -305,13 +308,18 @@ def database_summary(connection):
     # A backtest row is out of date if the real value it was scored against is no longer the stored one
     forecasting = connection.execute(text("""
         SELECT (SELECT COUNT(*) FROM forecasts) AS forecast_rows,
+               (SELECT COUNT(*) FROM forecasts WHERE below_floor AND model = :shown) AS shown_forecasts_below_floor,
+               (SELECT COUNT(*) FROM forecasts
+                JOIN (SELECT district_id, MIN(gws_mm) AS lowest FROM groundwater_monthly GROUP BY district_id)
+                     AS lowest_values USING (district_id)
+                WHERE below_floor IS DISTINCT FROM (yhat_mm < lowest)) AS forecast_flags_out_of_date,
                (SELECT COUNT(*) FROM model_accuracy) AS accuracy_rows,
                COUNT(*) AS backtest_rows,
                COUNT(*) FILTER (WHERE backtest.actual_mm IS DISTINCT FROM groundwater.gws_mm)
                    AS backtest_rows_out_of_date
         FROM backtest_results AS backtest
         LEFT JOIN groundwater_monthly AS groundwater USING (district_id, month)
-    """)).mappings().one()
+    """), {"shown": config.MODEL_SHOWN}).mappings().one()
     indexes = connection.execute(text("""
         SELECT indexname FROM pg_indexes WHERE tablename = ANY(:tables) ORDER BY indexname
     """), {"tables": list(metadata.tables)}).scalars().all()
@@ -351,6 +359,9 @@ def load_problems(connection, loaded):
     if trained_until != {newest_month}:
         problems.append(f"forecasts were trained to {sorted(map(str, trained_until))} but the data ends on "
                         f"{newest_month}: run python -m core.evaluate")
+    if summary["forecast_flags_out_of_date"]:
+        problems.append(f"{summary['forecast_flags_out_of_date']} below_floor flags disagree with the stored "
+                        "groundwater values: run python -m core.evaluate")
     if summary["backtest_rows_out_of_date"]:
         problems.append(f"{summary['backtest_rows_out_of_date']} backtest rows were scored against other "
                         "groundwater values than the stored ones: run python -m core.evaluate")

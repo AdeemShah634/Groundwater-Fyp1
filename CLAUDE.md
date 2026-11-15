@@ -181,18 +181,33 @@ The original PBS PDF/Excel files are kept in `data/raw/pbs_sources/` as evidence
 confirm exact months from NASA's GLDAS-2.2 documentation), when values come from the model alone.
 
 ### Forecasting (Objective 3)
-- **Main model: Prophet**, one model per district, monthly data, yearly seasonality only, 80%
+- **Model shown: ARIMA** (seasonal ARIMA from statsmodels), one model per district, monthly data, 80%
   uncertainty interval. Horizon **60 months (1–5 years)**; results are always reported per horizon
   year (year 1 … year 5), and the screen/report says uncertainty grows with time.
-- **Comparison models:** ARIMA (seasonal ARIMA from statsmodels) and a seasonal-naive baseline
-  ("same month last year"). They exist only to test Prophet; Prophet's forecast is the one shown.
+- **Approval:** ARIMA is the forecast shown on the map, graphs and reports, in place of Prophet. Approved by
+  the supervisor, Dr Raja Asif (reported by Syed on 14 November 2026; recorded here on 15 November 2026),
+  after the Part 5 backtest found ARIMA more accurate than Prophet in 28 of 35 districts. The approved
+  proposal named Prophet as the main model. The model shown is set once, as `MODEL_SHOWN` in
+  `core/config.py`. The choice was made after the reporting results were seen, so the report must say so
+  and must show which model was more accurate on the choosing cut-offs.
+- **Comparison models:** Prophet (yearly seasonality only, 80% interval) and a seasonal-naive baseline
+  ("same month last year"). They exist only to test the model shown. Their forecasts,
+  backtest results and accuracy stay stored, labelled by model, and are never deleted.
 - **Validation: rolling-origin backtest.** Several training cut-off points; from each, forecast the
   next 60 months and compare with what really happened. Metrics: **RMSE and MAE** (mm), per district,
-  per model, per horizon year, plus Prophet's 80%-band coverage.
-- **No data leakage:** model settings (e.g. Prophet `changepoint_prior_scale`) are chosen using the
+  per model, per horizon year, plus the 80%-band coverage of ARIMA and of Prophet.
+- **No data leakage (strict split, Syed's decision in Part 5):** settings are chosen on the cut-offs May 2009
+  to May 2012 only, whose forecasts end in May 2017. Accuracy is reported on the cut-offs May 2017 to
+  May 2021 only, whose forecasts start in June 2017. Nothing used for choosing is used for marking.
+  In general terms: model settings (e.g. Prophet `changepoint_prior_scale`) are chosen using the
   EARLIER cut-off points only; accuracy is reported only on LATER cut-off points never used for
   choosing. Document which is which.
-- Report results honestly, including districts where ARIMA or seasonal-naive wins.
+- Report results honestly, including districts where Prophet or seasonal-naive wins.
+- **The floor (found in Part 5):** each district's values have a lowest level they return to. Forecasts are
+  never capped or changed. A forecast any amount under its district's lowest-ever real value is flagged
+  `below_floor` in the `forecasts` table, so the map and reports can show it. NASA's documentation states
+  no lower limit for `GWS_tavg` (checked on 15 November 2026), so the floor is reported as a stated
+  limitation. What it is remains an inference.
 
 ### Groundwater stress level — for the map (Objective 2)
 - For each district and month: percentile of groundwater storage among that SAME district's values
@@ -207,7 +222,7 @@ confirm exact months from NASA's GLDAS-2.2 documentation), when values come from
   | 20 ≤ p ≤ 30 | Moderate | yellow `#FEC44F` |
   | p > 30 | Stable | green `#31A354` |
 
-- Calculated for every past month and every forecast month (forecast months use Prophet's value).
+- Calculated for every past month and every forecast month (forecast months use the value of the model shown, ARIMA).
 
 ### Composite risk index — district ranking (Objective 4)
 Three components, each turned into a 0–100 score by percentile rank across the 35 districts
@@ -257,7 +272,7 @@ NASA POWER (CHIRPS is used), the word "AI".
 | Layer | Technology |
 |---|---|
 | Data processing | Python 3.11, pandas, NumPy, SciPy, GeoPandas, Shapely, pymannkendall |
-| Forecasting | **Prophet** (main), statsmodels (ARIMA comparison) |
+| Forecasting | statsmodels (**ARIMA**, the model shown), Prophet (comparison) |
 | Database | **PostgreSQL + PostGIS**, run in **Docker** (`postgis/postgis` image) |
 | Database access | SQLAlchemy, psycopg, GeoAlchemy2 |
 | Backend API | **FastAPI** + uvicorn + Pydantic (REST, JSON) |
@@ -316,7 +331,7 @@ groundwater-fyp/
 │   ├── db.py                  # the only database code
 │   ├── clean.py               # load, validate, clean
 │   ├── analysis.py            # trends (Sen's slope), rainfall deficit
-│   ├── forecast.py            # Prophet (main) + ARIMA + seasonal-naive
+│   ├── forecast.py            # ARIMA (shown) + Prophet + seasonal-naive
 │   ├── evaluate.py            # rolling-origin backtest, RMSE/MAE, coverage
 │   ├── stress.py              # stress levels (percentiles, bands)
 │   ├── risk_index.py          # composite risk index + sensitivity check
@@ -478,7 +493,7 @@ Status of each part is tracked in `PROGRESS.md`. One part per session (or two se
 | 2 | PostgreSQL + PostGIS in Docker | `docker-compose.yml` (database), schema, districts with geometry, monthly data loaded |
 | 3 | Demand data | `prepare_demand_data.py` run, demand table in the database (incl. `pct_individually_owned` from Table 8.12), notes |
 | 4 | Trends, rainfall deficit & evidence test | Sen's slope per district, rainfall deficit, Spearman evidence test (tubewells / population / rainfall vs depletion), trend report |
-| 5 | Forecasting & validation | Prophet (main) 60 months + ARIMA + seasonal-naive, rolling-origin backtest, accuracy report per horizon year |
+| 5 | Forecasting & validation | ARIMA (shown) 60 months + Prophet + seasonal-naive (comparisons), rolling-origin backtest, accuracy report per horizon year |
 | 6 | Stress levels & composite risk index | Stress levels for past + forecast months, composite index ranking + sensitivity check, static FYP-I figures |
 | 7 | One-command pipeline & updates | `run_pipeline.py --fresh`, `update_satellite_data.py` (Earth Engine Python API), full test run |
 
@@ -506,8 +521,8 @@ Status of each part is tracked in `PROGRESS.md`. One part per session (or two se
 | `demand` | district | district_id, population_2023, tubewells_total, pop_density_per_km2, tubewells_per_100_km2, tubewells_estimated, shares_pbs_figures_with, pct_individually_owned |
 | `trends` | district × variable | district_id, variable, sen_slope_mm_per_year, mk_p_value, trend |
 | `evidence_tests` | test | test_name, n_districts, spearman_rho, p_value, excludes_boundary_mismatch (bool) |
-| `forecasts` | district × model × future month | district_id, model, month, horizon_month (1–60), yhat_mm, lower_mm, upper_mm, trained_until, run_at |
-| `backtest_results` | district × model × origin × month | district_id, model, origin, month, horizon_month, predicted_mm, actual_mm |
+| `forecasts` | district × model × future month | district_id, model, month, horizon_month (1–60), yhat_mm, lower_mm, upper_mm, below_floor, trained_until, run_at |
+| `backtest_results` | district × model × origin × month | district_id, model, origin, month, horizon_month, predicted_mm, lower_mm, upper_mm, actual_mm |
 | `model_accuracy` | district × model × horizon year | district_id, model, horizon_year (1–5), rmse_mm, mae_mm, coverage_pct, used_for_tuning (bool) |
 | `stress_monthly` | district × month | district_id, month, value_mm, percentile, stress_level, is_forecast |
 | `risk_index` | district × run | district_id, as_of_month, depletion_score, rainfall_deficit_score, extraction_score, composite_score, rank |

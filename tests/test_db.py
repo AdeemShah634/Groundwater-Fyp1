@@ -258,10 +258,10 @@ def test_forecast_result_row_counts(summary):
 def test_stored_forecasts_exactly_match_the_csv_text(connection):
     expected = [(int(row["district_id"]), row["model"], row["month"], int(row["horizon_month"]),
                  float(row["yhat_mm"]), number_or_none(row["lower_mm"]), number_or_none(row["upper_mm"]),
-                 row["trained_until"]) for row in csv_rows(config.FORECAST_CSV)]
+                 row["below_floor"] == "True", row["trained_until"]) for row in csv_rows(config.FORECAST_CSV)]
     found = [(row.district_id, row.model, f"{row.month:%Y-%m}", row.horizon_month, row.yhat_mm,
-              number_or_none(row.lower_mm), number_or_none(row.upper_mm), f"{row.trained_until:%Y-%m}")
-             for row in db.read_forecasts(connection).itertuples()]
+              number_or_none(row.lower_mm), number_or_none(row.upper_mm), bool(row.below_floor),
+              f"{row.trained_until:%Y-%m}") for row in db.read_forecasts(connection).itertuples()]
     assert found == expected
 
 
@@ -290,13 +290,37 @@ def test_stored_run_time_is_the_one_in_the_run_record(connection):
     assert run_at == {pd.Timestamp(clean.read_forecast_run()["run_at"])}
 
 
-def test_only_prophet_has_a_band_and_a_coverage_figure(connection):
+def test_arima_and_prophet_have_a_band_and_a_coverage_figure_and_seasonal_naive_has_neither(connection):
     forecasts = db.read_forecasts(connection)
     accuracy = db.read_model_accuracy(connection)
-    is_prophet = forecasts["model"] == config.MODEL_PROPHET
-    assert forecasts.loc[is_prophet, ["lower_mm", "upper_mm"]].notna().all(axis=None)
-    assert forecasts.loc[~is_prophet, ["lower_mm", "upper_mm"]].isna().all(axis=None)
-    assert accuracy["coverage_pct"].notna().equals(accuracy["model"] == config.MODEL_PROPHET)
+    has_band = forecasts["model"].isin(config.MODELS_WITH_BAND)
+    assert forecasts.loc[has_band, ["lower_mm", "upper_mm"]].notna().all(axis=None)
+    assert forecasts.loc[~has_band, ["lower_mm", "upper_mm"]].isna().all(axis=None)
+    assert accuracy["coverage_pct"].notna().equals(accuracy["model"].isin(config.MODELS_WITH_BAND))
+    assert set(forecasts.loc[~has_band, "model"]) == {config.MODEL_SEASONAL_NAIVE}
+
+
+def test_the_model_shown_is_stored_with_its_band_for_every_district_and_month(connection):
+    forecasts = db.read_forecasts(connection)
+    shown = forecasts[forecasts["model"] == config.MODEL_SHOWN]
+    assert config.MODEL_SHOWN == config.MODEL_ARIMA
+    assert len(shown) == 35 * 60
+    assert shown.groupby("district_id")["horizon_month"].apply(list).map(lambda m: m == list(range(1, 61))).all()
+    assert (shown["lower_mm"] < shown["yhat_mm"]).all() and (shown["yhat_mm"] < shown["upper_mm"]).all()
+    # The comparison models are still stored beside it, labelled by model
+    assert set(forecasts["model"]) == set(config.FORECAST_MODELS)
+
+
+def test_below_floor_flags_agree_with_the_stored_groundwater(connection, summary):
+    """The flag is worked out again here from the stored tables, for every forecast row of every model."""
+    lowest = db.read_monthly(connection, db.groundwater_monthly).groupby("district_id")["gws_mm"].min()
+    forecasts = db.read_forecasts(connection)
+    expected = forecasts["yhat_mm"] < forecasts["district_id"].map(lowest)
+    assert forecasts["below_floor"].astype(bool).equals(expected)
+    assert summary["forecast_flags_out_of_date"] == 0
+    shown_flagged = forecasts[forecasts["below_floor"] & (forecasts["model"] == config.MODEL_SHOWN)]
+    assert summary["shown_forecasts_below_floor"] == len(shown_flagged)
+    assert len(shown_flagged) > 0  # They are stored as the model gave them: flagged, never capped at the floor
 
 
 def test_accuracy_from_tuning_cutoffs_is_stored_apart_from_the_reported_accuracy(connection):
@@ -351,6 +375,16 @@ def test_forecasts_trained_on_older_data_are_refused(test_url, summary, tmp_path
     pd.read_csv(config.FORECAST_CSV).assign(trained_until="2026-04").to_csv(older, index=False)
     with pytest.raises(clean.DataValidationError, match="forecasts were trained to .*run python -m core.evaluate"):
         db.load_database(test_url, forecast_csv=older)
+    assert_forecast_results_were_kept(test_url)
+
+
+def test_a_below_floor_flag_that_disagrees_with_the_data_is_refused(test_url, summary, tmp_path):
+    wrong = tmp_path / "forecasts.csv"
+    forecasts = pd.read_csv(config.FORECAST_CSV)
+    forecasts.loc[0, "below_floor"] = not forecasts.loc[0, "below_floor"]
+    forecasts.to_csv(wrong, index=False)
+    with pytest.raises(clean.DataValidationError, match="1 below_floor flags disagree with the stored"):
+        db.load_database(test_url, forecast_csv=wrong)
     assert_forecast_results_were_kept(test_url)
 
 

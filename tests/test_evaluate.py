@@ -16,7 +16,7 @@ import pytest
 from core import clean, config, evaluate, forecast
 
 MONTHS = pd.period_range(config.FIRST_MONTH, config.LAST_MONTH, freq="M")
-PROPHET, ARIMA, NAIVE = config.FORECAST_MODELS
+PROPHET, ARIMA, NAIVE = config.MODEL_PROPHET, config.MODEL_ARIMA, config.MODEL_SEASONAL_NAIVE
 # How far each stand-in candidate's forecast is from the truth, in mm. The smallest of each model must be chosen.
 PROPHET_MISS = dict(zip(config.PROPHET_CHANGEPOINT_PRIOR_SCALES, (4.0, 1.0, 2.0, 8.0)))
 ARIMA_MISS = dict(zip(config.ARIMA_CANDIDATES, (3.0, 0.5, 2.0, 6.0)))
@@ -236,6 +236,8 @@ def test_final_forecasts_use_the_chosen_settings_and_the_whole_record(results):
     assert [str(forecasts["month"].min()), str(forecasts["month"].max())] == ["2026-06", "2031-05"]
     first_district = forecasts[forecasts["district_id"] == 1].groupby("model")["yhat_mm"].unique().apply(list)
     assert first_district.to_dict() == {ARIMA: [500.5], PROPHET: [501.0], NAIVE: [500.0]}
+    # A forecast equal to the lowest real value (seasonal-naive here) is not under it
+    assert not forecasts["below_floor"].any()
 
 
 # --- Saving, reading back and skipping ---
@@ -323,16 +325,29 @@ def test_unchanged_inputs_skip_the_fitting_but_still_write_the_report(saved, tmp
 
 # --- What the report says ---
 
-def test_the_report_says_plainly_when_prophet_is_not_the_most_accurate(saved):
+def test_the_model_shown_is_arima_as_the_supervisor_approved():
+    """Every test below that names ARIMA as the model shown rests on this one decision in core/config.py."""
+    assert config.MODEL_SHOWN == config.MODEL_ARIMA
+    assert "Dr Raja Asif" in config.MODEL_SHOWN_APPROVAL
+    assert evaluate.MODELS == [ARIMA, PROPHET, NAIVE]  # The model shown comes first in every report table
+    assert config.MODEL_SHOWN in config.MODELS_WITH_BAND
+
+
+def test_the_report_says_plainly_when_the_model_shown_is_not_the_most_accurate(saved):
     """With the stand-ins, seasonal-naive never misses, so it must be named as the most accurate."""
     report = evaluate.build_report(
         clean.build_backtest_rows(saved["backtest.csv"]), clean.build_accuracy_rows(saved["accuracy.csv"]),
         clean.build_forecast_rows(saved["forecasts.csv"], saved["run.json"]),
         clean.read_forecast_run(saved["run.json"]), as_table(made_up_matrix()))
-    assert "Prophet is not the most accurate model in this test. Seasonal-naive has the lowest error in 35 of 35" in (
+    assert ("ARIMA, the model shown, is not the most accurate model in this test. Seasonal-naive has the lowest "
+            "error in 35 of 35 districts, against 0 for ARIMA.") in report
+    assert "ARIMA in 0, Prophet in 0, Seasonal-naive in 35 of 35 districts" in report
+    assert "| Year 5 | 0.5 | 1.0 | 0.0 | 0.5 | 1.0 | 0.0 |" in report
+    assert "- **Model shown:** ARIMA. This was approved by the supervisor, Dr Raja Asif" in report
+    assert "the model with the lowest error in the most districts is Seasonal-naive (35 of 35), not ARIMA (0)" in (
         report)
-    assert "Prophet in 0, ARIMA in 0, Seasonal-naive in 35 of 35 districts" in report
-    assert "| Year 5 | 1.0 | 0.5 | 0.0 | 1.0 | 0.5 | 0.0 |" in report
+    assert "**No lower limit for `GWS_tavg` is stated**" in report
+    assert "**No forecast was capped or changed.**" in report
     assert "stored water in mm, not depth to the water table" in report
     assert "not a single-well measurement" in report
 
@@ -342,44 +357,76 @@ def errors_table(prophet, arima, naive):
     return pd.DataFrame({PROPHET: prophet, ARIMA: arima, NAIVE: naive})
 
 
-def test_the_verdict_follows_the_numbers_whichever_model_wins():
-    prophet_best = evaluate.accuracy_verdict(errors_table([1.0, 1.0, 5.0], [2.0, 2.0, 4.0], [3.0, 3.0, 6.0]))
-    assert prophet_best == "Prophet has the lowest error in 2 of 3 districts, more than either comparison model."
+def test_the_verdict_follows_the_numbers_however_the_model_shown_did():
+    shown_best = evaluate.accuracy_verdict(errors_table([2.0, 2.0, 1.0], [1.0, 1.0, 4.0], [3.0, 3.0, 6.0]))
+    assert shown_best == ("ARIMA, the model shown, has the lowest error in 2 of 3 districts, more than either "
+                          "other model.")
 
-    arima_best = evaluate.accuracy_verdict(errors_table([2.0, 2.0, 1.0], [1.0, 1.0, 4.0], [3.0, 3.0, 6.0]))
-    assert arima_best.startswith("Prophet is not the most accurate model in this test. ARIMA has the lowest error "
-                                 "in 2 of 3 districts, against 1 for Prophet.")
-    assert "repeating last year" not in arima_best
+    shown_beaten = evaluate.accuracy_verdict(errors_table([1.0, 1.0, 5.0], [2.0, 2.0, 4.0], [3.0, 3.0, 6.0]))
+    assert shown_beaten.startswith("ARIMA, the model shown, is not the most accurate model in this test. Prophet "
+                                   "has the lowest error in 2 of 3 districts, against 1 for ARIMA.")
+    assert "repeating last year" not in shown_beaten
 
-    worse_than_naive = evaluate.accuracy_verdict(errors_table([5.0, 5.0, 5.0], [1.0, 1.0, 1.0], [3.0, 3.0, 3.0]))
-    assert "Prophet's error (5.0 mm) is larger than that of simply repeating last year (3.0 mm)" in worse_than_naive
+    worse_than_naive = evaluate.accuracy_verdict(errors_table([1.0, 1.0, 1.0], [5.0, 5.0, 5.0], [3.0, 3.0, 3.0]))
+    assert "ARIMA's error (5.0 mm) is larger than that of simply repeating last year (3.0 mm)" in worse_than_naive
 
     level = evaluate.accuracy_verdict(errors_table([1.0, 5.0], [5.0, 1.0], [9.0, 9.0]))
-    assert level.startswith("Prophet and ARIMA each have the lowest error in 1 of 2 districts")
+    assert level.startswith("ARIMA, the model shown, and Prophet each have the lowest error in 1 of 2 districts")
+
+
+def test_the_choosing_cutoffs_are_reported_whether_or_not_they_back_the_model_shown():
+    backs_it = evaluate.choice_check(errors_table([2.0, 2.0, 2.0], [1.0, 1.0, 3.0], [3.0, 3.0, 1.0]))
+    assert backs_it.startswith("On the choosing cut-offs ARIMA also has the lowest error in the most districts "
+                               "(2 of 3)")
+    does_not = evaluate.choice_check(errors_table([1.0, 1.0, 3.0], [2.0, 2.0, 1.0], [3.0, 3.0, 3.0]))
+    assert "is Prophet (2 of 3), not ARIMA (1)" in does_not
+    assert "rests on the reporting cut-offs only" in does_not
 
 
 def test_the_band_verdict_covers_all_three_cases():
     years = [1, 2, 3, 4, 5]
-    assert "at least as often as the 80%" in evaluate.coverage_verdict(pd.Series([90.0, 85, 84, 82, 80], years))
-    assert "In every horizon year the band held the real value less often" in evaluate.coverage_verdict(
-        pd.Series([79.9, 70, 60, 50, 40], years))
-    mixed = evaluate.coverage_verdict(pd.Series([85.0, 75, 74, 70, 69], years))
-    assert "at least as often as the 80% it promises in year 1, but less often in years 2, 3, 4 and 5" in mixed
-    assert "too narrow" in mixed
+    # A year 1.2 points short of the promise (78.8%) is within the 5-point slack: not called too narrow
+    about_right = evaluate.coverage_verdict(pd.Series([88.6, 82.1, 82.2, 78.8, 80.3], years), "ARIMA")
+    assert about_right.startswith("ARIMA's band held the real value 79% to 89% of the time, against the 80% it "
+                                  "promises. No year falls more than 5 points short")
+    assert "it is not too narrow" in about_right
+    always_short = evaluate.coverage_verdict(pd.Series([74.9, 70, 60, 50, 40], years), "ARIMA")
+    assert "It falls more than 5 points short in every year." in always_short
+    assert "the band is too narrow: ARIMA is more confident than its record justifies" in always_short
+    # Exactly 5 points short (75%) is still inside the slack; 74% is not
+    mixed = evaluate.coverage_verdict(pd.Series([85.0, 75, 74, 70, 69], years), "Prophet")
+    assert "It falls more than 5 points short in years 3, 4 and 5." in mixed
+    assert "too narrow: Prophet is more confident" in mixed
 
 
 def test_the_report_says_so_when_the_band_does_not_widen_as_fast_as_the_error_grows():
     years = [1, 5]
-    flat_band = evaluate.uncertainty_text(pd.Series([5.0, 15.0], years), pd.Series([25.0, 26.0], years))
-    assert "3.0 times its error in year 1" in flat_band and "does not keep pace" in flat_band
-    widening_band = evaluate.uncertainty_text(pd.Series([5.0, 15.0], years), pd.Series([10.0, 40.0], years))
-    assert "widens with it" in widening_band
+    slow_band = evaluate.uncertainty_text(pd.Series([5.0, 15.0], years), pd.Series([25.0, 26.0], years), "ARIMA")
+    assert "ARIMA's typical error in year 5 is 3.0 times its error in year 1" in slow_band
+    assert "widens less than that" in slow_band
+    keeping_pace = evaluate.uncertainty_text(pd.Series([5.0, 15.0], years), pd.Series([10.0, 40.0], years), "ARIMA")
+    assert "widens with it" in keeping_pace
 
 
-def test_a_forecast_counts_as_below_the_floor_only_beyond_the_margin():
-    lowest = pd.Series({1: 492.0})
-    rows = pd.DataFrame({"district_id": 1, "yhat_mm": [492.0, 491.6, 491.4]})
-    assert evaluate.below_floor(rows, "yhat_mm", lowest).tolist() == [False, False, True]
+def test_a_forecast_any_amount_under_the_lowest_real_value_is_below_the_floor():
+    lowest = pd.Series({1: 492.0, 2: 300.0})
+    rows = pd.DataFrame({"district_id": [1, 1, 1, 2], "yhat_mm": [492.0, 491.999, 492.001, 491.0]})
+    assert evaluate.below_floor(rows, "yhat_mm", lowest).tolist() == [False, True, False, False]
+
+
+def test_a_forecast_under_the_floor_is_flagged_and_left_exactly_as_the_model_gave_it(monkeypatch):
+    """ARIMA's stand-in forecasts 5 mm under the last value, which is also the lowest: flagged, not capped."""
+    def five_under(history, horizon, setting):
+        return forecast.forecast_table(np.full(horizon, history.iloc[-1] - 5.0))
+
+    for model in (PROPHET, NAIVE):
+        monkeypatch.setitem(forecast.FORECASTERS, model, stand_in_forecast)
+    monkeypatch.setitem(forecast.FORECASTERS, ARIMA, five_under)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        forecasts = evaluate.compute_results(pool, made_up_matrix(2))[2]
+    flagged = forecasts.groupby("model")["below_floor"].mean().to_dict()
+    assert flagged == {ARIMA: 1.0, PROPHET: 0.0, NAIVE: 0.0}
+    assert forecasts.loc[forecasts["model"] == ARIMA, "yhat_mm"].unique().tolist() == [495.0, 496.0]
 
 
 # --- The saved results, checked against the real data with plain Python ---
@@ -441,7 +488,7 @@ def test_saved_accuracy_matches_a_calculation_by_hand(model):
                      and row["used_for_tuning"] == "False")
     assert float(saved_row["rmse_mm"]) == pytest.approx(math.sqrt(sum(miss ** 2 for miss in misses) / len(misses)))
     assert float(saved_row["mae_mm"]) == pytest.approx(sum(abs(miss) for miss in misses) / len(misses))
-    if model == PROPHET:
+    if model in config.MODELS_WITH_BAND:
         inside = sum(float(row["lower_mm"]) <= float(row["actual_mm"]) <= float(row["upper_mm"]) for row in rows)
         assert float(saved_row["coverage_pct"]) == pytest.approx(100 * inside / len(rows))
     else:
@@ -465,9 +512,23 @@ def test_saved_forecasts_start_the_month_after_the_data_ends_and_run_sixty_month
     assert [f"{forecasts['month'].min():%Y-%m}", f"{forecasts['month'].max():%Y-%m}"] == ["2026-06", "2031-05"]
     assert forecasts.groupby(["district_id", "model"])["horizon_month"].apply(list).map(
         lambda months: months == list(range(1, 61))).all()
-    prophet = forecasts[forecasts["model"] == PROPHET]
-    assert (prophet["lower_mm"] < prophet["yhat_mm"]).all() and (prophet["yhat_mm"] < prophet["upper_mm"]).all()
-    assert forecasts.loc[forecasts["model"] != PROPHET, ["lower_mm", "upper_mm"]].isna().all(axis=None)
+    banded = forecasts[forecasts["model"].isin(config.MODELS_WITH_BAND)]
+    assert (banded["lower_mm"] < banded["yhat_mm"]).all() and (banded["yhat_mm"] < banded["upper_mm"]).all()
+    assert forecasts.loc[forecasts["model"] == NAIVE, ["lower_mm", "upper_mm"]].isna().all(axis=None)
+
+
+def test_saved_below_floor_flags_match_a_comparison_by_hand_and_no_forecast_is_capped():
+    """The lowest real value of each district is worked out again from the combined file with plain Python."""
+    lowest = {}
+    for (district_id, _), value in real_values().items():
+        lowest[district_id] = min(value, lowest.get(district_id, value))
+    rows = read_csv_rows(config.FORECAST_CSV)
+    assert all((row["below_floor"] == "True") == (float(row["yhat_mm"]) < lowest[int(row["district_id"])])
+               for row in rows)
+    # A capped forecast could never be under the floor, so one flagged row is enough to prove none was capped
+    assert any(row["below_floor"] == "True" for row in rows)
+    shown_flagged = [row for row in rows if row["below_floor"] == "True" and row["model"] == config.MODEL_SHOWN]
+    assert all(float(row["yhat_mm"]) < lowest[int(row["district_id"])] for row in shown_flagged)
 
 
 def test_the_saved_report_is_exactly_what_the_saved_results_produce():

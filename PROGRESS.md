@@ -1,6 +1,6 @@
 # Progress
 
-Last updated: 12 November 2026
+Last updated: 15 November 2026
 
 ## Roadmap status
 
@@ -11,7 +11,7 @@ Last updated: 12 November 2026
 | 2 | PostgreSQL + PostGIS in Docker | Done (2 Nov 2026) |
 | 3 | Demand data | Done (2 Nov 2026) |
 | 4 | Trends, rainfall deficit & evidence test | Done (3 Nov 2026) |
-| 5 | Forecasting & validation | Done (12 Nov 2026) |
+| 5 | Forecasting & validation | Done (12 Nov 2026). Revised 15 Nov 2026: ARIMA is the model shown; `below_floor` flag added |
 | 6 | Stress levels & composite risk index | **Next** |
 | 7 | One-command pipeline & updates | Not started |
 | 8 | FastAPI service | Not started |
@@ -45,8 +45,8 @@ Last updated: 12 November 2026
 | Rainfall deficit is not stored yet | Part 6 | `analysis.rainfall_deficit_rows` is ready. `risk_index` stores its score. |
 | Months flagged `incomplete` | Part 7 | Part 4 uses every non-empty value, which is correct for v2 files. With v3 files the newest month may be `incomplete`, and `rainfall_deficit_rows` stops if the newest window has an empty month. Part 5's forecasting also stops on an empty value. Decide how to handle this. |
 | Importing `core.db` takes about 2.3 seconds | Parts 7-8 | `load_database` needs `core.analysis`, which loads SciPy and matplotlib. Part 7's pipeline could take over that call, so the API does not load them when it starts. |
-| Prophet is not the most accurate model | Next supervisor meeting | In the backtest ARIMA has the lowest error in 28 of 35 districts, Prophet in 6. Over 5 years Prophet is level with seasonal-naive. Prophet stays the forecast shown, as the proposal says. Ask the supervisor whether that should change. |
-| The floor in the groundwater values | Next supervisor meeting, Part 6 | 2,454 of 9,800 values lie within 0.5 mm of their district's lowest value, and in 16 districts the lowest value is within 0.5 mm of 492.06 mm. It looks like a lower limit of NASA's model; this is not confirmed in NASA's documentation. Prophet's forecast goes below it in 11 districts. Decide whether to hold forecasts at the floor. It also bears on Part 4's slopes and on Part 6's stress levels for forecast months. |
-| Forecast caveats on every screen and PDF | Parts 9-11 | Wherever the forecast is shown: ARIMA was more accurate; error roughly triples after year 1; Prophet's 80% band held 85% in year 1 but 69% in year 5 and does not widen. |
+| ARIMA is the model shown | Parts 6-11 | Decided: approved by the supervisor, Dr Raja Asif (reported by Syed on 14 Nov 2026). Set once as `MODEL_SHOWN` in `core/config.py`; every later part must read the model from there. Prophet and seasonal-naive stay stored for comparison. The approved proposal still names Prophet: say so in the final report. |
+| The floor in the groundwater values | Part 6, final report | Decided (Syed, 14 Nov 2026): no forecast is capped or changed; a forecast under its district's lowest-ever value is flagged `below_floor` in `forecasts` (19 ARIMA rows in 8 districts, 1.62 mm at most). NASA's documentation states no lower limit for `GWS_tavg` (checked 15 Nov 2026), so what the floor is remains an inference. Still open: it bears on Part 4's slopes and on Part 6's stress levels, and Li et al. (2019) could not be read. |
+| Forecast caveats on every screen and PDF | Parts 9-11 | Wherever the forecast is shown: error roughly triples after year 1; ARIMA's 80% band held 79% to 89% of real values, which is about right; rows flagged `below_floor` must be marked; the model shown was chosen after the results were seen. |
 | Prophet 1.5.0 and pandas 4 | Whenever packages are upgraded | Prophet 1.5.0 uses a pandas option that pandas 4 removes. Keep pandas at 3.x until Prophet supports 4. `pytest.ini` hides the one deprecation message. |
 | Forecast step in the pipeline | Part 7 | `evaluate.run_forecasting` returns whether the models ran. When a new month arrives everything is refitted (about 3 minutes), although the backtest's own months have not changed. |

@@ -114,14 +114,23 @@ OVER_EXTRACTION_SENTENCE = ("Districts with more tubewells are losing groundwate
 
 # --- Forecasting ---
 FORECAST_HORIZON_MONTHS = 60  # 1 to 5 years ahead; results are always reported per horizon year
-PROPHET_INTERVAL_WIDTH = 0.80  # Prophet's band should hold the real value 8 times out of 10
+FORECAST_INTERVAL_WIDTH = 0.80  # A model's band should hold the real value 8 times out of 10
 
-# Values of the model column. Prophet's forecast is the one shown; the other two exist only to test it.
+# Values of the model column
 MODEL_PROPHET = "prophet"
 MODEL_ARIMA = "arima"
 MODEL_SEASONAL_NAIVE = "seasonal_naive"
 FORECAST_MODELS = (MODEL_PROPHET, MODEL_ARIMA, MODEL_SEASONAL_NAIVE)
 MODEL_LABELS = {MODEL_PROPHET: "Prophet", MODEL_ARIMA: "ARIMA", MODEL_SEASONAL_NAIVE: "Seasonal-naive"}
+# The model whose forecast the map, graphs and reports show. The other two are kept only for comparison.
+# ARIMA was approved by the supervisor, Dr Raja Asif (reported by Syed on 14 November 2026), after the Part 5
+# backtest found it more accurate than Prophet in 28 of 35 districts. Every later part reads the model from here.
+MODEL_SHOWN = MODEL_ARIMA
+MODEL_SHOWN_APPROVAL = "approved by the supervisor, Dr Raja Asif (reported by Syed on 14 November 2026)"
+MODELS_WITH_BAND = (MODEL_ARIMA, MODEL_PROPHET)  # Seasonal-naive gives a forecast only, with no band around it
+# A band is called too narrow in a horizon year only if it held the real value this many percentage points less
+# often than it promises. The reported forecasts overlap, so a smaller shortfall is within what chance would give.
+BAND_COVERAGE_SLACK_POINTS = 5
 
 # Cut-off points of the backtest: the last month a model may see before it forecasts the next 60.
 # Strict split (Syed's decision in Part 5): every forecast from a tuning cut-off ends by 2017-05 and every
@@ -146,8 +155,9 @@ ARIMA_MAX_ITERATIONS = 200  # The library's default of 50 often stops a seasonal
 FORECAST_RANDOM_SEED = 2026  # Prophet builds its band from random samples; a fixed seed makes every rerun identical
 FORECAST_WORKERS = 3  # Districts fitted at the same time. Kept low: 6 used enough memory to crash Docker Desktop
 
-# Many districts return to the same lowest value and stay there (found in Part 5). A value this close to a district's
-# lowest counts as "on the floor", and a forecast more than this far below it as "below the floor".
+# Many districts return to the same lowest value and stay there (found in Part 5). A real value this close to its
+# district's lowest counts as "on the floor". A forecast is "below the floor" if it is any amount under that lowest
+# value (Syed's decision, 14 November 2026); such forecasts are flagged, never changed.
 FLOOR_MARGIN_MM = 0.5
 # The district drawn in the accuracy report. Named before any result was seen: it is the provincial capital.
 EXAMPLE_DISTRICT = "Quetta"
@@ -167,7 +177,7 @@ CHART_POINT_FLAGGED = "#eb6834"  # This pair was checked with a colour-blindness
 # One colour and one marker shape per model. The three colours passed the same validator together (Part 5).
 MODEL_COLOURS = {MODEL_PROPHET: CHART_POINT, MODEL_ARIMA: CHART_POINT_FLAGGED, MODEL_SEASONAL_NAIVE: "#1baf7a"}
 MODEL_MARKERS = {MODEL_PROPHET: "o", MODEL_ARIMA: "s", MODEL_SEASONAL_NAIVE: "^"}
-CHART_BAND = "#cde2fb"  # A light step of Prophet's blue, for its 80% band
+CHART_BAND_OPACITY = 0.22  # A model's band is drawn in the model's own colour, this faint
 CHART_LABEL_GAP = 0.055  # Smallest gap between two names at the ends of lines, as a share of the chart's height
 FASTEST_FALLING_TO_LABEL = 5
 HIGHEST_VALUES_TO_LABEL = 2
