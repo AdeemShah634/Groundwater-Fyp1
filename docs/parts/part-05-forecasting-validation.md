@@ -98,7 +98,7 @@ docker compose up -d --wait
 
 | Decision | Made by | Reason | Alternative considered |
 |---|---|---|---|
-| ARIMA is the model shown, in place of Prophet | Approved by the supervisor, Dr Raja Asif; reported by Syed on 14 November 2026 | ARIMA was more accurate than Prophet in 28 of 35 districts, and Prophet's forecast went under the floor far more often | Keep Prophet, as the approved proposal says |
+| ARIMA is the model shown, in place of Prophet | Approved by the supervisor, Dr Raja Asif; reported by Syed on 14 November 2026 | ARIMA had the lowest error of the three models in 28 of 35 districts (lower than Prophet's in 29), and Prophet's forecast went under the floor far more often | Keep Prophet, as the approved proposal says |
 | Strict split: tuning forecasts end 2017-05, reporting forecasts start 2017-06 | Syed, on Claude's recommendation, before any result | CLAUDE.md section 12 forbids tuning on data used to report accuracy. Only this split has no shared month | Tuning cut-offs 2013 to 2016, with longer histories but four shared years |
 | Candidate settings and the choosing rule fixed before any accuracy was seen | Claude | No choice of setting can then be coloured by the results | Tune after looking |
 | Report that the model shown was chosen after the reporting results were seen, and show the choosing cut-offs | Syed | The reported accuracy is that of the winner. The choosing cut-offs agree with it | Say nothing |

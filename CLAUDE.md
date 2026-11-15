@@ -186,9 +186,9 @@ confirm exact months from NASA's GLDAS-2.2 documentation), when values come from
   year (year 1 … year 5), and the screen/report says uncertainty grows with time.
 - **Approval:** ARIMA is the forecast shown on the map, graphs and reports, in place of Prophet. Approved by
   the supervisor, Dr Raja Asif (reported by Syed on 14 November 2026; recorded here on 15 November 2026),
-  after the Part 5 backtest found ARIMA more accurate than Prophet in 28 of 35 districts. The approved
-  proposal named Prophet as the main model. The model shown is set once, as `MODEL_SHOWN` in
-  `core/config.py`. The choice was made after the reporting results were seen, so the report must say so
+  after the Part 5 backtest found ARIMA had the lowest error of the three models in 28 of 35 districts
+  (lower than Prophet's in 29). The approved proposal named Prophet as the main model. The model shown
+  is set once, as `MODEL_SHOWN` in `core/config.py`. The choice was made after the reporting results were seen, so the report must say so
   and must show which model was more accurate on the choosing cut-offs.
 - **Comparison models:** Prophet (yearly seasonality only, 80% interval) and a seasonal-naive baseline
   ("same month last year"). They exist only to test the model shown. Their forecasts,

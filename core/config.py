@@ -124,7 +124,8 @@ FORECAST_MODELS = (MODEL_PROPHET, MODEL_ARIMA, MODEL_SEASONAL_NAIVE)
 MODEL_LABELS = {MODEL_PROPHET: "Prophet", MODEL_ARIMA: "ARIMA", MODEL_SEASONAL_NAIVE: "Seasonal-naive"}
 # The model whose forecast the map, graphs and reports show. The other two are kept only for comparison.
 # ARIMA was approved by the supervisor, Dr Raja Asif (reported by Syed on 14 November 2026), after the Part 5
-# backtest found it more accurate than Prophet in 28 of 35 districts. Every later part reads the model from here.
+# backtest found it had the lowest error of the three models in 28 of 35 districts (lower than Prophet's in 29).
+# Every later part reads the model from here.
 MODEL_SHOWN = MODEL_ARIMA
 MODEL_SHOWN_APPROVAL = "approved by the supervisor, Dr Raja Asif (reported by Syed on 14 November 2026)"
 MODELS_WITH_BAND = (MODEL_ARIMA, MODEL_PROPHET)  # Seasonal-naive gives a forecast only, with no band around it

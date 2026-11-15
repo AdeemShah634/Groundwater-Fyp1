@@ -382,7 +382,7 @@ docker compose up -d --wait
 | Prophet's 80% band, real values inside | 85.0% in year 1, falling to 69.3% in year 5 |
 | Prophet's band width in the new forecast | 25.3 mm in year 1, 25.6 mm in year 5: it does not widen |
 | Values on the floor | 2,454 of 9,800 within 0.5 mm of their district's lowest value |
-| Forecast months below the district's lowest value | New forecast: Prophet 234 of 2,100 (11 districts), ARIMA 7, seasonal-naive 0. Backtest: Prophet 41.2%, ARIMA 1.4%, seasonal-naive 0% |
+| Forecast months below the district's lowest value (old rule: more than 0.5 mm under) | New forecast: Prophet 234 of 2,100 (11 districts), ARIMA 7, seasonal-naive 0. Backtest: Prophet 41.2%, ARIMA 1.4%, seasonal-naive 0% |
 | `forecasts` / `backtest_results` / `model_accuracy` rows | 6,300 / 56,700 / 1,050 |
 | Run time with 3 workers | 190 seconds. Database rebuild 6.6 seconds |
 | Second run with nothing changed | Fitting skipped; all 10 output files byte-identical |
@@ -513,3 +513,60 @@ docker compose up -d --wait
 - The work was interrupted twice by the usage limit. Each time `git status`, the run log and the fingerprint showed exactly what was finished, and nothing was redone.
 
 **Next:** Part 6 — Stress levels & composite risk index. It must use `config.MODEL_SHOWN` for forecast months.
+
+## Part 05, audit — ten checks and four record fixes (15 November 2026)
+
+**Why:** Syed asked for an audit of Part 5 only: each check reported as PASS or FAIL with evidence, and nothing changed without approval. It is still Part 5 (Objective 3); Part 6 was not started.
+
+**What was done:**
+1. Checked Git, then took fingerprints (SHA-256) of every output file and every database table as a "before" snapshot.
+2. Rebuilt everything from `data/raw` twice: cleaning, demand, a full refit with `--force`, and the database. Compared both runs with each other and with the snapshot.
+3. Put back the committed `forecast_run.json`, whose time of the run was the only difference, and reloaded the database. Both then matched the snapshot exactly.
+4. Recomputed the Part 5 numbers with the database's own SQL, apart from the project's code, and rebuilt the accuracy report from the stored rows.
+5. Ran the tests and the dead-code checks, and compared every Part 5 number in the documents with the database.
+6. Syed approved four record fixes. They were made and the tests rerun.
+
+**Commands to reproduce:**
+```powershell
+.\.venv\Scripts\python.exe -m core.clean
+.\.venv\Scripts\python.exe -m scripts.prepare_demand_data
+.\.venv\Scripts\python.exe -m core.evaluate --force
+.\.venv\Scripts\python.exe -m core.db
+.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe -m vulture core scripts tests --min-confidence 80
+```
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| 1. Git | PASS: laptop and GitHub both at `b48699e`; working tree clean |
+| 2. Fresh run, twice | PASS: refits took 170 and 169 seconds. All 12 output files byte-identical to each other and to the commit, except the time of the run in `forecast_run.json`. All 8 tables identical before, after run 1 and after run 2, except `forecasts.run_at` |
+| 3. One clean run | PASS: one `run_at` and one `trained_until`; no duplicate keys; `model_accuracy` recomputed by SQL from `backtest_results` matches all 1,050 rows; saved fingerprint equals the current one |
+| 4. Completeness | PASS: 35 districts × 60 months for each model; 945 backtest sets (35 × 3 × 9), each of 60 months |
+| 5. Strict split | PASS: choosing forecasts cover 2009-06 to 2017-05, reporting forecasts 2017-06 to 2026-05; no shared month |
+| 6. Model shown | PASS: `MODEL_SHOWN = MODEL_ARIMA`; the report, its charts and the database check read it |
+| 7. `below_floor` | PASS: ARIMA 19 rows in 8 districts, 1.62 mm at most; no flag disagrees with the database's own comparison; no forecast capped |
+| 8. Numbers match | FAIL, now fixed: "more accurate than Prophet in 28 of 35 districts". ARIMA has the lowest error of the three models in 28 and is lower than Prophet in 29. All other numbers match |
+| 9. Tests and dead code | PASS: 261 passed; nothing found |
+| 10. Documents | FAIL, now fixed: `PROGRESS.md` did not record the strict split |
+
+**Decisions:**
+
+| Decision | Reason | Alternative considered |
+|---|---|---|
+| Put back the committed `forecast_run.json` after the reruns | Nothing was to change without approval, and only the time of the run differed | Keep the new time |
+| Pin `numpy==2.4.6`, the version that made the stored results | Part 5's files import NumPy directly; CLAUDE.md section 4 lists every package | Leave it to pandas' own requirement |
+| Name the rule on the 12 November floor counts instead of replacing them | This file is a history, and the numbers were right for the rule then in use | Replace them with today's counts |
+
+**Removed / changed:**
+- `CLAUDE.md` section 3, the comment above `MODEL_SHOWN` in `core/config.py`, and `docs/parts/part-05-forecasting-validation.md`: "more accurate than Prophet in 28 of 35 districts" became "the lowest error of the three models in 28 of 35 districts (lower than Prophet's in 29)". The comment is not part of the fingerprint, so the saved results stay current.
+- `PROGRESS.md`: a row records the strict split; the Part 5 row notes this audit.
+- `requirements.txt`: `numpy==2.4.6` added. It was already installed, so nothing was reinstalled.
+- This file: the 12 November row on forecast months under the lowest value now names its rule. Under today's rule the counts are ARIMA 19 and Prophet 258, and 2.0% and 45.9% in the backtest.
+- Nothing was removed.
+
+**Problems met and how they were solved:**
+- Every forced rerun writes a new time into `forecast_run.json`, so the working tree was no longer clean. The time was checked to be the only difference, the committed file was put back, and the database was reloaded from it.
+
+**Next:** Part 6 — Stress levels & composite risk index.
