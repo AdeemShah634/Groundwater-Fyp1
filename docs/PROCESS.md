@@ -570,3 +570,74 @@ docker compose up -d --wait
 - Every forced rerun writes a new time into `forecast_run.json`, so the working tree was no longer clean. The time was checked to be the only difference, the committed file was put back, and the database was reloaded from it.
 
 **Next:** Part 6 — Stress levels & composite risk index.
+
+## Part 06 — Stress levels & composite risk index (16 November 2026)
+
+**Why:** Objective 2 (a map of groundwater stress levels per district) and Objective 4 (a composite risk index ranking the districts by depletion urgency, with a sensitivity check). FYP-I deliverable: static FYP-I figures.
+
+**What was done:**
+1. Ran the start checks: database up, 261 tests passed.
+2. A read-only check before planning found that 2,454 of 9,800 real months (25%) lie within 0.5 mm of their district's lowest value, where the fixed percentile formula still gives every level. Syed approved the plan "with floor flag".
+3. Added the stress and risk settings to `core/config.py`.
+4. Wrote `core/stress.py` (percentile among the same district's same calendar month, stress level, `on_floor` flag) and its tests. `evaluate.floor_facts` now uses the same floor rule.
+5. Wrote `core/risk_index.py` (three percent-rank scores, composite, rank, sensitivity check) and its tests. A hand calculation in exact fractions found five groups of exact ties; rounding error split two of them, so composite scores are rounded to 9 decimals before ranking.
+6. Added the tables `stress_monthly` and `risk_index` to `core/db.py`, worked out during every rebuild, and their tests.
+7. Ran the colour-blindness validator on the fixed stress colours: Severe against Critical failed. Kept the colours and added lines over the two worst levels and a triangle for the floor.
+8. Drew four figures with shapely and matplotlib and wrote the two reports from the code. Found that forecast stress is almost all Stable, checked why, and reported it.
+9. Refitted the forecasts once (the fingerprint includes `evaluate.py`), rebuilt the database, ran all tests and the dead-code checks.
+10. Updated `CLAUDE.md`, `PROGRESS.md` and the documents, committed and pushed.
+
+**Commands to reproduce:**
+```powershell
+.\.venv\Scripts\python.exe -m core.evaluate
+.\.venv\Scripts\python.exe -m core.stress
+.\.venv\Scripts\python.exe -m core.risk_index
+.\.venv\Scripts\python.exe -m core.db
+.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe -m vulture core scripts tests --min-confidence 80
+```
+
+**Results:**
+
+| Item | Result |
+|---|---|
+| `stress_monthly` | 11,900 rows: 9,800 real + 2,100 ARIMA forecast; 2,498 flagged `on_floor` (2,454 real, 44 forecast) |
+| May 2026 | 0 Severe, 2 Critical (Chagai, Nushki), 2 Moderate (Chaman, Killa Abdullah), 31 Stable |
+| On the floor, May 2026 | 5 districts; 4 of them Stable (Jaffarabad, Jhal Magsi, Nasirabad, Sohbatpur) |
+| Real months on the floor | 2,454 (25.0%), all 35 districts: 727 Severe, 837 Critical, 355 Moderate, 535 Stable |
+| Share of months per level over the record | The same in every district: 8.6% Severe, 12.9% Critical, 8.6% Moderate, 70.0% Stable |
+| Forecast stress | Year 1: 93.8% Stable, 5.0% Severe (the 19 months under the floor and 2 more). Years 2–5: 99.8% Stable. Middle forecast at percentile 65–67 |
+| Forecast band crosses a level | 93.6% of months in year 1, 97.9–98.1% in years 2–5 |
+| `risk_index` | 35 rows as of May 2026. Rank 1: Barkhan and Killa Abdullah (77.9); 3 Pishin (76.5); 4 Chaman (70.1); last: Jhal Magsi (21.6) |
+| Ties | Five groups (ranks 1, 7, 10, 12, 21); the group ranked 10 or better holds 11 districts |
+| Sensitivity check | Of the 11: 7 stay with depletion doubled, 9 with rainfall deficit doubled, 8 with extraction doubled; largest move 12 places |
+| Colour check | Severe against Critical: colour-blind separation 4.2 (8 wanted), normal 14.9 (15 floor); Critical against Stable 6.5 (borderline); yellow 1.55:1 on white |
+| Refit | 163 seconds; the three result files, the Part 5 report and charts byte-identical; `forecast_run.json` changed in 2 lines (fingerprint, run time) |
+| Run times | `core.stress` 5.5 s, `core.risk_index` 1.5 s, `core.db` 6.8 s; importing `core.db` 2.1 s, without Prophet |
+| Tests | 317 passed |
+
+**Decisions:**
+
+| Decision | Reason | Alternative considered |
+|---|---|---|
+| Stress formula unchanged; months on the floor flagged `on_floor` (Syed, 16 November 2026) | Flag, never change, as for `below_floor` | Round values before ranking |
+| Percent rank (rank − 1) / 34 × 100, ties averaged; extraction not ranked again (approved with the plan) | Worst 100, best 0; the ranking is the same with other common formulas (tested) | `percentileofscore(kind="mean")` |
+| Composite rounded to 9 decimals; ties share the better rank | Rounding error split exact ties, one on the top-10 boundary | Exact fractions |
+| Stress and risk rows worked out during `python -m core.db` | Fast; a rebuild must restore every table | Separate result files |
+| Fixed colours kept; lines and a triangle added on the maps | Colours are a settled decision; the maps must not rely on colour alone | Change the colours |
+| Horizon-year rule imported from `evaluate.py` only inside the stress report | Avoids copying it and keeps Prophet out of the database rebuild | Copy the one-line rule |
+| Forecast stress reported as it is, with its band check | Honesty rule: the all-green forecast maps say more about the model than the future | Leave the forecast maps out |
+
+**Removed / changed:**
+- `core/evaluate.py`: `floor_facts` calls `stress.lowest_values` and `stress.on_floor` instead of its own copy of the floor rule. This changed the fingerprint, so the forecasts were refitted once; the results are byte-identical.
+- `tests/test_db.py`: two failed-load tests now leave out the oldest row instead of the newest, because the risk index needs the newest 12 months of rainfall and would stop the load before the database's row check.
+- `CLAUDE.md`: section 3 records the floor flag, forecast months against the real record only, the colour check, the percent-rank formula, ties and rounding; section 10 adds `on_floor`.
+- `PROGRESS.md`: two open items closed (rainfall deficit stored; later tables rebuilt), four updated or added.
+- Nothing was removed; `vulture` finds nothing.
+
+**Problems met and how they were solved:**
+- The first risk tests assumed no ties. The real data has five tie groups, and the computer's last digit split two (Duki 60.784313725490200, Kharan 60.784313725490193; Mastung and Washuk at rank 10). Fixed by rounding before ranking; a test with 0.1 + 0.2 + 0.3 shows the problem.
+- An older database test stopped earlier than intended once the risk index needed the rainfall deficit. The test input was changed so it again reaches the database's own check.
+- The first maps put the legend over the source line or the title, and a legend attached to one map shrank the others. Fixed by placing the single map's legend inside its empty north-west corner and giving the small maps a header strip of their own.
+
+**Next:** Part 7 — One-command pipeline & updates.

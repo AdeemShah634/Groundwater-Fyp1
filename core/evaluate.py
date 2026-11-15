@@ -18,7 +18,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from core import analysis, clean, config, forecast, plots
+from core import analysis, clean, config, forecast, plots, stress
 
 logger = logging.getLogger(__name__)
 
@@ -231,8 +231,8 @@ def band_width(forecasts):
 
 def floor_facts(groundwater, forecasts, reported):
     """Take the data and the forecasts; return what they show about the lowest level each district returns to."""
-    lowest = groundwater.groupby("district_id")["gws_mm"].min()
-    on_floor = groundwater["gws_mm"] - groundwater["district_id"].map(lowest) <= config.FLOOR_MARGIN_MM
+    lowest = stress.lowest_values(groundwater)
+    on_floor = stress.on_floor(groundwater["gws_mm"], groundwater["district_id"], lowest)
     flagged = forecasts[forecasts["below_floor"]]
     shown = flagged[flagged["model"] == config.MODEL_SHOWN]
     shortfall = (shown["district_id"].map(lowest) - shown["yhat_mm"]).groupby(shown["district_id"])

@@ -25,6 +25,8 @@ FORECAST_RUN_FILE = PROCESSED_DIR / "forecast_run.json"  # When the forecasts we
 DATA_QUALITY_REPORT = REPORTS_DIR / "part-01-data-quality.md"
 TREND_REPORT = REPORTS_DIR / "part-04-trends.md"
 ACCURACY_REPORT = REPORTS_DIR / "part-05-accuracy.md"
+STRESS_REPORT = REPORTS_DIR / "part-06-stress-levels.md"
+RISK_REPORT = REPORTS_DIR / "part-06-risk-index.md"
 
 # --- Districts: exact map spelling, alphabetical, so district_id = position + 1 ---
 DISTRICT_NAMES = (
@@ -163,8 +165,46 @@ FLOOR_MARGIN_MM = 0.5
 # The district drawn in the accuracy report. Named before any result was seen: it is the provincial capital.
 EXAMPLE_DISTRICT = "Quetta"
 
+# --- Stress levels (Objective 2) ---
+# A month's groundwater is ranked among the same district's real values for the same calendar month (Septembers
+# with Septembers) over the full record: scipy.stats.percentileofscore(history, value, kind="mean").
+# Forecast months use the forecast of MODEL_SHOWN and are compared with the real record only.
+STRESS_PERCENTILE_KIND = "mean"
+# Bands aligned with the US Drought Monitor classes, which NASA's GRACE-based drought indicators use
+STRESS_SEVERE = "Severe"
+STRESS_CRITICAL = "Critical"
+STRESS_MODERATE = "Moderate"
+STRESS_STABLE = "Stable"
+STRESS_LEVELS = (STRESS_SEVERE, STRESS_CRITICAL, STRESS_MODERATE, STRESS_STABLE)  # Worst first
+STRESS_SEVERE_BELOW = 10  # p < 10
+STRESS_CRITICAL_BELOW = 20  # 10 <= p < 20
+STRESS_MODERATE_UP_TO = 30  # 20 <= p <= 30; above 30 is Stable
+STRESS_COLOURS = {STRESS_SEVERE: "#8B4513", STRESS_CRITICAL: "#D7301F", STRESS_MODERATE: "#FEC44F",
+                  STRESS_STABLE: "#31A354"}
+# A month within FLOOR_MARGIN_MM of its district's lowest real value, or under it, is flagged on_floor: there the
+# percentile is decided by differences too small to mean anything. Its stress level is never changed (Syed's
+# decision, 16 November 2026).
+
+# --- Composite risk index (Objective 4) ---
+# Each component is a percent rank across the districts, (rank - 1) / (districts - 1) x 100, so the worst district
+# scores 100 and the best 0. The composite is the weighted average of the three components; rank 1 is the most urgent.
+RISK_DEPLETION = "depletion_score"
+RISK_RAINFALL_DEFICIT = "rainfall_deficit_score"
+RISK_EXTRACTION = "extraction_score"
+RISK_COMPONENTS = (RISK_DEPLETION, RISK_RAINFALL_DEFICIT, RISK_EXTRACTION)
+RISK_COMPONENT_LABELS = {RISK_DEPLETION: "Depletion rate", RISK_RAINFALL_DEFICIT: "Rainfall deficit",
+                         RISK_EXTRACTION: "Extraction pressure"}
+RISK_WEIGHTS = {RISK_DEPLETION: 1, RISK_RAINFALL_DEFICIT: 1, RISK_EXTRACTION: 1}  # Equal weights, stated in the report
+# Composite scores are rounded to this many decimal places. Scores that are equal on paper can differ in the
+# computer's last digit (Duki 60.784313725490200, Kharan 60.784313725490193), which would split their tie by chance.
+# Real differences between composite scores are always more than 0.1 points, so rounding this far changes no order.
+RISK_SCORE_DECIMALS = 9
+SENSITIVITY_WEIGHT = 2  # The sensitivity check gives each component this weight in turn, the other two keeping theirs
+RISK_TOP_DISTRICTS = 10  # The sensitivity check reports how much the top 10 changes
+
 # --- Charts ---
 SOURCE_LINE = "Source: NASA GLDAS-2.2 GRACE-DA, CHIRPS, PBS"
+DISTRICT_AVERAGE_NOTE = "Each district is an average over the whole district, not a single-well measurement."
 CHART_SIZE_INCHES = (8, 5)
 CHART_DPI = 150
 CHART_SURFACE = "#fcfcfb"
@@ -186,6 +226,19 @@ HIGHEST_VALUES_TO_LABEL = 2
 CHART_NAME_POSITIONS = ((6, 0, "left", "center"), (-6, 0, "right", "center"),
                         (0, 7, "center", "bottom"), (0, -7, "center", "top"))
 CHART_POINT_CLEARANCE_PIXELS = 4
+# Maps and the ranking chart (Part 6)
+MAP_SIZE_INCHES = (9, 7)
+MAP_GRID_SIZE_INCHES = (12, 9)
+RANKING_CHART_SIZE_INCHES = (8, 10.5)
+MAP_MARGIN_DEGREES = 0.3
+# The fixed stress colours failed a colour-blindness check (Part 6): Severe's brown and Critical's red are hard to
+# tell apart, and Critical against Stable is borderline. So the two worst levels also carry lines: more for worse.
+STRESS_HATCHES = {STRESS_SEVERE: "xxx", STRESS_CRITICAL: "///", STRESS_MODERATE: None, STRESS_STABLE: None}
+FLOOR_MARKER = "v"  # A downward triangle marks a district on the floor
+# The validated sequential blue ramp (steps 100, 250, 400, 550 and 700): light = least urgent, dark = most urgent
+RISK_MAP_RAMP = ("#cde2fb", "#86b6ef", "#3987e5", "#1c5cab", "#0d366b")
+# The three colours that passed the colour-blindness check together in Part 5, in the same order
+RISK_COMPONENT_COLOURS = dict(zip(RISK_COMPONENTS, MODEL_COLOURS.values()))
 
 # --- Database ---
 ENV_FILE = PROJECT_ROOT / ".env"

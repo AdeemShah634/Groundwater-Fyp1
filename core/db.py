@@ -15,7 +15,8 @@ from sqlalchemy import (Boolean, Column, Date, DateTime, Double, ForeignKey, Int
                         SmallInteger, Table, Text, create_engine, select, text)
 from sqlalchemy.engine import make_url
 
-from core import analysis, clean, config
+from core import analysis, clean, config, stress
+from core import risk_index as risk  # A short name, because risk_index is also the name of a table below
 
 logger = logging.getLogger(__name__)
 
@@ -131,6 +132,32 @@ model_accuracy = Table(
     Column("coverage_pct", Double),  # Empty for seasonal-naive, which has no band
     Column("used_for_tuning", Boolean, nullable=False),
     PrimaryKeyConstraint("district_id", "model", "horizon_year", "used_for_tuning"),
+)
+
+# Every real month and every future month of the model shown (config.MODEL_SHOWN). The primary key
+# (district_id, month) is also the index section 7b asks for.
+stress_monthly = Table(
+    "stress_monthly", metadata,
+    Column("district_id", SmallInteger, ForeignKey("districts.district_id"), primary_key=True),
+    Column("month", Date, primary_key=True),
+    Column("value_mm", Double, nullable=False),
+    Column("percentile", Double, nullable=False),  # Among the district's real values for the same calendar month
+    Column("stress_level", Text, nullable=False),
+    Column("is_forecast", Boolean, nullable=False),
+    # True within FLOOR_MARGIN_MM of the district's lowest real value, or under it; the level is never changed
+    Column("on_floor", Boolean, nullable=False),
+)
+
+# One row per district for each newest data month (as_of_month). A rebuild stores the current one only.
+risk_index = Table(
+    "risk_index", metadata,
+    Column("district_id", SmallInteger, ForeignKey("districts.district_id"), primary_key=True, autoincrement=False),
+    Column("as_of_month", Date, primary_key=True),
+    Column("depletion_score", Double, nullable=False),
+    Column("rainfall_deficit_score", Double, nullable=False),
+    Column("extraction_score", Double, nullable=False),
+    Column("composite_score", Double, nullable=False),
+    Column("rank", SmallInteger, nullable=False),  # 1 = most urgent; tied districts share the better rank
 )
 
 
@@ -261,6 +288,20 @@ def read_model_accuracy(connection):
     return pd.DataFrame(rows)
 
 
+def read_stress_monthly(connection):
+    """Return every stress row, sorted by district and month."""
+    rows = connection.execute(select(stress_monthly).order_by(
+        stress_monthly.c.district_id, stress_monthly.c.month)).mappings().all()
+    return pd.DataFrame(rows)
+
+
+def read_risk_index(connection):
+    """Return every risk-index row, sorted by district and newest data month."""
+    rows = connection.execute(select(risk_index).order_by(
+        risk_index.c.district_id, risk_index.c.as_of_month)).mappings().all()
+    return pd.DataFrame(rows)
+
+
 def stored_rows(connection):
     """Return {table name: every row now stored}, for the tables a load fills from pandas tables."""
     return {
@@ -272,6 +313,8 @@ def stored_rows(connection):
         "forecasts": read_forecasts(connection),
         "backtest_results": read_backtest_results(connection),
         "model_accuracy": read_model_accuracy(connection),
+        "stress_monthly": read_stress_monthly(connection),
+        "risk_index": read_risk_index(connection),
     }
 
 
@@ -320,11 +363,18 @@ def database_summary(connection):
         FROM backtest_results AS backtest
         LEFT JOIN groundwater_monthly AS groundwater USING (district_id, month)
     """), {"shown": config.MODEL_SHOWN}).mappings().one()
+    stress_counts = connection.execute(text("""
+        SELECT COUNT(*) AS stress_rows,
+               COUNT(*) FILTER (WHERE is_forecast) AS stress_forecast_rows,
+               COUNT(*) FILTER (WHERE on_floor) AS stress_on_floor_rows,
+               (SELECT COUNT(*) FROM risk_index) AS risk_rows
+        FROM stress_monthly
+    """)).mappings().one()
     indexes = connection.execute(text("""
         SELECT indexname FROM pg_indexes WHERE tablename = ANY(:tables) ORDER BY indexname
     """), {"tables": list(metadata.tables)}).scalars().all()
     return {**shapes, **groundwater, "rainfall_rows": rainfall_rows, **demand_counts, "trend_rows": trend_rows,
-            "evidence_test_rows": evidence_test_rows, **forecasting, "indexes": list(indexes)}
+            "evidence_test_rows": evidence_test_rows, **forecasting, **stress_counts, "indexes": list(indexes)}
 
 
 # --- Checking a load before it is kept ---
@@ -338,6 +388,8 @@ def load_problems(connection, loaded):
         "districts": district_count, "valid_shapes": district_count, "valid_simplified_shapes": district_count,
         "multipolygons": district_count, "correct_srid": district_count,
         "groundwater_rows": expected_rows, "rainfall_rows": expected_rows, "demand_rows": district_count,
+        "stress_rows": expected_rows + district_count * config.FORECAST_HORIZON_MONTHS,
+        "stress_forecast_rows": district_count * config.FORECAST_HORIZON_MONTHS, "risk_rows": district_count,
     }
     problems = [f"{name}: expected {expected}, found {summary[name]}"
                 for name, expected in expected_counts.items() if summary[name] != expected]
@@ -386,17 +438,23 @@ def load_database(database_url=None, districts_geojson=config.DISTRICTS_GEOJSON,
     # A rebuild drops every table, so the results worked out from these rows are stored again with them
     trend_rows = analysis.build_trend_rows(groundwater, rainfall)
     evidence_rows = analysis.build_evidence_rows(trend_rows, demand_rows, analysis.district_latitudes(district_rows))
-    # Table name -> its rows, in the order they are inserted. The forecast results take minutes to make, so they
-    # are read from the files python -m core.evaluate wrote instead of being worked out again here.
+    # The forecast results take minutes to make, so they are read from the files python -m core.evaluate wrote
+    # instead of being worked out again here. Stress levels and the risk index take a second, so they are.
+    forecast_rows = clean.build_forecast_rows(forecast_csv, forecast_run_file)
+    risk_rows = risk.build_risk_rows(trend_rows, analysis.rainfall_deficit_rows(rainfall), demand_rows,
+                                     groundwater["month"].max())
+    # Table name -> its rows, in the order they are inserted
     loaded = {
         "groundwater_monthly": groundwater,
         "rainfall_monthly": rainfall,
         "demand": demand_rows,
         "trends": trend_rows,
         "evidence_tests": evidence_rows,
-        "forecasts": clean.build_forecast_rows(forecast_csv, forecast_run_file),
+        "forecasts": forecast_rows,
         "backtest_results": clean.build_backtest_rows(backtest_csv),
         "model_accuracy": clean.build_accuracy_rows(accuracy_csv),
+        "stress_monthly": stress.build_stress_rows(groundwater, forecast_rows),
+        "risk_index": risk_rows,
     }
 
     create_database_if_missing(database_url)

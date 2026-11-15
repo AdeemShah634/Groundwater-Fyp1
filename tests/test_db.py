@@ -11,7 +11,7 @@ import pytest
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError
 
-from core import analysis, clean, config, db
+from core import analysis, clean, config, db, risk_index, stress
 
 EXPECTED_ROWS = 9_800
 GRACE_GAP_ROWS = 385
@@ -20,6 +20,9 @@ EVIDENCE_TEST_ROWS = 8  # 4 tests + test 1 again without 8 districts + 3 for the
 FORECAST_ROWS = 6_300  # 35 districts x 3 models x 60 months
 BACKTEST_ROWS = 56_700  # 35 districts x 3 models x 9 cut-offs x 60 months
 ACCURACY_ROWS = 1_050  # 35 districts x 3 models x 5 horizon years x 2 kinds of cut-off
+STRESS_FORECAST_ROWS = 2_100  # 35 districts x 60 future months of the model shown
+STRESS_ROWS = EXPECTED_ROWS + STRESS_FORECAST_ROWS
+RISK_ROWS = 35
 
 
 @pytest.fixture(scope="module")
@@ -221,8 +224,9 @@ def test_database_rejects_a_second_copy_of_an_evidence_test(connection):
 
 def test_failed_load_keeps_the_old_trends_and_tests(test_url, summary, tmp_path):
     short_csv = tmp_path / "short.csv"
-    pd.read_csv(config.COMBINED_CSV).iloc[:-1].to_csv(short_csv, index=False)
-    with pytest.raises(clean.DataValidationError):
+    # The oldest row is left out, so the load reaches the database and is refused there by the row count
+    pd.read_csv(config.COMBINED_CSV).iloc[1:].to_csv(short_csv, index=False)
+    with pytest.raises(clean.DataValidationError, match="groundwater_rows: expected 9800, found 9799"):
         db.load_database(test_url, combined_csv=short_csv)
 
     engine = db.get_engine(test_url)
@@ -398,6 +402,76 @@ def test_backtest_results_scored_against_other_values_are_refused(test_url, summ
     assert_forecast_results_were_kept(test_url)
 
 
+# --- Stress levels and the risk index ---
+
+def test_stress_and_risk_row_counts(summary):
+    assert summary["stress_rows"] == STRESS_ROWS
+    assert summary["stress_forecast_rows"] == STRESS_FORECAST_ROWS
+    assert summary["risk_rows"] == RISK_ROWS
+
+
+def test_stored_stress_levels_equal_a_fresh_calculation(connection):
+    groundwater, _ = clean.split_combined()
+    expected = stress.build_stress_rows(groundwater, clean.build_forecast_rows())
+    pd.testing.assert_frame_equal(db.read_stress_monthly(connection), expected)
+
+
+def test_stored_risk_index_equals_a_fresh_calculation(connection):
+    groundwater, rainfall = clean.split_combined()
+    expected = risk_index.build_risk_rows(analysis.build_trend_rows(groundwater, rainfall),
+                                          analysis.rainfall_deficit_rows(rainfall), clean.build_demand_rows(),
+                                          groundwater["month"].max())
+    pd.testing.assert_frame_equal(db.read_risk_index(connection), expected)
+
+
+def test_stress_rows_hold_the_stored_values_and_the_stored_forecast_of_the_model_shown(connection):
+    stored = db.read_stress_monthly(connection)
+    forecasts = db.read_forecasts(connection)
+    shown = forecasts[forecasts["model"] == config.MODEL_SHOWN]
+    rated = stored[stored["is_forecast"]].merge(shown, on=["district_id", "month"])
+    assert len(rated) == STRESS_FORECAST_ROWS
+    assert (rated["value_mm"] == rated["yhat_mm"]).all()
+    real = stored[~stored["is_forecast"]].merge(db.read_monthly(connection, db.groundwater_monthly),
+                                                on=["district_id", "month"])
+    assert len(real) == EXPECTED_ROWS
+    assert (real["value_mm"] == real["gws_mm"]).all()
+
+
+def test_database_rejects_a_second_stress_row_for_the_same_district_and_month(connection):
+    row = db.read_stress_monthly(connection).iloc[[0]]
+    with pytest.raises(IntegrityError):
+        db.insert_rows(connection, db.stress_monthly, row)
+
+
+def test_database_rejects_a_second_risk_row_for_the_same_district_and_month(connection):
+    row = db.read_risk_index(connection).iloc[[0]]
+    with pytest.raises(IntegrityError):
+        db.insert_rows(connection, db.risk_index, row)
+
+
+def test_database_rejects_a_risk_row_for_a_district_that_does_not_exist(connection):
+    row = db.read_risk_index(connection).iloc[[0]].assign(district_id=99)
+    with pytest.raises(IntegrityError):
+        db.insert_rows(connection, db.risk_index, row)
+
+
+def test_a_refused_load_keeps_the_old_stress_levels_and_risk_index(test_url, summary, tmp_path):
+    changed = tmp_path / "forecasts.csv"
+    forecasts = pd.read_csv(config.FORECAST_CSV)
+    forecasts.assign(yhat_mm=forecasts["yhat_mm"] + 100, trained_until="2026-04").to_csv(changed, index=False)
+    with pytest.raises(clean.DataValidationError):
+        db.load_database(test_url, forecast_csv=changed)
+
+    engine = db.get_engine(test_url)
+    with engine.connect() as open_connection:
+        kept_stress = db.read_stress_monthly(open_connection)
+        kept_risk_rows = len(db.read_risk_index(open_connection))
+    engine.dispose()
+    groundwater, _ = clean.split_combined()
+    pd.testing.assert_frame_equal(kept_stress, stress.build_stress_rows(groundwater, clean.build_forecast_rows()))
+    assert kept_risk_rows == RISK_ROWS
+
+
 # --- Map shapes ---
 
 def test_all_shapes_are_valid_multipolygons_in_longitude_latitude(summary):
@@ -431,6 +505,8 @@ def test_required_indexes_exist(summary):
     assert "forecasts_pkey" in summary["indexes"]
     assert "backtest_results_pkey" in summary["indexes"]
     assert "model_accuracy_pkey" in summary["indexes"]
+    assert "stress_monthly_pkey" in summary["indexes"]
+    assert "risk_index_pkey" in summary["indexes"]
 
 
 # --- Protection ---
@@ -461,7 +537,8 @@ def test_empty_value_is_stored_as_null_and_stays_flagged(connection):
 
 def test_failed_load_keeps_the_old_data(test_url, summary, tmp_path):
     short_csv = tmp_path / "short.csv"
-    pd.read_csv(config.COMBINED_CSV).iloc[:-1].to_csv(short_csv, index=False)
+    # The oldest row is left out: without the newest one, the rainfall deficit would stop the run before the check
+    pd.read_csv(config.COMBINED_CSV).iloc[1:].to_csv(short_csv, index=False)
     with pytest.raises(clean.DataValidationError, match="rainfall_rows: expected 9800, found 9799"):
         db.load_database(test_url, combined_csv=short_csv)
 

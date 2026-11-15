@@ -223,6 +223,13 @@ confirm exact months from NASA's GLDAS-2.2 documentation), when values come from
   | p > 30 | Stable | green `#31A354` |
 
 - Calculated for every past month and every forecast month (forecast months use the value of the model shown, ARIMA).
+  Forecast months are compared with the real record only, never with other forecasts.
+- **The floor flag (Syed's decision, 16 November 2026):** the formula and the bands are never changed. A month whose
+  value is within `FLOOR_MARGIN_MM` (0.5 mm) of its district's lowest real value, or under it, is flagged `on_floor`
+  in `stress_monthly`: there the percentile ranks differences too small to mean anything (25% of real months, found
+  in Part 6). The map and the reports must mark such months.
+- The colours above failed a colour-blindness check in Part 6 (Severe's brown against Critical's red). They are kept;
+  maps add lines over Critical and Severe and a triangle for `on_floor`, and tables give every level in words.
 
 ### Composite risk index — district ranking (Objective 4)
 Three components, each turned into a 0–100 score by percentile rank across the 35 districts
@@ -235,6 +242,9 @@ Three components, each turned into a 0–100 score by percentile rank across the
    km² (from `demand_by_district.csv`).
 
 `composite = (depletion + rainfall_deficit + extraction) / 3` (equal weights, stated in the report).
+Percentile rank = (rank − 1) / (35 − 1) × 100, tied districts sharing their average rank; the extraction score is the
+mean of its two ranks and is not ranked again; composite scores are rounded to 9 decimals before ranking, and tied
+districts share the better rank (approved by Syed with the Part 6 plan, 16 November 2026).
 Districts are ranked by composite score. Include a **sensitivity check**: rankings with each component
 weighted double; report how much the top 10 changes. Always say "consistent with over-extraction",
 never "caused by".
@@ -524,7 +534,7 @@ Status of each part is tracked in `PROGRESS.md`. One part per session (or two se
 | `forecasts` | district × model × future month | district_id, model, month, horizon_month (1–60), yhat_mm, lower_mm, upper_mm, below_floor, trained_until, run_at |
 | `backtest_results` | district × model × origin × month | district_id, model, origin, month, horizon_month, predicted_mm, lower_mm, upper_mm, actual_mm |
 | `model_accuracy` | district × model × horizon year | district_id, model, horizon_year (1–5), rmse_mm, mae_mm, coverage_pct, used_for_tuning (bool) |
-| `stress_monthly` | district × month | district_id, month, value_mm, percentile, stress_level, is_forecast |
+| `stress_monthly` | district × month | district_id, month, value_mm, percentile, stress_level, is_forecast, on_floor |
 | `risk_index` | district × run | district_id, as_of_month, depletion_score, rainfall_deficit_score, extraction_score, composite_score, rank |
 | `pipeline_runs` | run | run_id, started_at, finished_at, data_last_month, status, notes |
 
