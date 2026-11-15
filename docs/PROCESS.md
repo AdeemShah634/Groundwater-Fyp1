@@ -476,6 +476,9 @@ docker compose up -d --wait
 | NASA documentation | No lower limit for `GWS_tavg` is stated in any document that could be read |
 | Run time with 3 workers | 318 seconds. Database rebuild 12 seconds |
 | Tests | 261 passed |
+| Second run with nothing changed | Fitting skipped; no file changed |
+| Push to GitHub | Commit `9440ddd`: the same id on the laptop and on GitHub |
+| Fresh download from GitHub, tests run with the laptop's environment | 261 tests passed; 66 files; `MODEL_SHOWN = MODEL_ARIMA`; no files changed by the run; no `.env` or `.venv` |
 
 **What NASA's documentation says (checked 15 November 2026):**
 - README for NASA GLDAS Version 2 data products (revised 13 August 2025): lists `GWS_tavg` as ground water storage in mm (page 20); gives GWS = TWS - root-zone soil moisture - snow water equivalent - canopy interception, and says the model simulates shallow groundwater (page 25). No minimum, valid range or lower limit in its 34 pages.
