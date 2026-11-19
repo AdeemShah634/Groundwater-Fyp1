@@ -4,9 +4,8 @@ Run from the project root: python -m core.db
 """
 
 import logging
-import os
 import time
-from pathlib import Path
+from datetime import datetime, timezone
 
 import pandas as pd
 from geoalchemy2 import Geometry
@@ -14,6 +13,7 @@ from geoalchemy2.elements import WKTElement
 from sqlalchemy import (Boolean, Column, Date, DateTime, Double, ForeignKey, Integer, MetaData, PrimaryKeyConstraint,
                         SmallInteger, Table, Text, create_engine, select, text)
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import OperationalError
 
 from core import analysis, clean, config, stress
 from core import risk_index as risk  # A short name, because risk_index is also the name of a table below
@@ -160,35 +160,73 @@ risk_index = Table(
     Column("rank", SmallInteger, nullable=False),  # 1 = most urgent; tied districts share the better rank
 )
 
+# The run log has its own MetaData, so a rebuild (which drops and recreates every table above) keeps it: it records
+# when the pipeline ran and how it ended, which cannot be worked out again from the raw files.
+run_log = MetaData()
+
+pipeline_runs = Table(
+    "pipeline_runs", run_log,
+    Column("run_id", Integer, primary_key=True, autoincrement=True),
+    Column("started_at", DateTime(timezone=True), nullable=False),
+    Column("finished_at", DateTime(timezone=True), nullable=False),
+    Column("data_last_month", Date),  # Empty if the run failed before the data was loaded
+    Column("status", Text, nullable=False),  # config.RUN_SUCCESS or config.RUN_FAILED
+    Column("notes", Text),  # Step times, or the error that stopped the run
+)
+
 
 class DatabaseSettingsError(Exception):
     """DATABASE_URL could not be found, so the program cannot connect."""
+
+
+class DatabaseUnavailableError(Exception):
+    """The database server cannot be reached, so the pipeline stops before doing any work."""
 
 
 # --- Connecting ---
 
 def read_database_url(env_file=config.ENV_FILE):
     """Take the .env path; return DATABASE_URL. A real environment variable wins over the file."""
-    if os.environ.get("DATABASE_URL"):
-        return os.environ["DATABASE_URL"]
-    if Path(env_file).exists():
-        for line in Path(env_file).read_text(encoding="utf-8").splitlines():
-            name, _, value = line.partition("=")
-            if name.strip() == "DATABASE_URL":
-                return value.strip()
-    raise DatabaseSettingsError(f"DATABASE_URL not found. Create {env_file} from .env.example.")
+    database_url = config.env_setting("DATABASE_URL", env_file)
+    if not database_url:
+        raise DatabaseSettingsError(f"DATABASE_URL not found. Create {env_file} from .env.example.")
+    return database_url
+
+
+def new_engine(database_url, **options):
+    """Take a database address; return an engine whose connection attempts give up after the configured time limit."""
+    return create_engine(database_url, connect_args={"connect_timeout": config.DATABASE_CONNECT_TIMEOUT_SECONDS},
+                         **options)
 
 
 def get_engine(database_url=None):
     """Take a database address (default: DATABASE_URL); return an engine, which holds a pool of connections."""
-    return create_engine(database_url or read_database_url(), pool_pre_ping=True)
+    return new_engine(database_url or read_database_url(), pool_pre_ping=True)
+
+
+def check_connection(database_url=None):
+    """Take a database address (default: DATABASE_URL); stop with what to do if its server cannot be reached.
+
+    It connects to PostgreSQL's built-in database, because the project's own may not have been created yet.
+    """
+    url = make_url(database_url or read_database_url())
+    engine = new_engine(url.set(database=config.MAINTENANCE_DATABASE))
+    try:
+        with engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+    except OperationalError as error:
+        raise DatabaseUnavailableError(
+            f"The database at {url.host}:{url.port} cannot be reached. Open Docker Desktop, wait for "
+            "'Engine running', then run: docker compose up -d --wait") from error
+    finally:
+        engine.dispose()
 
 
 def create_database_if_missing(database_url):
     """Take a database address; create that database and switch on PostGIS if they are not there yet."""
     url = make_url(database_url)
     # CREATE DATABASE cannot run inside a transaction, hence AUTOCOMMIT
-    admin = create_engine(url.set(database=config.MAINTENANCE_DATABASE), isolation_level="AUTOCOMMIT")
+    admin = new_engine(url.set(database=config.MAINTENANCE_DATABASE), isolation_level="AUTOCOMMIT")
     with admin.connect() as connection:
         exists = connection.execute(text("SELECT 1 FROM pg_database WHERE datname = :name"),
                                     {"name": url.database}).scalar()
@@ -197,7 +235,7 @@ def create_database_if_missing(database_url):
             connection.execute(text(f"CREATE DATABASE {quoted_name}"))
     admin.dispose()
 
-    engine = create_engine(url)
+    engine = new_engine(url)
     with engine.begin() as connection:
         connection.execute(text("CREATE EXTENSION IF NOT EXISTS postgis"))
     engine.dispose()
@@ -217,6 +255,25 @@ def insert_districts(connection, district_rows):
         {"district_id": row["district_id"], "name": row["name"], "gaul_code": row["gaul_code"],
          "geom": WKTElement(row["geometry_wkt"], srid=config.MAP_SRID)}
         for row in district_rows])
+
+
+def insert_run(connection, run):
+    """Take a run record (the columns of pipeline_runs except run_id); add it to the run log, creating the log if
+    this database has none yet."""
+    run_log.create_all(connection)
+    connection.execute(pipeline_runs.insert(), [run])
+
+
+def record_run(run, database_url=None):
+    """Take a run record; add it to the run log in its own transaction. Used for runs that failed before the load."""
+    database_url = database_url or read_database_url()
+    create_database_if_missing(database_url)
+    engine = get_engine(database_url)
+    try:
+        with engine.begin() as connection:
+            insert_run(connection, run)
+    finally:
+        engine.dispose()
 
 
 def compute_area_and_simplified_shapes(connection):
@@ -300,6 +357,12 @@ def read_risk_index(connection):
     rows = connection.execute(select(risk_index).order_by(
         risk_index.c.district_id, risk_index.c.as_of_month)).mappings().all()
     return pd.DataFrame(rows)
+
+
+def read_pipeline_runs(connection):
+    """Return every recorded run of the pipeline, oldest first."""
+    rows = connection.execute(select(pipeline_runs).order_by(pipeline_runs.c.run_id)).mappings().all()
+    return pd.DataFrame(rows, columns=list(pipeline_runs.c.keys()))
 
 
 def stored_rows(connection):
@@ -424,11 +487,12 @@ def load_problems(connection, loaded):
 
 def load_database(database_url=None, districts_geojson=config.DISTRICTS_GEOJSON, combined_csv=config.COMBINED_CSV,
                   demand_csv=config.DEMAND_CSV, forecast_csv=config.FORECAST_CSV, backtest_csv=config.BACKTEST_CSV,
-                  accuracy_csv=config.ACCURACY_CSV, forecast_run_file=config.FORECAST_RUN_FILE):
+                  accuracy_csv=config.ACCURACY_CSV, forecast_run_file=config.FORECAST_RUN_FILE, run=None):
     """Rebuild the tables from the project's files; return database_summary, or stop and keep the old data.
 
     Everything happens in one transaction (an all-or-nothing unit of work). If any step or check fails,
-    the database returns to exactly how it was before.
+    the database returns to exactly how it was before. If run is given ({"started_at", "notes"}), a successful
+    load is recorded in the run log in the same transaction, so the log never claims data the tables do not hold.
     """
     database_url = database_url or read_database_url()
     clean.validate_boundaries(districts_geojson)
@@ -470,6 +534,10 @@ def load_database(database_url=None, districts_geojson=config.DISTRICTS_GEOJSON,
             problems = load_problems(connection, loaded)
             if problems:
                 raise clean.DataValidationError("Database load: " + "; ".join(problems))
+            if run is not None:
+                insert_run(connection, {"started_at": run["started_at"], "finished_at": datetime.now(timezone.utc),
+                                        "data_last_month": groundwater["month"].max(),
+                                        "status": config.RUN_SUCCESS, "notes": run["notes"]})
             return database_summary(connection)
     finally:
         engine.dispose()

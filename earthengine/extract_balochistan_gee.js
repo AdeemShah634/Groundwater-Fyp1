@@ -15,7 +15,11 @@ var END    = '2026-06-01';  // first day AFTER the last month you want (this giv
                             // Check "Last GLDAS day available" in the Console and only include
                             // months that are complete.
 var FOLDER = 'FYP_Groundwater_v3';  // Google Drive folder for the exports
-var SCALE  = 5000;                  // metres; finer than the data so small districts are never empty
+// Each dataset is averaged on its own pixel size (GLDAS 0.25 degree, CHIRPS 0.05 degree), as the verified v2
+// files were: these two numbers reproduce the v2 values exactly (found in Part 7). A pixel only partly inside a
+// district counts by the share inside, so small districts are never empty. Keep them equal to core/config.py.
+var GW_SCALE   = 27830;             // metres, groundwater (GLDAS)
+var RAIN_SCALE = 5566;              // metres, rainfall (CHIRPS)
 
 // ----------------------------- 1. DISTRICTS -------------------------
 var gaul = ee.FeatureCollection('projects/sat-io/open-datasets/FAO/GAUL/GAUL_2024_L2');
@@ -61,7 +65,7 @@ var groundwater = ee.FeatureCollection(months.map(function (d) {
   return monthMean.reduceRegions({
     collection: districts,
     reducer: ee.Reducer.mean(),                 // average over the whole district
-    scale: SCALE,
+    scale: GW_SCALE,
     tileScale: 4
   }).map(function (f) {
     return ee.Feature(null, {
@@ -86,7 +90,7 @@ var rainfall = ee.FeatureCollection(months.map(function (d) {
   return monthTotal.reduceRegions({
     collection: districts,
     reducer: ee.Reducer.mean(),                 // district-average rainfall
-    scale: SCALE,
+    scale: RAIN_SCALE,
     tileScale: 4
   }).map(function (f) {
     return ee.Feature(null, {

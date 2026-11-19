@@ -269,3 +269,46 @@ def test_split_combined_gives_each_table_its_own_columns_and_real_dates():
     assert list(groundwater.columns) == ["district_id", "month", "gws_mm", "grace_gap", "quality_flag"]
     assert list(rainfall.columns) == ["district_id", "month", "rain_mm", "quality_flag"]
     assert groundwater["month"].iloc[0] == datetime.date(2003, 2, 1)
+
+
+# --- Part 7: saved satellite updates and whole months ---
+
+def test_saved_updates_have_their_own_checksums(raw_folder):
+    raw, checksums = raw_folder
+    update = raw / config.SATELLITE_UPDATES_DIR.name / "2026-08"
+    update.mkdir(parents=True)
+    (update / "new.csv").write_text("three", encoding="utf-8")
+    assert clean.ensure_checksums(raw, checksums) == 2  # The update is not part of the main fingerprints
+    with pytest.raises(clean.DataValidationError, match="is missing"):
+        clean.ensure_checksums(update, update / "CHECKSUMS.txt", create_if_missing=False)
+    assert clean.ensure_checksums(update, update / "CHECKSUMS.txt") == 1  # Written once, when the update is saved
+    assert clean.ensure_checksums(update, update / "CHECKSUMS.txt", create_if_missing=False) == 1
+
+
+def test_months_after_the_v2_files_are_accepted_only_when_expected():
+    months = pd.period_range(config.FIRST_MONTH, "2026-08", freq="M").astype(str)
+    index = pd.MultiIndex.from_product([config.DISTRICT_NAMES, months], names=["district", "month"])
+    table = index.to_frame(index=False).assign(gaul2_code=1, gws_mm=10.0, days_in_data=30)
+    assert clean.validate_monthly(table, "gws_mm", "days_in_data", last_month="2026-08") == "v3"
+    with pytest.raises(clean.DataValidationError, match="105 rows outside the expected months"):
+        clean.validate_monthly(table, "gws_mm", "days_in_data", last_month="2026-05")
+
+
+def test_whole_months_pass_the_usable_check():
+    combined = clean.build_combined(monthly_table("gws_mm"), monthly_table("rain_mm"))
+    clean.check_usable(combined)  # The v2 newest month is unverified, which does not stop the pipeline
+
+
+@pytest.mark.parametrize("flag", config.UNUSABLE_FLAGS)
+def test_a_month_that_is_not_whole_stops_the_pipeline(flag):
+    combined = clean.build_combined(monthly_table("gws_mm"), monthly_table("rain_mm"))
+    combined.loc[combined["month"] == "2010-01", "rain_flag"] = flag
+    with pytest.raises(clean.DataValidationError, match=f"35 rows in 2010-01 are flagged {flag}"):
+        clean.check_usable(combined)
+
+
+def test_report_explains_completeness_for_each_version():
+    assert config.FLAG_UNVERIFIED in clean.completeness_lines("v2")[0]
+    assert config.FLAG_INCOMPLETE in clean.completeness_lines("v3")[0]
+    assert "02_extract_earthengine_30plus.js" in clean.method_line("v2")
+    assert "update_satellite_data.py" in clean.method_line("v3")

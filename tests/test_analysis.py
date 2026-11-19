@@ -509,3 +509,10 @@ def test_saving_a_chart_creates_its_folder(tables, tmp_path):
     figure = plots.district_scatter(tables["inputs"], "latitude", "t", "x", "s")
     plots.save_chart(figure, tmp_path / "new_folder" / "chart.png")
     assert (tmp_path / "new_folder" / "chart.png").read_bytes().startswith(PNG_SIGNATURE)
+
+
+def test_newest_month_line_depends_on_its_flag():
+    facts = {"newest_month": "2026-08", "newest_month_flag": config.FLAG_OK, "newest_month_share_percent": 1.0}
+    assert "is complete by its counts" in analysis.newest_month_line(facts)
+    facts["newest_month_flag"] = config.FLAG_UNVERIFIED
+    assert f"is flagged `{config.FLAG_UNVERIFIED}` and is included" in analysis.newest_month_line(facts)

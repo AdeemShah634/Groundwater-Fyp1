@@ -320,7 +320,10 @@ def report_facts(groundwater, rainfall):
     wettest_share = mean_by_month.apply(lambda row: row.nlargest(config.WETTEST_MONTHS).sum() / row.sum(), axis=1)
     rain = monthly_matrix(rainfall, "rain_mm")
     totals = twelve_month_totals(rainfall)
+    newest_flags = set(pd.concat([table.loc[table["month"] == table["month"].max(), "quality_flag"]
+                                  for table in (groundwater, rainfall)])) - {config.FLAG_OK}
     return {
+        "newest_month_flag": ", ".join(sorted(newest_flags)) or config.FLAG_OK,
         "record_years": rain.shape[1] / config.MONTHS_PER_YEAR,
         "median_district_correlation": pairs[different_districts].median(),
         "wettest_months_share_percent": wettest_share.median() * 100,
@@ -328,6 +331,15 @@ def report_facts(groundwater, rainfall):
         "newest_month_share_percent": (rain.iloc[:, -1] / totals.iloc[:, -1]).median() * 100,
         "newest_window": f"{rain.columns[-config.MONTHS_PER_YEAR]} to {rain.columns[-1]}",
     }
+
+
+def newest_month_line(facts):
+    """Take the report facts; return the limitation line on the newest month, whose completeness v2 files cannot prove."""
+    if facts["newest_month_flag"] == config.FLAG_OK:
+        return f"- **Newest month.** {facts['newest_month']} is complete by its counts of daily images and pentads."
+    return (f"- **Newest month.** {facts['newest_month']} is flagged `{facts['newest_month_flag']}` and is included. "
+            f"In a typical district it holds {facts['newest_month_share_percent']:.1f}% of the latest 12-month rain, "
+            "so an incomplete month would change the deficit little.")
 
 
 def groundwater_summary(trends, checks, groundwater, facts):
@@ -557,9 +569,7 @@ def build_report(trends, checks, deficit, evidence, facts, groundwater_lines, ra
         "cannot show when tubewells were added.",
         "- **Shared and estimated figures.** Lehri and Sibi share one PBS figure, and Sohbatpur's tubewell figure is "
         "an estimate. All 35 districts are included, as CLAUDE.md asks.",
-        f"- **Newest month.** {facts['newest_month']} is flagged `{config.FLAG_UNVERIFIED}` and is included. In a "
-        f"typical district it holds {facts['newest_month_share_percent']:.1f}% of the latest 12-month rain, so an "
-        "incomplete month would change the deficit little.",
+        newest_month_line(facts),
         "- **GRACE gaps.** Months between the two missions are included; the table shows their effect. Shorter missing "
         "months during 2011-2017 are not marked in the data.",
         "",

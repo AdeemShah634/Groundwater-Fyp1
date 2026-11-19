@@ -641,3 +641,78 @@ docker compose up -d --wait
 - The first maps put the legend over the source line or the title, and a legend attached to one map shrank the others. Fixed by placing the single map's legend inside its empty north-west corner and giving the small maps a header strip of their own.
 
 **Next:** Part 7 — One-command pipeline & updates.
+
+## Part 07 — One-command pipeline & updates (20 November 2026)
+
+**Why:** Objective 2 (the map is "updated as new satellite data becomes available") and the rule that the database can always be rebuilt from `data/raw/` with one command. FYP-I deliverable: a reproducible, tested system ready for the FYP-II dashboard.
+
+**What was done:**
+1. Ran the start checks: database up, 317 tests passed. Syed approved the plan with "ok, check only": the live Earth Engine test only checks; the project stays on the verified v2 data.
+2. `core/config.py` picks the satellite files in use: the newest saved update in `data/raw/satellite_updates/<month>/`, or the v2 files while there is none. `LAST_MONTH` follows it. Added `env_setting` (one reader for `.env`) and the Part 7 settings.
+3. `core/clean.py`: the main fingerprints leave out saved updates (each has its own `CHECKSUMS.txt`, which must exist); `check_usable` stops on any `incomplete`, `missing` or `invalid` value; the data quality report names the files used and explains completeness for each extraction version.
+4. `core/db.py`: the run log `pipeline_runs` in its own table group, so a rebuild keeps it; a successful load writes its run in the same transaction; `check_connection`; a 5-second limit on every connection attempt (step 9).
+5. Wrote `scripts/run_pipeline.py` (7 steps in order, each timed; `--fresh` refits the forecasts; a failed step is recorded as a failed run) and its tests.
+6. Installed `earthengine-api` 1.7.53 (listed in CLAUDE.md section 4) and pinned it; added `EE_PROJECT` to `.env.example`.
+7. Wrote `scripts/update_satellite_data.py` (newest whole month; a complete new extraction, a year per request; the cleaning step's checks; comparison with the files in use; saved in its own folder with fingerprints written last; `--check` saves nothing) and its tests, with a stand-in for Earth Engine.
+8. Ran `run_pipeline --fresh` and a normal run; every output is byte-identical except the forecast run's time and the report lines changed on purpose.
+9. The connection test hung: on Windows the database library never notices a refused connection without a time limit. Every connection now gives up after 5 seconds.
+10. Measured the forecasting step inside the pipeline (245 s) against alone (172.6 s); repeated on a quiet laptop: 171.5 s. No change needed.
+11. Syed signed in to Earth Engine and gave the project ID (kept in `.env` only). The live `--check` found whole months to 2026-08 and values that differ from v2. Scratch tests (outside the project) found the cause: v2 averaged at 27,830 m (groundwater) and 5,566 m (rainfall), the datasets' own pixel sizes, while the v3 script used 5,000 m. Syed decided updates match v2. The rerun reproduced all 9,800 shared values of each measure exactly.
+12. Corrected CLAUDE.md (it said "computed at 5 km"), aligned `earthengine/extract_balochistan_gee.js`, added a test that keeps the two scripts' settings equal, ran all tests and the dead-code checks, wrote the documents, committed and pushed.
+
+**Commands to reproduce:**
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\earthengine.exe authenticate --auth_mode localhost   # once per computer; the person signs in
+.\.venv\Scripts\python.exe -m scripts.run_pipeline --fresh
+.\.venv\Scripts\python.exe -m scripts.run_pipeline
+.\.venv\Scripts\python.exe -m scripts.update_satellite_data --check
+.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe -m vulture core scripts tests --min-confidence 80
+```
+
+**Results:**
+
+| Item | Result |
+|---|---|
+| `run_pipeline --fresh` | 191.5 s on a quiet laptop: clean 0.2 s, demand 1.4 s, trends 3.4 s, forecasts 171.5 s, stress 6.9 s, risk 2.2 s, database 5.8 s. The first fresh run took 271.3 s (forecasts 245.0 s), straight after the install |
+| Normal run (forecasts unchanged) | 29.0 s, then 15.6 s; step 4 "saved results kept" |
+| Outputs of a fresh run | Byte-identical: combined data, demand file, forecasts, backtest, accuracy, all reports and figures. Changed: `forecast_run.json` (run time only) and two lines of the data quality report, on purpose |
+| Run log | 4 runs recorded in the real database, all `success`, data to 2026-05 |
+| Earth Engine | Newest daily groundwater image 2026-08-31, newest rainfall pentad 2026-09-26: whole months to 2026-08, 3 newer than v2 |
+| First check (5,000 m, the v3 script's setting) | Shapes identical. Groundwater: 8,536 of 9,800 values differ by more than 0.01 mm (median 0.31, largest 4.29 mm, Nushki 2020-07; 99% a steady shift per district). Rainfall: 7,099 differ (median 0.03, largest 3.55 mm, Barkhan 2016-03) |
+| Effect of that difference (scratch test) | Groundwater slopes change by at most 0.03 mm/year (2 of 35 labels flip); whole-year rainfall slopes by at most 0.13 mm/year (no label flips); risk ranks agree at rho 0.997, largest move 4 places; Washuk leaves the shared 10th place |
+| Cause | 14 samples (7 districts, 2005-2026): 27,830 m and 5,566 m reproduce v2 to 6 decimal places. The exact native grids and the nominal scales (27,829.87 m, 5,565.97 m) miss by up to 0.15 mm |
+| Second check (v2 sizes) | 9,800 shared values of each measure, largest difference 0.000000 mm, 0 over 0.01 mm; 105 new rows; shapes identical; 90.1 s |
+| Tests | 359 passed (42 new) |
+
+**Decisions:**
+
+| Decision | Reason | Alternative considered |
+|---|---|---|
+| An update saves a complete new extraction in its own folder with its own fingerprints; the newest saved one is used | `data/raw/` never changes and extractions are never mixed; old and new can be compared | Add only the new months on top of the v2 files |
+| Check only (Syed) | A saved update changes every result; the project stays on the verified v2 data | Save the 3 new months now |
+| Updates use 27,830 m and 5,566 m (Syed) | Reproduces v2 exactly, so an update only adds months | Keep 5,000 m (shifts the history slightly) |
+| Whole months only; the pipeline stops on `incomplete`, `missing` or `invalid` (closes the Part 4 open item) | A part-month of rain would look like a drought; flag and stop, never use or drop silently | Drop incomplete newest months automatically |
+| `pipeline_runs` kept across rebuilds; a successful run written in the load's transaction | The log cannot be rebuilt from the raw files and must never claim data the tables do not hold | Write it separately; drop it with every rebuild |
+| Database checked before any step; 5-second connection limit | Fail in seconds, not after the forecasts; the Windows hang | No check |
+| Demand script run unchanged in its own process | CLAUDE.md forbids re-implementing it; its exit and messages stay as tested | Call it inside the pipeline's process |
+| The satellite files are chosen in `config.py` at start-up; an update starts the pipeline as a new process | Every existing default follows the files in use without changing other modules | Pass the paths through every function |
+| One `.env` reader, `config.env_setting` | `DATABASE_URL` and `EE_PROJECT` read the same way | A second copy of the reader |
+
+**Removed / changed:**
+- `core/db.py`: `read_database_url` now uses `config.env_setting`; its own `.env` reading and the `os` and `Path` imports were removed.
+- `core/clean.py`: the v2 limitation line on the missing script now states the Part 7 reproduction instead of "cannot be checked".
+- `earthengine/extract_balochistan_gee.js`: `SCALE = 5000` replaced by `GW_SCALE = 27830` and `RAIN_SCALE = 5566`.
+- `CLAUDE.md`: the method description corrected (it said "computed at 5 km"); Updates records how updates are stored, whole months, check only and the v2 sizes; rule 6 and section 10 note that `pipeline_runs` is kept.
+- `requirements.txt`: `earthengine-api==1.7.53`. `.env.example`: `EE_PROJECT=`.
+- Nothing was deleted; `vulture` finds nothing.
+
+**Problems met and how they were solved:**
+- The test of an unreachable database hung. The database library on Windows waits for ever on a refused connection; a 5-second limit on every connection fixed it (a plain socket is refused in 2.1 s).
+- The first fresh run's forecasting took 245 s against 172.6 s alone. Rerun on a quiet laptop: 171.5 s, so the pipeline adds nothing; the slow run followed the install of `earthengine-api`'s many files.
+- Google refused to list Syed's Cloud projects through the Earth Engine sign-in (the API is not switched on for Google's sign-in tool). Syed read the project ID from the Cloud website instead.
+- A few Earth Engine requests were answered "too many at once" (429); the library retried them by itself.
+- The live check differed from v2. Measured before deciding: size, pattern, effect on results, then the cause, found exactly. Syed chose to match v2; the rerun matched exactly.
+
+**Next:** Part 8 — FastAPI service.

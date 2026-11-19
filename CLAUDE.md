@@ -111,7 +111,7 @@ for planners, NGOs and researchers.
 
 All raw files live in `data/raw/`. `CHECKSUMS.txt` records a SHA-256 fingerprint of each.
 
-**The project uses the VERIFIED v2 files** from Google Drive folder `FYP_Groundwater_v2` (made by
+**The project uses the VERIFIED v2 files** (until an update is saved: see Updates below) from Google Drive folder `FYP_Groundwater_v2` (made by
 `02_extract_earthengine_30plus.js`, 19 Sep 2026). They were checked on 29 Oct 2026:
 35 districts × 280 months (Feb 2003 – May 2026) = 9,800 rows each, no empty values, no duplicates,
 no missing months, groundwater 344.7–617.3 mm, rainfall 0.4–286.1 mm, 35 valid boundary shapes
@@ -140,9 +140,12 @@ completeness checks). Never mix v2 and v3 files; use all three files from the sa
 
 How the satellite values were made (needed for the report and viva):
 - Groundwater: GLDAS-2.2 CLSM GRACE-DA daily images → mean per calendar month → average over each
-  district polygon (computed at 5 km so small districts are never empty).
+  district polygon at GLDAS's own pixel size, 27,830 m (0.25°).
 - Rainfall: CHIRPS pentads (5-day totals, 6 per month) → summed per calendar month → averaged over
-  each district polygon.
+  each district polygon at CHIRPS's own pixel size, 5,566 m (0.05°).
+- A pixel only partly inside a district counts by the share inside, so small districts are never empty.
+  (Found in Part 7: these two sizes reproduce the v2 values exactly. This file said "computed at 5 km" before,
+  which was the v3 script's setting, not v2's. Syed decided in Part 7 that updates match v2.)
 - Months with fewer than ~25 daily GLDAS images or fewer than 6 CHIRPS pentads are incomplete and
   must be flagged by the cleaning step (usually only the newest month).
 
@@ -268,6 +271,18 @@ gives a different answer, so it is reported beside it for comparison, but it nev
 ### Updates (Objective 2: "updated as new satellite data becomes available")
 - `scripts/update_satellite_data.py` uses the **Earth Engine Python API** (`earthengine-api`) to pull
   any new months for groundwater and rainfall, then runs the full pipeline. One command.
+- **How an update is stored (Part 7, approved with the plan):** when Earth Engine holds a month newer than the
+  data in use that is complete in both datasets, the script downloads a complete new extraction (every month from
+  Feb 2003, all three files, the method of `extract_balochistan_gee.js`), checks it with the cleaning step's checks,
+  compares it with the files in use, and saves it in `data/raw/satellite_updates/<newest month>/` with its own
+  `CHECKSUMS.txt`. Nothing already in `data/raw/` is changed, and a saved update is never changed. The project uses
+  the newest saved update, or the v2 files while there is none (`SATELLITE_DIR` in `core/config.py`).
+  `--check` downloads and compares only; just the update report changes.
+- **Whole months only (Part 7):** the update downloads only months that are complete in both datasets. Cleaning
+  still flags `incomplete`, `missing` and `invalid` values; the pipeline then stops and names the months, never
+  using or dropping them (a part-month of rain would look like a drought).
+- **Check only (Syed, Part 7):** the live Earth Engine test only checks. The project stays on the verified v2 data
+  ending May 2026; saving an update changes every result, so it is a later, deliberate decision.
 - Optional later: a monthly scheduled run. GLDAS is published monthly with a lag of a few months.
 
 ### Excluded on purpose
@@ -315,7 +330,8 @@ Rules:
 5. Every constant (dates, horizons, thresholds, colours, weights, paths) is defined ONCE in
    `core/config.py`. The API sends colours and labels to the website; the website never hard-codes them.
 6. The database can always be rebuilt from `data/raw/` with one command
-   (`python -m scripts.run_pipeline --fresh`). Never hand-edit the database.
+   (`python -m scripts.run_pipeline --fresh`). Never hand-edit the database. The run log `pipeline_runs` is
+   the one table a rebuild keeps: it records runs and cannot be worked out from the raw files.
 7. The database connection string comes from the `DATABASE_URL` variable in `.env`, never from code.
 8. All commands are run from the project root folder.
 
@@ -536,7 +552,7 @@ Status of each part is tracked in `PROGRESS.md`. One part per session (or two se
 | `model_accuracy` | district × model × horizon year | district_id, model, horizon_year (1–5), rmse_mm, mae_mm, coverage_pct, used_for_tuning (bool) |
 | `stress_monthly` | district × month | district_id, month, value_mm, percentile, stress_level, is_forecast, on_floor |
 | `risk_index` | district × run | district_id, as_of_month, depletion_score, rainfall_deficit_score, extraction_score, composite_score, rank |
-| `pipeline_runs` | run | run_id, started_at, finished_at, data_last_month, status, notes |
+| `pipeline_runs` | run | run_id, started_at, finished_at, data_last_month, status, notes (kept across rebuilds) |
 
 ---
 

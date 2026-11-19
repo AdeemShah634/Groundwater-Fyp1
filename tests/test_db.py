@@ -550,3 +550,48 @@ def test_failed_load_keeps_the_old_data(test_url, summary, tmp_path):
 
 def test_loading_twice_gives_the_same_result(test_url, summary):
     assert db.load_database(test_url) == summary
+
+
+# --- Run log (Part 7) ---
+
+def read_runs(test_url):
+    """Return every run recorded in the test database's run log."""
+    engine = db.get_engine(test_url)
+    with engine.connect() as open_connection:
+        runs = db.read_pipeline_runs(open_connection)
+    engine.dispose()
+    return runs
+
+
+def test_run_log_survives_a_rebuild(test_url, summary):
+    now = datetime.datetime.now(datetime.timezone.utc)
+    db.record_run({"started_at": now, "finished_at": now, "data_last_month": None, "status": config.RUN_FAILED,
+                   "notes": "test: a step failed"}, test_url)
+    started = datetime.datetime.now(datetime.timezone.utc)
+    db.load_database(test_url, run={"started_at": started, "notes": "test: rebuild"})
+
+    failed, success = read_runs(test_url).iloc[-2:].to_dict("records")
+    assert (failed["status"], failed["notes"], failed["data_last_month"]) == (config.RUN_FAILED, "test: a step failed",
+                                                                              None)
+    assert (success["status"], success["notes"]) == (config.RUN_SUCCESS, "test: rebuild")
+    assert success["data_last_month"] == datetime.date.fromisoformat(config.LAST_MONTH + "-01")
+    assert success["started_at"] == started
+    assert success["finished_at"] > success["started_at"]
+    assert success["run_id"] > failed["run_id"]
+
+
+def test_failed_load_records_no_run(test_url, summary, tmp_path):
+    before = len(read_runs(test_url))
+    with pytest.raises(clean.DataValidationError, match="prepare_demand_data"):
+        db.load_database(test_url, demand_csv=tmp_path / "no_such_file.csv",
+                         run={"started_at": datetime.datetime.now(datetime.timezone.utc), "notes": "test"})
+    assert len(read_runs(test_url)) == before
+
+
+def test_reachable_database_passes_the_connection_check(test_url):
+    db.check_connection(test_url)
+
+
+def test_unreachable_database_is_reported_with_what_to_do():
+    with pytest.raises(db.DatabaseUnavailableError, match="docker compose up -d --wait"):
+        db.check_connection("postgresql+psycopg://nobody:nothing@127.0.0.1:1/nothing")

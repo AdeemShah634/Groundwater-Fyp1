@@ -1,5 +1,11 @@
-"""Every constant in the project, defined once. Other files import from here."""
+"""Every constant in the project, defined once. Other files import from here.
 
+Two small functions live here too, because constants depend on them: which satellite files are in use, and
+reading a setting from .env.
+"""
+
+import os
+import re
 from pathlib import Path
 
 # --- Paths ---
@@ -9,9 +15,29 @@ PROCESSED_DIR = PROJECT_ROOT / "data" / "processed"
 REPORTS_DIR = PROJECT_ROOT / "docs" / "reports"
 FIGURES_DIR = PROJECT_ROOT / "docs" / "figures"
 
-GROUNDWATER_CSV = RAW_DIR / "balochistan_groundwater_monthly.csv"
-RAINFALL_CSV = RAW_DIR / "balochistan_rainfall_monthly.csv"
-DISTRICTS_GEOJSON = RAW_DIR / "balochistan_districts.geojson"
+
+def newest_saved_update(updates_dir):
+    """Take the folder of saved satellite updates; return the newest update's folder, or None if there is none.
+
+    Each update folder is named after its newest month ('YYYY-MM'), so the newest sorts last. Other names are ignored.
+    """
+    if not Path(updates_dir).is_dir():
+        return None
+    saved = sorted(path for path in Path(updates_dir).iterdir()
+                   if path.is_dir() and re.fullmatch(r"\d{4}-\d{2}", path.name))
+    return saved[-1] if saved else None
+
+
+# Satellite files. The verified v2 files are in data/raw/. Each update made by scripts/update_satellite_data.py is a
+# complete new extraction (all three files, every month from FIRST_MONTH) saved in its own folder,
+# data/raw/satellite_updates/<newest month>/, with its own CHECKSUMS.txt, and never changed afterwards.
+# The project uses the newest saved update, or the v2 files while there is none (Part 7 decision).
+SATELLITE_UPDATES_DIR = RAW_DIR / "satellite_updates"
+SATELLITE_DIR = newest_saved_update(SATELLITE_UPDATES_DIR) or RAW_DIR
+
+GROUNDWATER_CSV = SATELLITE_DIR / "balochistan_groundwater_monthly.csv"
+RAINFALL_CSV = SATELLITE_DIR / "balochistan_rainfall_monthly.csv"
+DISTRICTS_GEOJSON = SATELLITE_DIR / "balochistan_districts.geojson"
 POPULATION_CSV = RAW_DIR / "balochistan_population_census_2023.csv"
 TUBEWELLS_CSV = RAW_DIR / "balochistan_tubewells_agri_census_2024.csv"
 OWNERSHIP_CSV = RAW_DIR / "balochistan_tubewell_ownership_agri_census_2024.csv"
@@ -27,6 +53,7 @@ TREND_REPORT = REPORTS_DIR / "part-04-trends.md"
 ACCURACY_REPORT = REPORTS_DIR / "part-05-accuracy.md"
 STRESS_REPORT = REPORTS_DIR / "part-06-stress-levels.md"
 RISK_REPORT = REPORTS_DIR / "part-06-risk-index.md"
+UPDATE_REPORT = REPORTS_DIR / "part-07-satellite-update.md"  # The latest satellite update or check
 
 # --- Districts: exact map spelling, alphabetical, so district_id = position + 1 ---
 DISTRICT_NAMES = (
@@ -38,7 +65,8 @@ DISTRICT_NAMES = (
 
 # --- Satellite coverage ---
 FIRST_MONTH = "2003-02"
-LAST_MONTH = "2026-05"
+V2_LAST_MONTH = "2026-05"  # The verified v2 files end here
+LAST_MONTH = SATELLITE_DIR.name if SATELLITE_DIR != RAW_DIR else V2_LAST_MONTH  # The newest month of the files in use
 
 # Value ranges recorded when the v2 files were verified (29 Oct 2026), shown in the report for comparison
 EXPECTED_GWS_RANGE_MM = (344.7, 617.3)
@@ -59,6 +87,9 @@ FLAG_MISSING = "missing"
 FLAG_INVALID = "invalid"
 FLAG_INCOMPLETE = "incomplete"
 FLAG_UNVERIFIED = "unverified_completeness"
+# The later steps need whole months: a value flagged with one of these stops the pipeline (Part 7 decision), because
+# a part-month of rain would look like a drought. FLAG_UNVERIFIED does not stop it: v2 files cannot prove completeness.
+UNUSABLE_FLAGS = (FLAG_MISSING, FLAG_INVALID, FLAG_INCOMPLETE)
 
 # --- Map checks: Balochistan's extent in degrees, with a margin; a coordinate outside means a wrong CRS ---
 MIN_LONGITUDE = 60.0
@@ -240,9 +271,30 @@ RISK_MAP_RAMP = ("#cde2fb", "#86b6ef", "#3987e5", "#1c5cab", "#0d366b")
 # The three colours that passed the colour-blindness check together in Part 5, in the same order
 RISK_COMPONENT_COLOURS = dict(zip(RISK_COMPONENTS, MODEL_COLOURS.values()))
 
-# --- Database ---
+# --- Settings kept outside the code, in .env (git-ignored) ---
 ENV_FILE = PROJECT_ROOT / ".env"
+
+
+def env_setting(name, env_file=ENV_FILE):
+    """Take a setting's name; return its value from the environment or else from .env, or None if it is in neither.
+
+    A real environment variable wins over the file.
+    """
+    if os.environ.get(name):
+        return os.environ[name]
+    if Path(env_file).exists():
+        for line in Path(env_file).read_text(encoding="utf-8").splitlines():
+            key, _, value = line.partition("=")
+            if key.strip() == name:
+                return value.strip() or None
+    return None
+
+
+# --- Database ---
 MAINTENANCE_DATABASE = "postgres"  # PostgreSQL's built-in database, used only to create other databases
+# On Windows a refused connection is noticed only when a time limit runs out (found in Part 7), so every connection
+# attempt has one. The local database answers in well under a second.
+DATABASE_CONNECT_TIMEOUT_SECONDS = 5
 TEST_DATABASE_NAME = "groundwater_test"  # Tests use this one, so they can never touch the real data
 MAP_SRID = 4326  # The code for longitude/latitude coordinates (EPSG:4326)
 SQUARE_METRES_PER_KM2 = 1_000_000
@@ -257,3 +309,30 @@ SIMPLIFY_TOLERANCE_DEGREES = 0.001
 MAX_SIMPLIFIED_AREA_CHANGE_PERCENT = 0.5
 GEOJSON_DECIMALS = 4  # Decimal places sent to the website; 4 is about 10 m
 MAX_BOUNDARIES_KB = 300
+
+# --- One-command pipeline (Part 7) ---
+RUN_SUCCESS = "success"  # Values of pipeline_runs.status
+RUN_FAILED = "failed"
+
+# --- Satellite updates (Part 7): the same method as earthengine/extract_balochistan_gee.js ---
+EE_PROJECT_SETTING = "EE_PROJECT"  # The .env setting naming the Google Cloud project registered for Earth Engine
+EE_GROUNDWATER_COLLECTION = "NASA/GLDAS/V022/CLSM/G025/DA1D"
+EE_GROUNDWATER_BAND = "GWS_tavg"
+EE_RAINFALL_COLLECTION = "UCSB-CHG/CHIRPS/PENTAD"
+EE_RAINFALL_BAND = "precipitation"
+EE_DISTRICTS_COLLECTION = "projects/sat-io/open-datasets/FAO/GAUL/GAUL_2024_L2"
+EE_COUNTRY = "Pakistan"
+EE_PROVINCE_NAMES = ("Balochistan", "Baluchistan")  # GAUL may use either spelling
+EE_DISSOLVE_ERROR_MARGIN_M = 10  # Joins a district stored as several pieces into one shape
+# Each dataset is averaged on its own pixel size (GLDAS 0.25 degree, CHIRPS 0.05 degree), as the verified v2 files
+# were: Part 7 reproduced their values exactly with these two numbers (Syed's decision to match v2, Part 7). Pixels
+# only partly inside a district count by the share inside, so no district is ever empty.
+EE_GROUNDWATER_SCALE_M = 27830
+EE_RAINFALL_SCALE_M = 5566
+EE_TILE_SCALE = 4
+EE_MONTHS_PER_REQUEST = 12  # One year per request: 420 rows, far below Earth Engine's limit of 5,000 per answer
+EE_REQUEST_WORKERS = 3  # Requests sent at the same time
+# CHIRPS pentads (5-day totals) start on days 1, 6, 11, 16, 21 and 26; the one starting on the 26th ends the month
+LAST_PENTAD_START_DAY = 26
+UPDATE_DIFFERENCE_MM = 0.01  # The comparison counts values that differ from the copy in use by more than this
+UPDATE_RECORD_NAME = "extraction.json"  # Saved with each update: when and how it was made, and the comparison

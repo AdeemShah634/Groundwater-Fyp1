@@ -39,8 +39,13 @@ def sha256_of_file(path):
 
 
 def raw_data_files(raw_dir, checksums_file):
-    """Take the raw folder; return every data file in it, sorted, leaving out the checksums file itself."""
-    return sorted(path for path in Path(raw_dir).rglob("*") if path.is_file() and path != Path(checksums_file))
+    """Take a raw folder; return every data file in it, sorted, leaving out the checksums file itself.
+
+    Saved satellite updates are left out too: each has its own checksums file, written when it was saved.
+    """
+    updates = Path(raw_dir) / config.SATELLITE_UPDATES_DIR.name
+    return sorted(path for path in Path(raw_dir).rglob("*")
+                  if path.is_file() and path != Path(checksums_file) and updates not in path.parents)
 
 
 def compute_checksums(raw_dir, checksums_file):
@@ -49,14 +54,17 @@ def compute_checksums(raw_dir, checksums_file):
             for path in raw_data_files(raw_dir, checksums_file)}
 
 
-def ensure_checksums(raw_dir=config.RAW_DIR, checksums_file=config.CHECKSUMS_FILE):
+def ensure_checksums(raw_dir=config.RAW_DIR, checksums_file=config.CHECKSUMS_FILE, create_if_missing=True):
     """Create the checksums file on the first run, or compare against it later.
 
     It is never rewritten once it exists, so a changed raw file stops the run instead of being
-    quietly accepted as the new normal. Returns the number of files covered.
+    quietly accepted as the new normal. With create_if_missing=False a missing checksums file stops
+    the run too. Returns the number of files covered.
     """
     current = compute_checksums(raw_dir, checksums_file)
     if not Path(checksums_file).exists():
+        if not create_if_missing:
+            raise DataValidationError(f"{checksums_file} is missing, so the files cannot be proven unchanged")
         lines = [f"{fingerprint}  {name}" for name, fingerprint in current.items()]
         Path(checksums_file).write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
         return len(current)
@@ -78,13 +86,15 @@ def load_monthly(path):
     return pd.read_csv(path, dtype={"district": str, "month": str})
 
 
-def expected_months():
-    """Return every month in the coverage period as 'YYYY-MM' text."""
-    return pd.period_range(config.FIRST_MONTH, config.LAST_MONTH, freq="M").astype(str)
+def expected_months(last_month=None):
+    """Take the newest month (default: that of the satellite files in use); return every month from FIRST_MONTH to
+    it as 'YYYY-MM' text."""
+    return pd.period_range(config.FIRST_MONTH, last_month or config.LAST_MONTH, freq="M").astype(str)
 
 
-def validate_monthly(monthly, value_column, completeness_column):
-    """Take one monthly table; return its extraction version ('v2' or 'v3'), or stop listing every problem."""
+def validate_monthly(monthly, value_column, completeness_column, last_month=None):
+    """Take one monthly table and its expected newest month (default: that of the satellite files in use); return
+    its extraction version ('v2' or 'v3'), or stop listing every problem."""
     columns = set(monthly.columns)
     version_columns = {
         "v2": {"district", "month", value_column},
@@ -102,7 +112,7 @@ def validate_monthly(monthly, value_column, completeness_column):
     if monthly.duplicated(["district", "month"]).any():
         problems.append(f"{int(monthly.duplicated(['district', 'month']).sum())} duplicate district-month rows")
 
-    expected_rows = pd.MultiIndex.from_product([sorted(config.DISTRICT_NAMES), expected_months()])
+    expected_rows = pd.MultiIndex.from_product([sorted(config.DISTRICT_NAMES), expected_months(last_month)])
     found_rows = pd.MultiIndex.from_frame(monthly[["district", "month"]])
     if expected_rows.difference(found_rows).size or found_rows.difference(expected_rows).size:
         problems.append(f"{expected_rows.difference(found_rows).size} expected rows absent, "
@@ -152,6 +162,22 @@ def build_combined(groundwater, rainfall):
     combined["grace_gap"] = combined["month"].between(
         config.GRACE_GAP_FIRST_MONTH, config.GRACE_GAP_LAST_MONTH).astype(int)
     return combined.sort_values(["district_id", "month"], ignore_index=True)[COMBINED_COLUMNS]
+
+
+def check_usable(combined):
+    """Take the combined table; stop, naming the months, if any value is empty, negative or from an incomplete month.
+
+    Cleaning only flags such rows. The later steps need whole months (Part 7 decision): a part-month of rain would
+    look like a drought, so the pipeline stops instead of using or dropping them.
+    """
+    flags = combined[["gws_flag", "rain_flag"]]
+    unusable = combined[flags.isin(config.UNUSABLE_FLAGS).any(axis=1)]
+    if len(unusable):
+        found = sorted(set(flags.stack()) & set(config.UNUSABLE_FLAGS))
+        raise DataValidationError(
+            f"{len(unusable)} rows in {', '.join(sorted(unusable['month'].unique()))} are flagged {', '.join(found)}. "
+            "The later steps need whole months; the data quality report lists the flags. Wait until the month is "
+            "complete in Earth Engine, then download again.")
 
 
 # --- District boundaries ---
@@ -374,6 +400,29 @@ def flag_rows(combined):
     return rows
 
 
+def completeness_lines(version):
+    """Take the extraction version; return the report's explanation of how a month's completeness is known."""
+    if version == "v3":
+        return [f"The v3 files count what went into each month, so completeness is proven: a month with fewer than "
+                f"{config.MIN_DAILY_IMAGES_PER_MONTH} daily groundwater images or {config.PENTADS_PER_MONTH} rainfall "
+                f"pentads is flagged `{config.FLAG_INCOMPLETE}`, and the pipeline stops on it."]
+    return [f"`{config.FLAG_UNVERIFIED}` means the row cannot be proven complete, not that it is wrong. The v2 files "
+            f"have no `days_in_data` or `pentads_in_data` columns, so the newest month ({config.LAST_MONTH}) is "
+            "marked. Older months have the same missing columns, but CLAUDE.md records incomplete months as usually "
+            "only the newest one, so they are marked `ok`."]
+
+
+def method_line(version):
+    """Take the extraction version; return the report's limitation line on the script that made the satellite files."""
+    if version == "v3":
+        return ("- The v3 files were made by `scripts/update_satellite_data.py`, with the method of "
+                "`earthengine/extract_balochistan_gee.js`.")
+    return ("- `02_extract_earthengine_30plus.js`, the script that made the v2 files, is not in the project. Part 7 "
+            "checked their method another way: Earth Engine averages at "
+            f"{config.EE_GROUNDWATER_SCALE_M:,} m (groundwater) and {config.EE_RAINFALL_SCALE_M:,} m (rainfall) "
+            "reproduce the v2 values exactly.")
+
+
 def build_report(combined, version, file_count, boundaries, demand):
     """Take every check's results; return the data quality report as Markdown text."""
     jump_rows = [f"| {row.district} | {row.month} | {row.gws_mm:.1f} | {row.change_mm:+.1f} |"
@@ -394,6 +443,8 @@ def build_report(combined, version, file_count, boundaries, demand):
         "",
         "| Check | Expected | Found |",
         "|---|---|---|",
+        f"| Satellite files used | The newest saved copy | "
+        f"`{config.SATELLITE_DIR.relative_to(config.PROJECT_ROOT).as_posix()}/` |",
         f"| Extraction version of all three satellite files | Same | {version} |",
         f"| Raw files matching `CHECKSUMS.txt` | All | {file_count} of {file_count} |",
         f"| Combined rows | {district_count * month_count:,} | {len(combined):,} |",
@@ -417,10 +468,7 @@ def build_report(combined, version, file_count, boundaries, demand):
         "|---|---|---|",
         *flag_rows(combined),
         "",
-        f"`{config.FLAG_UNVERIFIED}` means the row cannot be proven complete, not that it is wrong. The v2 files "
-        f"have no `days_in_data` or `pentads_in_data` columns, so the newest month ({config.LAST_MONTH}) is marked. "
-        "Older months have the same missing columns, but CLAUDE.md records incomplete months as usually only the "
-        "newest one, so they are marked `ok`.",
+        *completeness_lines(version),
         "",
         "## GRACE gap",
         "",
@@ -446,11 +494,10 @@ def build_report(combined, version, file_count, boundaries, demand):
         "",
         "- Every value is an average over a whole district at about 28 km resolution, not a single-well "
         "measurement. Groundwater is stored water in mm, not depth to the water table.",
-        "- Completeness can be proven only with v3 files. See Flags above.",
+        *(["- Completeness can be proven only with v3 files. See Flags above."] if version == "v2" else []),
         "- `grace_gap` covers only the gap between the two missions. The same review also reports missing months "
         "due to battery management over 2011-2017. Those shorter months are not marked in this table.",
-        "- `02_extract_earthengine_30plus.js`, the script that made the v2 files, is not in the project. Their "
-        "method is described in CLAUDE.md but cannot be checked against the script.",
+        method_line(version),
         "- The GeoJSON states no coordinate system. It is treated as longitude/latitude, the GeoJSON standard, and "
         "every shape falls inside Balochistan's expected extent.",
         "",
@@ -471,6 +518,10 @@ def build_report(combined, version, file_count, boundaries, demand):
 def run_cleaning():
     """Run every check, then write combined_monthly.csv and the report. Returns the combined table."""
     file_count = ensure_checksums()
+    if config.SATELLITE_DIR != config.RAW_DIR:
+        # A saved update is checked against the fingerprints written when it was saved; they must exist
+        file_count += ensure_checksums(config.SATELLITE_DIR, config.SATELLITE_DIR / config.CHECKSUMS_FILE.name,
+                                       create_if_missing=False)
     groundwater = load_monthly(config.GROUNDWATER_CSV)
     rainfall = load_monthly(config.RAINFALL_CSV)
     groundwater_version = validate_monthly(groundwater, "gws_mm", "days_in_data")
