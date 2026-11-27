@@ -782,5 +782,8 @@ use port 5433 and the project name `gw-fyp1`.
 - `core/forecast.py` held the outlook's simulations, so the saved results could not simply be reused; the models
   were refitted and compared, and nothing changed.
 
+**Pushed:** to the private GitHub repository after the project owner confirmed its address: `main` only,
+26 commits (the 21 up to Part 7 and the 5 above), no tags.
+
 **Next:** F4 — Docker and demo scripts (`start_fyp1.bat`, `stop_fyp1.bat`, `docs/demo-guide.md`, cold-start test,
 tag `fyp1-release`).

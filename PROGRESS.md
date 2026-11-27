@@ -14,11 +14,12 @@ Last updated: 27 November 2026
 | 5 | Forecasting & validation | Done (12 Nov 2026). ARIMA became the model shown (15 Nov 2026); `below_floor` flag added |
 | 6 | Stress levels & composite risk index | Done (16 Nov 2026). In this version they stay in the background: reports only, no page |
 | 7 | One-command pipeline & updates | Done (20 Nov 2026) |
-| FYP-I version | Data to Sep 2026 with GAUL codes; ARIMA and Prophet with two yardsticks; the reliable horizon H; the read-only API for the four pages; the four pages; own Docker database | Done (27 Nov 2026). Not pushed yet: waiting for the project owner to confirm the GitHub address |
+| FYP-I version | Data to Sep 2026 with GAUL codes; ARIMA and Prophet with two yardsticks; the reliable horizon H; the read-only API for the four pages; the four pages; own Docker database | Done (27 Nov 2026). Pushed to the private GitHub repository after the project owner confirmed the address (`main` only) |
 | F4 | Docker and demo scripts: `start_fyp1.bat`, `stop_fyp1.bat`, `docs/demo-guide.md`, cold-start test, tag `fyp1-release` | **Next** |
 
 ## Environment
 
+- Git: one branch, `main`, connected to the private GitHub repository as `origin`.
 - Python 3.11.9 in `.venv` (git-ignored): `py -3.11 -m venv .venv`, then
   `.\.venv\Scripts\python.exe -m pip install -r requirements.txt`. Run Python as `.\.venv\Scripts\python.exe`.
 - Website libraries: `npm ci --prefix web` (`scripts/start_demo.py` runs it when they are missing).
