@@ -1,0 +1,33 @@
+{
+  "made_at": "2026-11-21T15:46:13+00:00",
+  "made_by": "scripts/update_satellite_data.py, with the method of earthengine/extract_balochistan_gee_v3_latest.js",
+  "first_month": "2003-02",
+  "last_month": "2026-09",
+  "newest_daily_groundwater_image": "2026-09-30",
+  "newest_rainfall_pentad": "2026-09-26",
+  "groundwater": "NASA/GLDAS/V022/CLSM/G025/DA1D, band GWS_tavg: monthly mean of the daily images, averaged over each district at 27,830 m",
+  "rainfall": "UCSB-CHG/CHIRPS/PENTAD, band precipitation: monthly sum of the pentads, averaged over each district at 5,566 m",
+  "districts": "projects/sat-io/open-datasets/FAO/GAUL/GAUL_2024_L2 (Pakistan, Balochistan or Baluchistan)",
+  "tile_scale": 4,
+  "compared_with": "data/raw/, which ends in 2026-05",
+  "comparison": {
+    "groundwater": {
+      "shared_rows": 9800,
+      "new_rows": 140,
+      "largest_difference_mm": 2.2737367544323206e-13,
+      "largest_difference_at": "Gwadar 2004-07",
+      "rows_differing": 0
+    },
+    "rainfall": {
+      "shared_rows": 9800,
+      "new_rows": 140,
+      "largest_difference_mm": 1.4210854715202004e-14,
+      "largest_difference_at": "Gwadar 2022-07",
+      "rows_differing": 0
+    },
+    "boundaries": {
+      "largest_shape_change_percent": 2.2510291507929886e-12,
+      "district": "Sohbatpur"
+    }
+  }
+}

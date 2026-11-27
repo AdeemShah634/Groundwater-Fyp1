@@ -100,7 +100,7 @@ def test_negative_and_empty_values_are_flagged_but_kept():
 def test_combined_table_shape_ids_and_gap():
     combined = clean.build_combined(monthly_table("gws_mm"), monthly_table("rain_mm"))
     assert list(combined.columns) == clean.COMBINED_COLUMNS
-    assert len(combined) == 9800
+    assert len(combined) == len(config.DISTRICT_NAMES) * len(MONTHS)
     assert combined.iloc[0][["district_id", "district", "month"]].tolist() == [1, "Awaran", config.FIRST_MONTH]
     assert combined.iloc[-1][["district_id", "district", "month"]].tolist() == [35, "Ziarat", config.LAST_MONTH]
     gap_months = combined.loc[combined["grace_gap"] == 1, "month"]
@@ -184,8 +184,9 @@ def real_data():
 
 def test_real_files_pass_every_check(real_data):
     groundwater, rainfall, _ = real_data
-    assert clean.validate_monthly(groundwater, "gws_mm", "days_in_data") == "v2"
-    assert clean.validate_monthly(rainfall, "rain_mm", "pentads_in_data") == "v2"
+    version = "v2" if config.SATELLITE_DIR == config.RAW_DIR else "v3"  # A saved update (step A4) holds v3 files
+    assert clean.validate_monthly(groundwater, "gws_mm", "days_in_data") == version
+    assert clean.validate_monthly(rainfall, "rain_mm", "pentads_in_data") == version
     assert clean.validate_boundaries()["geometry_types"] == {"Polygon": 32, "MultiPolygon": 3}
     assert clean.check_demand_files()["population_total"] == 14_894_402
 
@@ -200,10 +201,13 @@ def test_saved_values_are_the_exact_raw_text():
 
 def test_real_combined_counts(real_data):
     _, _, combined = real_data
-    assert len(combined) == 9800
-    assert combined["grace_gap"].sum() == 385
-    assert (combined["gws_flag"] == config.FLAG_UNVERIFIED).sum() == 35
-    assert (combined["gws_flag"] == config.FLAG_OK).sum() == 9765
+    rows = len(config.DISTRICT_NAMES) * len(MONTHS)
+    # v2 files cannot prove their newest month is whole, so its 35 rows are "unverified"; v3 files carry the counts
+    unverified = len(config.DISTRICT_NAMES) if config.SATELLITE_DIR == config.RAW_DIR else 0
+    assert len(combined) == rows
+    assert combined["grace_gap"].sum() == 385  # 35 districts x the 11 months between the two GRACE missions
+    assert (combined["gws_flag"] == config.FLAG_UNVERIFIED).sum() == unverified
+    assert (combined["gws_flag"] == config.FLAG_OK).sum() == rows - unverified
 
 
 def test_saved_combined_file_matches_the_calculation(real_data):
@@ -252,7 +256,11 @@ def test_real_district_rows_are_in_id_order_and_all_multipolygons():
     assert [row["district_id"] for row in rows] == list(range(1, 36))
     assert [row["name"] for row in rows] == list(config.DISTRICT_NAMES)
     assert all(load_wkt(row["geometry_wkt"]).geom_type == "MultiPolygon" for row in rows)
-    assert all(row["gaul_code"] is None for row in rows)
+    codes = [row["gaul_code"] for row in rows]
+    if config.SATELLITE_DIR == config.RAW_DIR:
+        assert codes == [None] * len(rows)  # v2 files hold no codes
+    else:
+        assert all(codes) and len(set(codes)) == len(rows)  # v3 files: one different code per district
 
 
 def test_gaul_code_is_kept_when_a_v3_file_has_one(tmp_path):

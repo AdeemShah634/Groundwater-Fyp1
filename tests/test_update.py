@@ -117,7 +117,8 @@ def test_a_district_that_is_not_a_polygon_stops_the_update():
 def test_the_earth_engine_script_uses_the_same_method():
     # The .js script (for the Code Editor) and this Python script are two routes to the same files. Numbers cannot be
     # shared between the two languages, so this test keeps them equal.
-    script = (config.PROJECT_ROOT / "earthengine" / "extract_balochistan_gee.js").read_text(encoding="utf-8")
+    script = (config.PROJECT_ROOT / "earthengine" / "extract_balochistan_gee_v3_latest.js").read_text(
+        encoding="utf-8")
     assert re.search(rf"var GW_SCALE\s*=\s*{config.EE_GROUNDWATER_SCALE_M};", script)
     assert re.search(rf"var RAIN_SCALE\s*=\s*{config.EE_RAINFALL_SCALE_M};", script)
     assert script.count(f"tileScale: {config.EE_TILE_SCALE}") == 2

@@ -7,8 +7,9 @@ Run from the project root:
 Once per computer: put the Google Cloud project registered for Earth Engine in .env as EE_PROJECT, then sign in with
 .\\.venv\\Scripts\\earthengine.exe authenticate --auth_mode localhost (the sign-in key is kept outside the project).
 
-The method copies earthengine/extract_balochistan_gee.js step for step. Every update downloads all months again from
-FIRST_MONTH, so the months in use always come from one extraction, and the copy in use is never changed (Part 7).
+The method copies earthengine/extract_balochistan_gee_v3_latest.js step for step. Every update downloads all months
+again from FIRST_MONTH, so the months in use always come from one extraction, and the copy in use is never changed
+(Part 7).
 """
 
 import argparse
@@ -33,7 +34,7 @@ logger = logging.getLogger(__name__)
 
 GROUNDWATER = "groundwater"
 RAINFALL = "rainfall"
-# Where each measure comes from and what its columns are called, as in extract_balochistan_gee.js
+# Where each measure comes from and what its columns are called, as in extract_balochistan_gee_v3_latest.js
 SOURCES = {
     GROUNDWATER: {"collection": config.EE_GROUNDWATER_COLLECTION, "band": config.EE_GROUNDWATER_BAND,
                   "scale": config.EE_GROUNDWATER_SCALE_M, "value": "gws_mm", "count": "days_in_data",
@@ -69,7 +70,7 @@ def newest_dates():
 
 
 def districts_on_server():
-    """Return the 35 districts as Earth Engine features, made as in extract_balochistan_gee.js."""
+    """Return the 35 districts as Earth Engine features, made as in extract_balochistan_gee_v3_latest.js."""
     raw = (ee.FeatureCollection(config.EE_DISTRICTS_COLLECTION)
            .filter(ee.Filter.eq("gaul0_name", config.EE_COUNTRY))
            .filter(ee.Filter.inList("gaul1_name", list(config.EE_PROVINCE_NAMES))))
@@ -86,9 +87,9 @@ def districts_on_server():
 def monthly_on_server(kind, first_month, month_count, districts):
     """Take a measure, a first month and a number of months; return one feature per district and month.
 
-    As in extract_balochistan_gee.js: groundwater is the mean of the month's daily images, rainfall the sum of its
-    pentads, and each is then averaged over the whole district on the dataset's own pixel size. Nothing is computed
-    until the answer is asked for.
+    As in extract_balochistan_gee_v3_latest.js: groundwater is the mean of the month's daily images, rainfall the sum
+    of its pentads, and each is then averaged over the whole district on the dataset's own pixel size. Nothing is
+    computed until the answer is asked for.
     """
     source = SOURCES[kind]
     images = ee.ImageCollection(source["collection"]).select(source["band"])
@@ -228,7 +229,7 @@ def extraction_record(last_month, newest_daily_image, newest_pentad, comparison)
     """Return what is saved beside an update: when and how it was made, and how it compares with the copy in use."""
     return {
         "made_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "made_by": "scripts/update_satellite_data.py, with the method of earthengine/extract_balochistan_gee.js",
+        "made_by": "scripts/update_satellite_data.py, with the method of earthengine/extract_balochistan_gee_v3_latest.js",
         "first_month": config.FIRST_MONTH,
         "last_month": last_month,
         "newest_daily_groundwater_image": newest_daily_image,

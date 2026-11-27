@@ -416,7 +416,7 @@ def method_line(version):
     """Take the extraction version; return the report's limitation line on the script that made the satellite files."""
     if version == "v3":
         return ("- The v3 files were made by `scripts/update_satellite_data.py`, with the method of "
-                "`earthengine/extract_balochistan_gee.js`.")
+                "`earthengine/extract_balochistan_gee_v3_latest.js`.")
     return ("- `02_extract_earthengine_30plus.js`, the script that made the v2 files, is not in the project. Part 7 "
             "checked their method another way: Earth Engine averages at "
             f"{config.EE_GROUNDWATER_SCALE_M:,} m (groundwater) and {config.EE_RAINFALL_SCALE_M:,} m (rainfall) "
