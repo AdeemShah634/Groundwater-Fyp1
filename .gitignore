@@ -9,6 +9,13 @@ __pycache__/
 *.pyc
 .pytest_cache/
 
+# Website: rebuilt on any computer with npm install (web/package.json) and npm run build
+web/node_modules/
+web/dist/
+
+# Claude Code's local preview settings (starting the API and the website in its browser pane); not project code
+.claude/
+
 # Windows clutter
 Thumbs.db
 desktop.ini
