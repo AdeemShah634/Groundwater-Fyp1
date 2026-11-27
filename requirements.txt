@@ -11,7 +11,12 @@ matplotlib==3.11.2
 prophet==1.5.0
 statsmodels==0.15.0
 earthengine-api==1.7.53
+fastapi==0.165.0
+pydantic==2.14.4
+uvicorn==0.54.0  # The web server that runs the API; started from the terminal, never imported
 
 # Testing and code-quality tools (run from the terminal, never imported by project code)
 pytest==9.2.0
 vulture==2.16
+httpx==0.28.1  # FastAPI's test client uses it in tests/test_api.py
+playwright==1.65.2  # Drives the installed Microsoft Edge in the browser tests (tests/test_web_pages.py); no browser download
