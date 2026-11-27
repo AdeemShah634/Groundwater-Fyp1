@@ -1,65 +1,66 @@
 {
-  "fingerprint": "34f431dd76241ef770435485d31ab075907e3d2d80a1db1d359d4c56bd42d949",
-  "run_at": "2026-11-19T19:22:19+00:00",
+  "fingerprint": "b9915d67d42d536cd67df1f4e96e79acc5f227ea6b4f9c82ee3d89e64c94c626",
+  "run_at": "2026-11-27T18:32:39+00:00",
   "chosen": {
     "prophet": "changepoint_prior_scale=0.01",
     "arima": "(1,0,0)(0,1,1,12)",
-    "seasonal_naive": "none"
+    "seasonal_naive": "none",
+    "average_year": "none"
   },
   "tuning": [
     {
       "model": "prophet",
       "setting": "changepoint_prior_scale=0.001",
-      "mean_rmse_mm": 11.43522742858446,
+      "mean_rmse_mm": 11.435473824200864,
       "marked_fits": 8,
       "chosen": false
     },
     {
       "model": "prophet",
       "setting": "changepoint_prior_scale=0.01",
-      "mean_rmse_mm": 10.739521363793424,
+      "mean_rmse_mm": 10.739980372924899,
       "marked_fits": 0,
       "chosen": true
     },
     {
       "model": "prophet",
       "setting": "changepoint_prior_scale=0.05",
-      "mean_rmse_mm": 13.465626999264153,
+      "mean_rmse_mm": 13.465495426851012,
       "marked_fits": 0,
       "chosen": false
     },
     {
       "model": "prophet",
       "setting": "changepoint_prior_scale=0.5",
-      "mean_rmse_mm": 27.367235912385244,
+      "mean_rmse_mm": 27.36853151759956,
       "marked_fits": 0,
       "chosen": false
     },
     {
       "model": "arima",
       "setting": "(0,1,1)(0,1,1,12)",
-      "mean_rmse_mm": 10.528399099019385,
+      "mean_rmse_mm": 10.52839998804041,
       "marked_fits": 0,
       "chosen": false
     },
     {
       "model": "arima",
       "setting": "(1,0,0)(0,1,1,12)",
-      "mean_rmse_mm": 7.540666818121143,
+      "mean_rmse_mm": 7.5406679746036955,
       "marked_fits": 0,
       "chosen": true
     },
     {
       "model": "arima",
       "setting": "(1,1,1)(1,0,0,12)",
-      "mean_rmse_mm": 10.032861467458831,
+      "mean_rmse_mm": 10.03286146422175,
       "marked_fits": 0,
       "chosen": false
     },
     {
       "model": "arima",
       "setting": "(1,0,0)(1,0,0,12) with constant",
-      "mean_rmse_mm": 8.426208507166923,
+      "mean_rmse_mm": 8.42620850720984,
       "marked_fits": 0,
       "chosen": false
     },
@@ -69,10 +70,18 @@
       "mean_rmse_mm": 9.110735908647785,
       "marked_fits": 0,
       "chosen": true
+    },
+    {
+      "model": "average_year",
+      "setting": "none",
+      "mean_rmse_mm": 7.331169727197828,
+      "marked_fits": 0,
+      "chosen": true
     }
   ],
   "marked_fits": {
     "arima": 0,
+    "average_year": 0,
     "prophet": 0,
     "seasonal_naive": 0
   }

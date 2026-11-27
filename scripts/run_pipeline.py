@@ -14,7 +14,7 @@ import sys
 import time
 from datetime import datetime, timezone
 
-from core import analysis, clean, config, db, evaluate, risk_index, stress
+from core import analysis, clean, config, db, evaluate, model_choice, risk_index, stress
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +46,11 @@ def step_forecasts(fresh):
     return "saved results kept: data, settings and code unchanged"
 
 
+def step_reliable_horizon():
+    """Work out the reliable horizon H from the saved backtest (step S3) and write its report."""
+    return f"H = {model_choice.write_horizon_report()} months"
+
+
 def step_stress():
     """Write the stress-level report and maps (Part 6)."""
     stress.run_stress()
@@ -71,6 +76,7 @@ def pipeline_steps(fresh, started_at, finished, database_url):
         ("Prepare the demand data (Part 3)", step_demand),
         ("Trends and evidence test (Part 4)", step_trends),
         ("Forecasts and backtest (Part 5)", lambda: step_forecasts(fresh)),
+        ("Reliable horizon H (step S3)", step_reliable_horizon),
         ("Stress levels (Part 6)", step_stress),
         ("Risk index (Part 6)", step_risk),
         # The run log's note is written when this step starts, so it holds the times of every step before it

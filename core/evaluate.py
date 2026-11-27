@@ -72,8 +72,8 @@ def horizon_year(horizon_month):
 def backtest_district(district_id, values, origins, candidates):
     """Take one district's values, the cut-off months and the settings to try; return one row per forecast month.
 
-    At each cut-off a model sees only the months up to it, forecasts the months after it, and each
-    forecast is put beside what really happened.
+    At each cut-off a model sees only the months up to it, forecasts the months after it, and each forecast is put
+    beside what really happened.
     """
     tables = []
     for origin in to_periods(origins):
@@ -131,10 +131,11 @@ def tuning_table(tuning_rows):
 
 
 def chosen_settings(table):
-    """Take the tuning table; return {model: its chosen setting}, ready to be given back to the model."""
+    """Take the tuning table; return {fitted model: its chosen setting}, ready to be given back to the model."""
     by_label = {(model, forecast.setting_label(model, setting)): setting
                 for model, settings in forecast.CANDIDATES.items() for setting in settings}
-    return {row.model: by_label[row.model, row.setting] for row in table[table["chosen"]].itertuples()}
+    return {row.model: by_label[row.model, row.setting] for row in table[table["chosen"]].itertuples()
+            if row.model in forecast.CANDIDATES}
 
 
 def keep_chosen(tuning_rows, table):
@@ -168,6 +169,11 @@ def below_floor(rows, column, lowest):
 def label(model):
     """Take a model's stored name; return the name shown to readers."""
     return config.MODEL_LABELS[model]
+
+
+def in_words(parts):
+    """Take several pieces of text; return them as one list in words, such as 'a, b and c'."""
+    return parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + f" and {parts[-1]}"
 
 
 def years_text(years):
@@ -268,7 +274,7 @@ def accuracy_verdict(whole):
     name = label(shown)
     if counts[shown] > counts[rival]:
         verdict = (f"{name}, the model shown, has the lowest error in {counts[shown]} of {len(whole)} districts, "
-                   "more than either other model.")
+                   "more than any other model.")
     elif counts[shown] == counts[rival]:
         verdict = (f"{name}, the model shown, and {label(rival)} each have the lowest error in {counts[shown]} of "
                    f"{len(whole)} districts, so this test does not separate them.")
@@ -283,11 +289,7 @@ def accuracy_verdict(whole):
 
 
 def choice_check(tuning_errors):
-    """Take each district's RMSE per model on the choosing cut-offs; return whether they back the model shown.
-
-    The model shown was chosen after the reporting results were seen. The choosing cut-offs had no part in
-    that, so they are the nearest thing to an outside check on it.
-    """
+    """Take each district's RMSE per model on the choosing cut-offs; return whether they back the model shown."""
     counts = wins(tuning_errors)
     shown = config.MODEL_SHOWN
     best = counts.idxmax()
@@ -406,7 +408,7 @@ def build_report(backtest, accuracy, forecasts, run, groundwater):
 
     shown, horizon = config.MODEL_SHOWN, config.FORECAST_HORIZON_MONTHS
     name = label(shown)
-    others = " and ".join(label(model) for model in MODELS[1:])
+    others = in_words([label(model) for model in MODELS[1:]])
     districts = len(whole)
     first_year, last_year = rmse.index[0], rmse.index[-1]
     trained_until = forecasts["trained_until"].iloc[0]
@@ -426,9 +428,9 @@ def build_report(backtest, accuracy, forecasts, run, groundwater):
         "",
         "## Summary",
         "",
-        f"- **Model shown:** {name}. This was {config.MODEL_SHOWN_APPROVAL}. {others} are kept for comparison "
+        f"- **Model shown:** {name}, {config.MODEL_SHOWN_CHOICE}. {others} are kept for comparison "
         "only. The map, graphs and PDF reports use the model shown.",
-        f"- **What was tested:** three models on {districts} districts. From each of "
+        f"- **What was tested:** {len(MODELS)} models on {districts} districts. From each of "
         f"{len(config.REPORTING_ORIGINS)} past cut-off months, every model forecast the next {horizon} months "
         f"using only the months up to the cut-off. Each forecast was then compared with what really happened: "
         f"{len(reported) // len(MODELS):,} forecast months per model.",
@@ -494,12 +496,13 @@ def build_report(backtest, accuracy, forecasts, run, groundwater):
         "|---|---|---:|---:|---|",
         *tuning_lines(run),
         "",
-        "For ARIMA the setting is the model's order: (p,d,q)(P,D,Q,12). For Prophet it says how freely the trend "
-        "line may bend. Seasonal-naive has nothing to choose. A **marked fit** is one that did not go the standard "
-        "way: an ARIMA fit that stopped before settling or had to be started a second way, or a Prophet fit during "
-        "which Prophet logged a warning, such as falling back on its second fitting method. Marked fits are kept, "
-        f"not dropped. Of the {stored_fits} fits per model behind the stored results, "
-        + " and ".join(f"{run['marked_fits'].get(model, 0)} of {label(model)}'s" for model in BAND_MODELS)
+        "For ARIMA the setting is the model's order: (p,d,q)(P,D,Q,12). For Prophet the setting says how freely the "
+        "trend line may bend. The two yardsticks, seasonal-naive and the normal year, have nothing to choose. A "
+        "**marked fit** is one that did not go the standard way: an ARIMA fit that stopped before settling or had to "
+        "be started a second way, or a Prophet fit during which Prophet logged a warning, such as falling back on its "
+        "second fitting method. Marked fits are kept, not dropped. Of the "
+        f"{stored_fits} fits per model behind the stored results, "
+        + in_words([f"{run['marked_fits'].get(model, 0)} of {label(model)}'s" for model in BAND_MODELS])
         + " were marked.",
         "",
         "## Accuracy by horizon year",
@@ -525,11 +528,12 @@ def build_report(backtest, accuracy, forecasts, run, groundwater):
         "",
         "## The choice of the model shown",
         "",
-        f"{name} is the model shown. This was {config.MODEL_SHOWN_APPROVAL}. The approved proposal named Prophet as "
-        "the main model. The change was made after the results on the reporting cut-offs had been seen, so the "
-        f"accuracy reported above for {name} is the accuracy of the winner of that comparison, which flatters it a "
-        "little. For transparency, the table below also shows the first group of cut-offs, which played no part "
-        "in the decision.",
+        f"{name} is the model shown. {config.MODEL_SHOWN_HISTORY} The table below shows both groups of cut-offs.",
+        "",
+        "The rule: of ARIMA and Prophet, the model with the lower score on the choosing cut-offs must also score lower "
+        "on the reporting cut-offs, and seasonal-naive must not score lower than it on either group. The two "
+        "yardsticks are never candidates. Other models tried, and why they were removed: "
+        "`docs/reports/forecast-review.md`, section 12.",
         "",
         f"| Cut-offs | Lowest RMSE in (districts): {model_headings()} | Middle district's RMSE over all {horizon} "
         f"months (mm): {model_headings()} |",
@@ -648,8 +652,8 @@ def build_report(backtest, accuracy, forecasts, run, groundwater):
         "## Limitations",
         "",
         f"- **The model shown was chosen with the reporting results in view.** {name}'s reported accuracy is "
-        "therefore that of the winner. The choosing cut-offs point the same way, but they are not independent "
-        "evidence either.",
+        "therefore that of the winner. The choosing cut-offs are not independent evidence either: they chose "
+        "every model's setting.",
         f"- **Five cut-offs, all in May, and their forecasts overlap.** The {len(config.REPORTING_ORIGINS)} "
         "reported forecasts cover many of the same months, so they are not independent tests. The figures show "
         "how the models did over one stretch of history, not how they must do in future.",
@@ -734,6 +738,12 @@ def write_report(combined_csv, backtest_csv, accuracy_csv, forecast_csv, run_fil
 
 # --- Skipping work that is already done ---
 
+def input_matrix(combined_csv=config.COMBINED_CSV):
+    """Take the combined file; return the groundwater: one row per district and one column per month."""
+    groundwater, _ = clean.split_combined(combined_csv)
+    return forecast.monthly_values(groundwater)
+
+
 def input_fingerprint(matrix):
     """Take every district's values; return one fingerprint of everything the results depend on.
 
@@ -744,7 +754,8 @@ def input_fingerprint(matrix):
     settings = (config.FORECAST_HORIZON_MONTHS, config.FORECAST_INTERVAL_WIDTH, config.FORECAST_MODELS,
                 config.TUNING_ORIGINS, config.REPORTING_ORIGINS, config.PROPHET_CHANGEPOINT_PRIOR_SCALES,
                 config.ARIMA_CANDIDATES, config.ARIMA_MAX_ITERATIONS, config.FORECAST_RANDOM_SEED)
-    parts = [matrix.to_csv(lineterminator="\n"), repr(settings), metadata.version("prophet"),
+    parts = [matrix.to_csv(lineterminator="\n"), repr(settings),
+             metadata.version("prophet"),
              metadata.version("statsmodels"), Path(forecast.__file__).read_text(encoding="utf-8"),
              Path(__file__).read_text(encoding="utf-8")]
     return hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()
@@ -764,8 +775,8 @@ def compute_results(pool, matrix):
 
     1. Every candidate setting is tried on the tuning cut-offs, and the best one per model is chosen.
     2. Only the chosen settings are run on the reporting cut-offs, which had no part in the choice.
-    3. The same chosen settings make the final forecast from the whole record. Each forecast that is under
-       its district's lowest real value is flagged; none is changed.
+    3. The same chosen settings make the final forecast from the whole record. Each forecast that is under its
+       district's lowest real value is flagged; none is changed.
     """
     tuning_rows = forecast.map_districts(pool, backtest_district, matrix, config.TUNING_ORIGINS,
                                          forecast.CANDIDATES, label="Choosing settings")
@@ -807,8 +818,7 @@ def run_forecasting(combined_csv=config.COMBINED_CSV, backtest_csv=config.BACKTE
                     run_file=config.FORECAST_RUN_FILE, report_path=config.ACCURACY_REPORT,
                     figures_dir=config.FIGURES_DIR, force=False):
     """Make the result files unless they are up to date, then write the report. Returns True if the models ran."""
-    groundwater, _ = clean.split_combined(combined_csv)
-    matrix = forecast.monthly_values(groundwater)
+    matrix = input_matrix(combined_csv)
     check_cutoffs(matrix.columns)
     fingerprint = input_fingerprint(matrix)
     ran = force or not results_are_current(fingerprint, run_file, (backtest_csv, accuracy_csv, forecast_csv))

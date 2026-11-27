@@ -110,8 +110,9 @@ def district_scatter(inputs, x_column, title, x_label, statistics, log_x=False):
 def horizon_lines(values, title, subtitle, y_label, note):
     """Take one row per horizon year and one column per model; return a line chart with one line per model.
 
-    Each line is named at its right-hand end as well as in the legend, and each model has its own marker
-    shape, so the lines can be told apart without relying on colour.
+    The legend names every line and each model has its own marker shape, so the lines can be told apart without
+    relying on colour. Up to CHART_MAX_LINE_NAMES lines are also named at their right-hand ends; more names would
+    crowd each other, so then the legend, below the chart, names them alone.
     """
     figure, axes = new_chart()
     for model in values.columns:
@@ -119,8 +120,16 @@ def horizon_lines(values, title, subtitle, y_label, note):
                   marker=config.MODEL_MARKERS[model], markeredgecolor=config.CHART_SURFACE, markeredgewidth=1.2,
                   label=config.MODEL_LABELS[model], zorder=3)
     axes.set_xticks(values.index, [f"Year {year}" for year in values.index])
-    axes.set_xlim(values.index[0] - 0.3, values.index[-1] + 1.45)  # Room for the names at the ends of the lines
+    names_at_ends = len(values.columns) <= config.CHART_MAX_LINE_NAMES
+    # Room on the right for the names at the ends of the lines
+    axes.set_xlim(values.index[0] - 0.3, values.index[-1] + (1.45 if names_at_ends else 0.3))
     axes.set_ylim(0, values.to_numpy().max() * 1.15)
+    label_axes(axes, "How far ahead the forecast looks", y_label)
+    legend = {"frameon": False, "fontsize": 8.5, "labelcolor": config.CHART_TEXT_SECONDARY}
+    if not names_at_ends:
+        axes.legend(**legend, loc="upper center", bbox_to_anchor=(0.5, -0.13), ncol=4)
+        add_titles(figure, axes, title, subtitle, note)
+        return figure
 
     # Names are placed lowest first; one that would touch the name below it is moved up just enough to clear it
     gap = (axes.get_ylim()[1] - axes.get_ylim()[0]) * config.CHART_LABEL_GAP
@@ -129,8 +138,7 @@ def horizon_lines(values, title, subtitle, y_label, note):
         height = max(value, height + gap)
         axes.annotate(f"{config.MODEL_LABELS[model]} {value:.1f}", (values.index[-1], height), xytext=(9, 0),
                       textcoords="offset points", va="center", fontsize=8.5, color=config.CHART_TEXT)
-    label_axes(axes, "How far ahead the forecast looks", y_label)
-    axes.legend(frameon=False, fontsize=8.5, labelcolor=config.CHART_TEXT_SECONDARY, loc="upper left")
+    axes.legend(**legend, loc="upper left")
     add_titles(figure, axes, title, subtitle, note)
     return figure
 
@@ -264,7 +272,7 @@ def stress_legend(level_labels, floor_label):
     """Take a label per stress level and one for the floor; return the legend entries of a stress map."""
     handles = [Patch(facecolor=config.STRESS_COLOURS[level], edgecolor=config.CHART_SURFACE,
                      hatch=config.STRESS_HATCHES[level], hatchcolor=ink_on(config.STRESS_COLOURS[level]),
-                     label=level_labels[level]) for level in config.STRESS_LEVELS]
+                     label=label) for level, label in level_labels.items()]
     handles.append(Line2D([], [], linestyle="none", marker=config.FLOOR_MARKER, markersize=8,
                           markerfacecolor=config.CHART_TEXT, markeredgecolor=config.CHART_SURFACE, label=floor_label))
     return handles

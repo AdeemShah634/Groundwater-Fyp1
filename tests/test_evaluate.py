@@ -16,12 +16,18 @@ import pytest
 from core import clean, config, evaluate, forecast
 
 MONTHS = pd.period_range(config.FIRST_MONTH, config.LAST_MONTH, freq="M")
+# The first and last forecast month: the month after the data end, and 60 months on
+FORECAST_SPAN = [str(MONTHS[-1] + 1), str(MONTHS[-1] + config.FORECAST_HORIZON_MONTHS)]
 PROPHET, ARIMA, NAIVE = config.MODEL_PROPHET, config.MODEL_ARIMA, config.MODEL_SEASONAL_NAIVE
+AVERAGE_YEAR = config.MODEL_AVERAGE_YEAR
 # How far each stand-in candidate's forecast is from the truth, in mm. The smallest of each model must be chosen.
-PROPHET_MISS = dict(zip(config.PROPHET_CHANGEPOINT_PRIOR_SCALES, (4.0, 1.0, 2.0, 8.0)))
-ARIMA_MISS = dict(zip(config.ARIMA_CANDIDATES, (3.0, 0.5, 2.0, 6.0)))
-MISS = {**PROPHET_MISS, **ARIMA_MISS, None: 0.0}
-STAND_IN_BAND_MM = 1.5
+MISS = {
+    PROPHET: dict(zip(config.PROPHET_CHANGEPOINT_PRIOR_SCALES, (4.0, 1.0, 2.0, 8.0))),
+    ARIMA: dict(zip(config.ARIMA_CANDIDATES, (3.0, 0.5, 2.0, 6.0))),
+    NAIVE: {None: 0.0},
+    AVERAGE_YEAR: {None: 2.0},
+}
+STAND_IN_BAND_MM = 3.0  # Wider than every chosen miss, so every chosen band holds the real value
 
 
 def made_up_matrix(districts=35, level=500.0):
@@ -30,17 +36,25 @@ def made_up_matrix(districts=35, level=500.0):
     return pd.DataFrame(values, index=pd.RangeIndex(1, districts + 1, name="district_id"), columns=MONTHS)
 
 
-def stand_in_forecast(history, horizon, setting):
-    """An instant model: the last value plus a miss that depends only on the setting, with a band of 1.5 mm."""
-    yhat = np.full(horizon, history.iloc[-1] + MISS[setting])
-    return forecast.forecast_table(yhat, lower=yhat - STAND_IN_BAND_MM, upper=yhat + STAND_IN_BAND_MM)
+def stand_in(model):
+    """Return an instant stand-in for a model: the last value plus a miss that depends only on the setting, with a
+    band of STAND_IN_BAND_MM on each side."""
+    def stand_in_forecast(history, horizon, setting):
+        yhat = np.full(horizon, history.iloc[-1] + MISS[model][setting])
+        return forecast.forecast_table(yhat, lower=yhat - STAND_IN_BAND_MM, upper=yhat + STAND_IN_BAND_MM)
+    return stand_in_forecast
+
+
+def use_stand_ins(patch):
+    """Replace every model with its instant stand-in."""
+    for model in config.FORECAST_MODELS:
+        patch.setitem(forecast.FORECASTERS, model, stand_in(model))
 
 
 @pytest.fixture
 def stand_in_models(monkeypatch):
-    """Replace the three real models with the instant stand-in."""
-    for model in config.FORECAST_MODELS:
-        monkeypatch.setitem(forecast.FORECASTERS, model, stand_in_forecast)
+    """Replace the real models with the instant stand-ins."""
+    use_stand_ins(monkeypatch)
 
 
 @pytest.fixture(scope="module")
@@ -50,8 +64,7 @@ def results():
     Returns (backtest, accuracy, forecasts, tuning table).
     """
     with pytest.MonkeyPatch.context() as patch:
-        for model in config.FORECAST_MODELS:
-            patch.setitem(forecast.FORECASTERS, model, stand_in_forecast)
+        use_stand_ins(patch)
         with ThreadPoolExecutor(max_workers=2) as pool:
             return evaluate.compute_results(pool, made_up_matrix())
 
@@ -94,7 +107,7 @@ def test_a_tuning_cutoff_whose_forecast_would_overlap_the_reported_months_stops_
 
 def test_a_reporting_cutoff_with_too_few_real_months_after_it_stops_the_run(monkeypatch):
     monkeypatch.setattr(config, "REPORTING_ORIGINS", (*config.REPORTING_ORIGINS, "2022-05"))
-    with pytest.raises(clean.DataValidationError, match="past the newest month 2026-05"):
+    with pytest.raises(clean.DataValidationError, match=f"past the newest month {config.LAST_MONTH}"):
         evaluate.check_cutoffs(MONTHS)
 
 
@@ -103,7 +116,7 @@ def test_a_model_is_only_ever_given_the_months_up_to_its_cutoff(monkeypatch):
 
     def spy(history, horizon, setting):
         seen.append((str(history.index[0]), str(history.index[-1]), len(history)))
-        return stand_in_forecast(history, horizon, setting)
+        return stand_in(NAIVE)(history, horizon, setting)
 
     monkeypatch.setitem(forecast.FORECASTERS, NAIVE, spy)
     values = made_up_matrix(1).loc[1]
@@ -161,16 +174,17 @@ def test_horizon_years_are_twelve_months_each():
 
 def test_the_candidate_with_the_lowest_score_is_chosen_for_each_model(results):
     table = results[3].set_index("setting")
-    assert table.loc[table["chosen"], "model"].tolist() == [PROPHET, ARIMA, NAIVE]
-    assert table.index[table["chosen"]].tolist() == [
-        "changepoint_prior_scale=0.01", "(1,0,0)(0,1,1,12)", "none"]
+    assert table.loc[table["chosen"], "model"].tolist() == [PROPHET, ARIMA, NAIVE, AVERAGE_YEAR]
+    assert table.index[table["chosen"]].tolist() == ["changepoint_prior_scale=0.01", "(1,0,0)(0,1,1,12)", "none",
+                                                     "none"]
     # The values never change, so each candidate's score is exactly its stand-in's miss
-    assert table["mean_rmse_mm"].tolist() == pytest.approx([4.0, 1.0, 2.0, 8.0, 3.0, 0.5, 2.0, 6.0, 0.0])
+    assert table["mean_rmse_mm"].tolist() == pytest.approx(
+        [miss for misses in MISS.values() for miss in misses.values()])
 
 
 def test_chosen_settings_are_given_back_in_the_form_the_models_take(results):
     assert evaluate.chosen_settings(results[3]) == {
-        PROPHET: 0.01, ARIMA: config.ARIMA_CANDIDATES[1], NAIVE: None}
+        PROPHET: 0.01, ARIMA: config.ARIMA_CANDIDATES[1], NAIVE: None, AVERAGE_YEAR: None}
 
 
 def test_equal_scores_choose_the_first_candidate_only():
@@ -201,23 +215,25 @@ def test_marked_fits_are_counted_once_per_fit_not_once_per_row():
 
 def test_the_backtest_keeps_only_the_chosen_settings_for_all_nine_cutoffs(results):
     backtest = results[0]
-    assert len(backtest) == 35 * 3 * 9 * 60
+    assert len(backtest) == 35 * 4 * 9 * 60
     assert backtest[["district_id", "model", "origin", "month"]].drop_duplicates().shape[0] == len(backtest)
     assert sorted({str(origin) for origin in backtest["origin"]}) == sorted(
         config.TUNING_ORIGINS + config.REPORTING_ORIGINS)
     assert backtest.groupby("model")["setting"].unique().apply(list).to_dict() == {
-        ARIMA: ["(1,0,0)(0,1,1,12)"], PROPHET: ["changepoint_prior_scale=0.01"], NAIVE: ["none"]}
+        ARIMA: ["(1,0,0)(0,1,1,12)"], PROPHET: ["changepoint_prior_scale=0.01"], NAIVE: ["none"],
+        AVERAGE_YEAR: ["none"]}
 
 
 def test_accuracy_has_one_row_per_district_model_year_and_kind_of_cutoff(results):
     accuracy = results[1]
     assert list(accuracy.columns) == clean.ACCURACY_COLUMNS
-    assert len(accuracy) == 35 * 3 * 5 * 2
+    assert len(accuracy) == 35 * 4 * 5 * 2
     assert accuracy.groupby(["district_id", "model", "horizon_year"])["used_for_tuning"].sum().eq(1).all()
-    # Stand-in misses: Prophet 1.0 (inside its 1.5 mm band), ARIMA 0.5, seasonal-naive 0
+    # Each chosen stand-in misses by a fixed amount inside its 3 mm band
+    chosen_miss = {ARIMA: [0.5], PROPHET: [1.0], NAIVE: [0.0], AVERAGE_YEAR: [2.0]}
     by_model = accuracy.groupby("model")
-    assert by_model["rmse_mm"].unique().apply(list).to_dict() == {ARIMA: [0.5], PROPHET: [1.0], NAIVE: [0.0]}
-    assert by_model["mae_mm"].unique().apply(list).to_dict() == {ARIMA: [0.5], PROPHET: [1.0], NAIVE: [0.0]}
+    assert by_model["rmse_mm"].unique().apply(list).to_dict() == chosen_miss
+    assert by_model["mae_mm"].unique().apply(list).to_dict() == chosen_miss
     assert (accuracy["coverage_pct"] == 100.0).all()
 
 
@@ -231,11 +247,11 @@ def test_rows_from_tuning_cutoffs_are_the_ones_marked_as_used_for_tuning(results
 
 def test_final_forecasts_use_the_chosen_settings_and_the_whole_record(results):
     forecasts = results[2]
-    assert len(forecasts) == 35 * 3 * 60
+    assert len(forecasts) == 35 * 4 * 60
     assert {str(month) for month in forecasts["trained_until"]} == {config.LAST_MONTH}
-    assert [str(forecasts["month"].min()), str(forecasts["month"].max())] == ["2026-06", "2031-05"]
+    assert [str(forecasts["month"].min()), str(forecasts["month"].max())] == FORECAST_SPAN
     first_district = forecasts[forecasts["district_id"] == 1].groupby("model")["yhat_mm"].unique().apply(list)
-    assert first_district.to_dict() == {ARIMA: [500.5], PROPHET: [501.0], NAIVE: [500.0]}
+    assert first_district.to_dict() == {ARIMA: [500.5], PROPHET: [501.0], NAIVE: [500.0], AVERAGE_YEAR: [502.0]}
     # A forecast equal to the lowest real value (seasonal-naive here) is not under it
     assert not forecasts["below_floor"].any()
 
@@ -254,9 +270,9 @@ def test_saved_files_read_back_as_the_rows_the_database_expects(saved):
     backtest = clean.build_backtest_rows(saved["backtest.csv"])
     accuracy = clean.build_accuracy_rows(saved["accuracy.csv"])
     forecasts = clean.build_forecast_rows(saved["forecasts.csv"], saved["run.json"])
-    assert (list(backtest.columns), len(backtest)) == (clean.BACKTEST_COLUMNS, 56_700)
-    assert (list(accuracy.columns), len(accuracy)) == (clean.ACCURACY_COLUMNS, 1_050)
-    assert (list(forecasts.columns), len(forecasts)) == (clean.FORECAST_COLUMNS, 6_300)
+    assert (list(backtest.columns), len(backtest)) == (clean.BACKTEST_COLUMNS, 75_600)
+    assert (list(accuracy.columns), len(accuracy)) == (clean.ACCURACY_COLUMNS, 1_400)
+    assert (list(forecasts.columns), len(forecasts)) == (clean.FORECAST_COLUMNS, 8_400)
     assert {month.day for month in backtest["month"]} == {1}
     assert forecasts["run_at"].nunique() == 1 and str(forecasts["run_at"].dt.tz) == "UTC"
 
@@ -264,13 +280,14 @@ def test_saved_files_read_back_as_the_rows_the_database_expects(saved):
 def test_the_run_record_names_the_chosen_settings_and_the_marked_fits(saved):
     run = json.loads(saved["run.json"].read_text(encoding="utf-8"))
     assert run["fingerprint"] == "made-up-fingerprint"
-    assert run["chosen"] == {PROPHET: "changepoint_prior_scale=0.01", ARIMA: "(1,0,0)(0,1,1,12)", NAIVE: "none"}
-    assert run["marked_fits"] == {PROPHET: 0, ARIMA: 0, NAIVE: 0}
-    assert len(run["tuning"]) == 9
+    assert run["chosen"] == {PROPHET: "changepoint_prior_scale=0.01", ARIMA: "(1,0,0)(0,1,1,12)", NAIVE: "none",
+                             AVERAGE_YEAR: "none"}
+    assert run["marked_fits"] == {model: 0 for model in config.FORECAST_MODELS}
+    assert len(run["tuning"]) == 10  # 4 settings each for Prophet and ARIMA, 1 for each yardstick
 
 
-@pytest.mark.parametrize("name, problem", [("backtest.csv", "Backtest file: 56699 rows, expected 56700"),
-                                           ("accuracy.csv", "Accuracy file: 1049 rows, expected 1050")])
+@pytest.mark.parametrize("name, problem", [("backtest.csv", "Backtest file: 75599 rows, expected 75600"),
+                                           ("accuracy.csv", "Accuracy file: 1399 rows, expected 1400")])
 def test_a_result_file_with_a_row_missing_is_refused(saved, name, problem):
     pd.read_csv(saved[name]).iloc[:-1].to_csv(saved[name], index=False)
     reader = clean.build_backtest_rows if name == "backtest.csv" else clean.build_accuracy_rows
@@ -283,7 +300,7 @@ def test_a_missing_result_file_names_the_command_that_creates_it(tmp_path):
         clean.build_backtest_rows(tmp_path / "no_such_file.csv")
 
 
-def test_the_fingerprint_changes_with_the_data_and_with_a_setting(monkeypatch):
+def test_the_fingerprint_changes_with_the_data_and_a_setting(monkeypatch):
     matrix = made_up_matrix(2)
     fingerprint = evaluate.input_fingerprint(matrix)
     assert evaluate.input_fingerprint(made_up_matrix(2)) == fingerprint
@@ -308,10 +325,10 @@ def test_unchanged_inputs_skip_the_fitting_but_still_write_the_report(saved, tmp
     as_table(matrix).assign(month=lambda table: table["month"].map("{:%Y-%m}".format), rain_mm=0.0,
                             gws_flag="ok", rain_flag="ok").to_csv(combined, index=False)
     run = json.loads(saved["run.json"].read_text(encoding="utf-8"))
-    run["fingerprint"] = evaluate.input_fingerprint(forecast.monthly_values(clean.split_combined(combined)[0]))
+    run["fingerprint"] = evaluate.input_fingerprint(evaluate.input_matrix(combined))
     saved["run.json"].write_text(json.dumps(run), encoding="utf-8")
 
-    def must_not_run(pool, matrix):
+    def must_not_run(*_inputs):
         raise AssertionError("the models were fitted although nothing had changed")
 
     monkeypatch.setattr(evaluate, "compute_results", must_not_run)
@@ -325,11 +342,12 @@ def test_unchanged_inputs_skip_the_fitting_but_still_write_the_report(saved, tmp
 
 # --- What the report says ---
 
-def test_the_model_shown_is_arima_as_the_supervisor_approved():
-    """Every test below that names ARIMA as the model shown rests on this one decision in core/config.py."""
+def test_the_model_shown_is_arima():
+    """Every test below that names the model shown rests on this one decision in core/config.py (BUILD_PLAN_V3 step
+    S2: the Part 5 rule between ARIMA and Prophet)."""
     assert config.MODEL_SHOWN == config.MODEL_ARIMA
-    assert "Dr Raja Asif" in config.MODEL_SHOWN_APPROVAL
-    assert evaluate.MODELS == [ARIMA, PROPHET, NAIVE]  # The model shown comes first in every report table
+    # The model shown comes first in every report table
+    assert evaluate.MODELS == [ARIMA, PROPHET, NAIVE, AVERAGE_YEAR]
     assert config.MODEL_SHOWN in config.MODELS_WITH_BAND
 
 
@@ -339,13 +357,14 @@ def test_the_report_says_plainly_when_the_model_shown_is_not_the_most_accurate(s
         clean.build_backtest_rows(saved["backtest.csv"]), clean.build_accuracy_rows(saved["accuracy.csv"]),
         clean.build_forecast_rows(saved["forecasts.csv"], saved["run.json"]),
         clean.read_forecast_run(saved["run.json"]), as_table(made_up_matrix()))
-    assert ("ARIMA, the model shown, is not the most accurate model in this test. Seasonal-naive has the lowest "
-            "error in 35 of 35 districts, against 0 for ARIMA.") in report
-    assert "ARIMA in 0, Prophet in 0, Seasonal-naive in 35 of 35 districts" in report
-    assert "| Year 5 | 0.5 | 1.0 | 0.0 | 0.5 | 1.0 | 0.0 |" in report
-    assert "- **Model shown:** ARIMA. This was approved by the supervisor, Dr Raja Asif" in report
-    assert "the model with the lowest error in the most districts is Seasonal-naive (35 of 35), not ARIMA (0)" in (
-        report)
+    assert ("ARIMA, the model shown, is not the most accurate model in this test. Seasonal-naive has the lowest error "
+            "in 35 of 35 districts, against 0 for ARIMA.") in report
+    assert "ARIMA in 0, Prophet in 0, Seasonal-naive in 35, Normal year in 0 of 35 districts" in report
+    assert "| Year 5 | 0.5 | 1.0 | 0.0 | 2.0 | 0.5 | 1.0 | 0.0 | 2.0 |" in report
+    assert "- **What was tested:** 4 models on 35 districts." in report
+    assert "The two yardsticks are never candidates. Other models tried, and why they were removed" in report
+    assert "- **Model shown:** ARIMA, chosen by the Part 5 rule: of ARIMA and Prophet" in report
+    assert "the model with the lowest error in the most districts is Seasonal-naive (35 of 35), not ARIMA (0)" in report
     assert "**No lower limit for `GWS_tavg` is stated**" in report
     assert "**No forecast was capped or changed.**" in report
     assert "stored water in mm, not depth to the water table" in report
@@ -357,10 +376,11 @@ def errors_table(prophet, arima, naive):
     return pd.DataFrame({PROPHET: prophet, ARIMA: arima, NAIVE: naive})
 
 
-def test_the_verdict_follows_the_numbers_however_the_model_shown_did():
+def test_the_verdict_follows_the_numbers_however_the_model_shown_did(monkeypatch):
+    monkeypatch.setattr(config, "MODEL_SHOWN", ARIMA)  # The sentences are about whichever model is shown
     shown_best = evaluate.accuracy_verdict(errors_table([2.0, 2.0, 1.0], [1.0, 1.0, 4.0], [3.0, 3.0, 6.0]))
-    assert shown_best == ("ARIMA, the model shown, has the lowest error in 2 of 3 districts, more than either "
-                          "other model.")
+    assert shown_best == ("ARIMA, the model shown, has the lowest error in 2 of 3 districts, more than any other "
+                          "model.")
 
     shown_beaten = evaluate.accuracy_verdict(errors_table([1.0, 1.0, 5.0], [2.0, 2.0, 4.0], [3.0, 3.0, 6.0]))
     assert shown_beaten.startswith("ARIMA, the model shown, is not the most accurate model in this test. Prophet "
@@ -374,7 +394,8 @@ def test_the_verdict_follows_the_numbers_however_the_model_shown_did():
     assert level.startswith("ARIMA, the model shown, and Prophet each have the lowest error in 1 of 2 districts")
 
 
-def test_the_choosing_cutoffs_are_reported_whether_or_not_they_back_the_model_shown():
+def test_the_choosing_cutoffs_are_reported_whether_or_not_they_back_the_model_shown(monkeypatch):
+    monkeypatch.setattr(config, "MODEL_SHOWN", ARIMA)  # The sentences are about whichever model is shown
     backs_it = evaluate.choice_check(errors_table([2.0, 2.0, 2.0], [1.0, 1.0, 3.0], [3.0, 3.0, 1.0]))
     assert backs_it.startswith("On the choosing cut-offs ARIMA also has the lowest error in the most districts "
                                "(2 of 3)")
@@ -419,13 +440,12 @@ def test_a_forecast_under_the_floor_is_flagged_and_left_exactly_as_the_model_gav
     def five_under(history, horizon, setting):
         return forecast.forecast_table(np.full(horizon, history.iloc[-1] - 5.0))
 
-    for model in (PROPHET, NAIVE):
-        monkeypatch.setitem(forecast.FORECASTERS, model, stand_in_forecast)
+    use_stand_ins(monkeypatch)
     monkeypatch.setitem(forecast.FORECASTERS, ARIMA, five_under)
     with ThreadPoolExecutor(max_workers=2) as pool:
         forecasts = evaluate.compute_results(pool, made_up_matrix(2))[2]
     flagged = forecasts.groupby("model")["below_floor"].mean().to_dict()
-    assert flagged == {ARIMA: 1.0, PROPHET: 0.0, NAIVE: 0.0}
+    assert flagged == {model: float(model == ARIMA) for model in config.FORECAST_MODELS}
     assert forecasts.loc[forecasts["model"] == ARIMA, "yhat_mm"].unique().tolist() == [495.0, 496.0]
 
 
@@ -446,13 +466,13 @@ def real_values():
 def test_saved_results_were_made_from_the_current_data_settings_and_code():
     """If this fails, the forecasting code or the data changed after the results were made: rerun core.evaluate."""
     groundwater, _ = clean.split_combined()
-    assert clean.read_forecast_run()["fingerprint"] == evaluate.input_fingerprint(forecast.monthly_values(groundwater))
+    assert clean.read_forecast_run()["fingerprint"] == evaluate.input_fingerprint(evaluate.input_matrix())
 
 
 def test_saved_actual_values_are_the_real_values_of_those_months():
     truth = real_values()
     rows = read_csv_rows(config.BACKTEST_CSV)
-    assert len(rows) == 56_700
+    assert len(rows) == 75_600  # 35 districts x 4 models x 9 cut-offs x 60 months
     assert all(float(row["actual_mm"]) == truth[int(row["district_id"]), row["month"]] for row in rows)
 
 
@@ -501,19 +521,50 @@ def test_saved_accuracy_file_is_what_the_saved_backtest_gives():
 
 
 def test_saved_settings_are_among_the_candidates_fixed_beforehand():
-    chosen = clean.read_forecast_run()["chosen"]
-    for model in config.FORECAST_MODELS:
-        assert chosen[model] in [forecast.setting_label(model, setting) for setting in forecast.CANDIDATES[model]]
+    run = clean.read_forecast_run()
+    for model, settings in forecast.CANDIDATES.items():
+        assert run["chosen"][model] in [forecast.setting_label(model, setting) for setting in settings]
+
+
+def test_on_the_real_data_the_months_after_a_cutoff_cannot_change_a_forecast_made_from_it():
+    """Step A6's leakage audit, kept as a test: every model with its saved setting, on one real district.
+
+    The months after the first reporting cut-off are raised by 100 mm. The forecasts made from that cut-off must not
+    move, and must be the ones in the saved backtest file.
+    """
+    matrix = evaluate.input_matrix()
+    district_id = clean.district_ids()[config.EXAMPLE_DISTRICT]
+    values = matrix.loc[district_id]
+    origin = config.REPORTING_ORIGINS[0]
+    falsified = values.copy()
+    falsified[values.index > pd.Period(origin, freq="M")] += 100.0
+    chosen = evaluate.chosen_settings(pd.DataFrame(clean.read_forecast_run()["tuning"]))
+    candidates = {model: (setting,) for model, setting in chosen.items()}
+    columns = ["predicted_mm", "lower_mm", "upper_mm"]
+    real, changed = (evaluate.backtest_district(district_id, series, (origin,), candidates).sort_values(
+        ["model", "horizon_month"], ignore_index=True) for series in (values, falsified))
+    pd.testing.assert_frame_equal(real[columns], changed[columns])
+    assert np.allclose(changed["actual_mm"] - real["actual_mm"], 100.0)  # The falsified months were the real ones
+    saved = clean.build_backtest_rows()
+    saved = saved[(saved["district_id"] == district_id) & (saved["origin"].astype(str).str[:7] == origin)
+                  & saved["model"].isin(chosen)].sort_values(["model", "horizon_month"], ignore_index=True)
+    assert saved["model"].tolist() == real["model"].tolist()
+    np.testing.assert_allclose(saved[columns].to_numpy(), real[columns].to_numpy(), rtol=0, atol=1e-6)
 
 
 def test_saved_forecasts_start_the_month_after_the_data_ends_and_run_sixty_months():
     forecasts = clean.build_forecast_rows()
     assert {f"{month:%Y-%m}" for month in forecasts["trained_until"]} == {config.LAST_MONTH}
-    assert [f"{forecasts['month'].min():%Y-%m}", f"{forecasts['month'].max():%Y-%m}"] == ["2026-06", "2031-05"]
+    assert [f"{forecasts['month'].min():%Y-%m}", f"{forecasts['month'].max():%Y-%m}"] == FORECAST_SPAN
     assert forecasts.groupby(["district_id", "model"])["horizon_month"].apply(list).map(
         lambda months: months == list(range(1, 61))).all()
     banded = forecasts[forecasts["model"].isin(config.MODELS_WITH_BAND)]
-    assert (banded["lower_mm"] < banded["yhat_mm"]).all() and (banded["yhat_mm"] < banded["upper_mm"]).all()
+    assert (banded["lower_mm"] <= banded["upper_mm"]).all()
+    # A band built around its forecast surrounds it. The normal year's band is two percentiles of a lopsided spread,
+    # which its average may leave.
+    built_around = forecasts[forecasts["model"].isin([ARIMA, PROPHET])]
+    assert (built_around["lower_mm"] < built_around["yhat_mm"]).all()
+    assert (built_around["yhat_mm"] < built_around["upper_mm"]).all()
     assert forecasts.loc[forecasts["model"] == NAIVE, ["lower_mm", "upper_mm"]].isna().all(axis=None)
 
 

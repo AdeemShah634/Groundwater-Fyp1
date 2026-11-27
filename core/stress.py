@@ -289,7 +289,7 @@ def build_report(stress_rows, rated, below_floor_rows):
         "Many districts return to the same lowest level and stay there (found in Part 5). Among months on that floor "
         f"the values differ by less than {config.FLOOR_MARGIN_MM} mm, far less than the forecast's year-1 error of about "
         "5 mm, yet the percentile still ranks them. The same storage can therefore be called Severe in one year and "
-        "Stable in another. Syed decided on 16 November 2026 that the levels are not changed: months within "
+        "Stable in another. It was decided on 16 November 2026 that the levels are not changed: months within "
         f"{config.FLOOR_MARGIN_MM} mm of the district's lowest real value, or under it, are flagged `on_floor` so the "
         "map and the reports can mark them.",
         "",
@@ -317,8 +317,8 @@ def build_report(stress_rows, rated, below_floor_rows):
         "month can change.",
         "- **The floor.** See above. The groundwater model has no pumping in it (Part 4), so the floor may say more "
         "about the model than about the aquifer.",
-        f"- **Forecast months.** {model} was chosen as the model shown after the reporting results were seen (Part 5). "
-        "Forecast levels grow less certain each year.",
+        f"- **Forecast months.** {model} is the model shown, {config.MODEL_SHOWN_CHOICE}. Forecast levels grow less "
+        "certain each year.",
         "- **Districts are smaller than GRACE can separate** (Part 4), so differences between districts rest heavily "
         "on the model.",
         "- **GRACE gap months** (July 2017 to May 2018) are included, as in Parts 4 and 5.",

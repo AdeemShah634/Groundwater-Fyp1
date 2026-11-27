@@ -4,6 +4,7 @@ Small stand-in steps replace the real ones, which have their own tests and take 
 """
 
 import logging
+import re
 
 import pytest
 
@@ -95,8 +96,8 @@ def test_database_step_records_the_run_with_the_notes(monkeypatch):
 
 def test_the_real_steps_cover_every_part_in_order():
     steps = run_pipeline.pipeline_steps(fresh=False, started_at=None, finished=[], database_url=None)
-    parts = [description.split("(Part ")[1].rstrip(")") for description, _ in steps]
-    assert parts == ["1", "3", "4", "5", "6", "6", "2"]
+    parts = [re.search(r"\((Part \d+|step S\d+)\)$", description).group(1) for description, _ in steps]
+    assert parts == ["Part 1", "Part 3", "Part 4", "Part 5", "step S3", "Part 6", "Part 6", "Part 2"]
 
 
 def test_run_notes_list_each_step_time():

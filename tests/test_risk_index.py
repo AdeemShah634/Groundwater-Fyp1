@@ -96,7 +96,7 @@ def real_rows(inputs):
 
 def test_one_row_per_district_as_of_the_newest_month(real_rows):
     assert real_rows["district_id"].tolist() == list(range(1, 36))
-    assert set(real_rows["as_of_month"]) == {datetime.date(2026, 5, 1)}
+    assert set(real_rows["as_of_month"]) == {datetime.date.fromisoformat(config.LAST_MONTH + "-01")}
     assert real_rows["rank"].min() == 1
 
 
@@ -126,10 +126,15 @@ def test_real_scores_and_ranks_match_a_calculation_by_hand(inputs, real_rows):
 def test_scores_point_the_right_way(inputs, real_rows):
     trends, deficit, demand_rows, _ = inputs
     scores = real_rows.set_index("district_id")
-    fastest_fall = trends[trends["variable"] == "groundwater"].nsmallest(1, "sen_slope_mm_per_year")["district_id"]
-    driest = deficit.nsmallest(1, "percentile")["district_id"]
-    assert scores.loc[fastest_fall.iloc[0], config.RISK_DEPLETION] == 100
-    assert scores.loc[driest.iloc[0], config.RISK_RAINFALL_DEFICIT] == 100
+    groundwater = trends[trends["variable"] == "groundwater"]
+    fastest_fall = groundwater.loc[groundwater["sen_slope_mm_per_year"] == groundwater["sen_slope_mm_per_year"].min(),
+                                   "district_id"]
+    driest = deficit.loc[deficit["percentile"] == deficit["percentile"].min(), "district_id"]
+    # The worst district scores 100; districts tied for worst share their average rank (four in the A4 data)
+    for worst, component in ((fastest_fall, config.RISK_DEPLETION), (driest, config.RISK_RAINFALL_DEFICIT)):
+        expected = 100 * (1 - (len(worst) - 1) / 2 / (len(scores) - 1))
+        assert scores.loc[worst, component].tolist() == pytest.approx([expected] * len(worst))
+        assert scores[component].max() == pytest.approx(expected)
     assert scores[list(config.RISK_COMPONENTS)].min().min() >= 0
     assert scores[list(config.RISK_COMPONENTS)].max().max() <= 100
 

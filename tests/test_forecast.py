@@ -53,7 +53,7 @@ def last_value_forecast(history, horizon, setting):
 
 @pytest.fixture
 def stand_in_models(monkeypatch):
-    """Replace the three real models with the instant stand-in, so a test of the plumbing takes no time."""
+    """Replace the real models with the instant stand-in, so a test of the plumbing takes no time."""
     for model in config.FORECAST_MODELS:
         monkeypatch.setitem(forecast.FORECASTERS, model, last_value_forecast)
 
@@ -82,7 +82,7 @@ def test_a_month_absent_from_the_table_also_stops_the_run():
 def test_the_real_data_has_every_month_for_every_district():
     groundwater, _ = clean.split_combined()
     matrix = forecast.monthly_values(groundwater)
-    assert matrix.shape == (35, 280)
+    assert matrix.shape == (35, len(clean.expected_months()))
     assert str(matrix.columns[0]) == config.FIRST_MONTH
     assert str(matrix.columns[-1]) == config.LAST_MONTH
 
@@ -96,6 +96,7 @@ def test_setting_labels_read_plainly():
     assert forecast.setting_label(config.MODEL_ARIMA, NO_DIFFERENCING_WITH_CONSTANT) == (
         "(1,0,0)(1,0,0,12) with constant")
     assert forecast.setting_label(config.MODEL_SEASONAL_NAIVE, None) == "none"
+    assert forecast.setting_label(config.MODEL_AVERAGE_YEAR, None) == "none"
 
 
 @pytest.mark.parametrize("model", config.FORECAST_MODELS)
@@ -301,6 +302,21 @@ def test_the_real_fit_that_broke_down_in_the_trial_gives_a_forecast():
     assert len(table) == 60
     assert np.isfinite(table["yhat_mm"]).all()
     assert table["yhat_mm"].between(awaran.min() - 50, awaran.max() + 50).all()
+
+
+# --- Normal year (the average year, a yardstick since BUILD_PLAN_V3) ---
+
+def test_the_average_year_gives_each_calendar_months_average_and_its_10th_to_90th_percentile():
+    """Three years in which every January is 101, 102 and 103, every February 201, 202 and 203, and so on."""
+    months = pd.period_range("2003-01", periods=36, freq="M")
+    history = pd.Series([100.0 * month.month + (month.year - 2002) for month in months], index=months)
+    table = forecast.forecast(config.MODEL_AVERAGE_YEAR, history, None, horizon=14)
+    calendar = [month.month for month in table["month"]]
+    assert table["yhat_mm"].tolist() == pytest.approx([100.0 * month + 2 for month in calendar])
+    # Worked out as numpy's percentile does: the 10th of 1, 2, 3 is 1.2 and the 90th is 2.8
+    assert table["lower_mm"].tolist() == pytest.approx([100.0 * month + 1.2 for month in calendar])
+    assert table["upper_mm"].tolist() == pytest.approx([100.0 * month + 2.8 for month in calendar])
+    assert table["clean_fit"].all()
 
 
 # --- All districts ---

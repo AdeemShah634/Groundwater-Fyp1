@@ -13,13 +13,13 @@ from sqlalchemy.exc import IntegrityError
 
 from core import analysis, clean, config, db, risk_index, stress
 
-EXPECTED_ROWS = 9_800
+EXPECTED_ROWS = len(config.DISTRICT_NAMES) * len(clean.expected_months())  # 9,940 from step A4; 9,800 with v2
 GRACE_GAP_ROWS = 385
 TREND_ROWS = 105  # 35 districts x 3 measures
 EVIDENCE_TEST_ROWS = 8  # 4 tests + test 1 again without 8 districts + 3 for the geography check
-FORECAST_ROWS = 6_300  # 35 districts x 3 models x 60 months
-BACKTEST_ROWS = 56_700  # 35 districts x 3 models x 9 cut-offs x 60 months
-ACCURACY_ROWS = 1_050  # 35 districts x 3 models x 5 horizon years x 2 kinds of cut-off
+FORECAST_ROWS = 8_400  # 35 districts x 4 models x 60 months
+BACKTEST_ROWS = 75_600  # 35 districts x 4 models x 9 cut-offs x 60 months
+ACCURACY_ROWS = 1_400  # 35 districts x 4 models x 5 horizon years x 2 kinds of cut-off
 STRESS_FORECAST_ROWS = 2_100  # 35 districts x 60 future months of the model shown
 STRESS_ROWS = EXPECTED_ROWS + STRESS_FORECAST_ROWS
 RISK_ROWS = 35
@@ -89,8 +89,9 @@ def test_district_ids_are_alphabetical(connection):
     assert stored["name"].tolist() == sorted(config.DISTRICT_NAMES)
 
 
-def test_gaul_codes_stay_empty_with_v2_files(summary):
-    assert summary["gaul_codes"] == 0
+def test_gaul_codes_are_filled_from_v3_files_and_empty_with_v2_files(summary):
+    using_v2 = config.SATELLITE_DIR == config.RAW_DIR
+    assert summary["gaul_codes"] == (0 if using_v2 else len(config.DISTRICT_NAMES))
 
 
 @pytest.mark.parametrize("table, value_column, flag_column, raw_column", [
@@ -111,7 +112,7 @@ def test_stored_values_exactly_match_the_csv_text(connection, table, value_colum
 def test_months_are_stored_as_first_day_of_month(connection):
     stored = db.read_monthly(connection, db.rainfall_monthly)
     assert stored["month"].iloc[0] == datetime.date(2003, 2, 1)
-    assert stored["month"].iloc[-1] == datetime.date(2026, 5, 1)
+    assert stored["month"].iloc[-1] == datetime.date.fromisoformat(config.LAST_MONTH + "-01")
     assert {month.day for month in stored["month"]} == {1}
 
 
@@ -226,7 +227,8 @@ def test_failed_load_keeps_the_old_trends_and_tests(test_url, summary, tmp_path)
     short_csv = tmp_path / "short.csv"
     # The oldest row is left out, so the load reaches the database and is refused there by the row count
     pd.read_csv(config.COMBINED_CSV).iloc[1:].to_csv(short_csv, index=False)
-    with pytest.raises(clean.DataValidationError, match="groundwater_rows: expected 9800, found 9799"):
+    with pytest.raises(clean.DataValidationError,
+                       match=f"groundwater_rows: expected {EXPECTED_ROWS}, found {EXPECTED_ROWS - 1}"):
         db.load_database(test_url, combined_csv=short_csv)
 
     engine = db.get_engine(test_url)
@@ -330,7 +332,7 @@ def test_below_floor_flags_agree_with_the_stored_groundwater(connection, summary
 def test_accuracy_from_tuning_cutoffs_is_stored_apart_from_the_reported_accuracy(connection):
     accuracy = db.read_model_accuracy(connection)
     kinds = accuracy.groupby(["district_id", "model", "horizon_year"])["used_for_tuning"].apply(sorted)
-    assert len(kinds) == 35 * 3 * 5
+    assert len(kinds) == 35 * 4 * 5
     assert kinds.map(lambda values: values == [False, True]).all()
 
 
@@ -539,7 +541,8 @@ def test_failed_load_keeps_the_old_data(test_url, summary, tmp_path):
     short_csv = tmp_path / "short.csv"
     # The oldest row is left out: without the newest one, the rainfall deficit would stop the run before the check
     pd.read_csv(config.COMBINED_CSV).iloc[1:].to_csv(short_csv, index=False)
-    with pytest.raises(clean.DataValidationError, match="rainfall_rows: expected 9800, found 9799"):
+    with pytest.raises(clean.DataValidationError,
+                       match=f"rainfall_rows: expected {EXPECTED_ROWS}, found {EXPECTED_ROWS - 1}"):
         db.load_database(test_url, combined_csv=short_csv)
 
     engine = db.get_engine(test_url)

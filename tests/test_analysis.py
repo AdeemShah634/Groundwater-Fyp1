@@ -17,7 +17,7 @@ from core import analysis, clean, config, plots
 
 # A made-up yearly cycle, so a test can prove that the cycle itself is never mistaken for a trend
 YEARLY_CYCLE = [5, 9, 2, 7, 1, 8, 3, 6, 4, 0, 10, 11]
-MONTHS_IN_RECORD = 280
+MONTHS_IN_RECORD = len(clean.expected_months())  # The real record (284 months from step A4); also the made-up series
 PNG_SIGNATURE = b"\x89PNG"
 
 
@@ -71,13 +71,12 @@ def seasonal_test_by_hand(points):
     return statistics.median(slopes), p_value_by_hand(s, variance)
 
 
-def june_to_may_totals_by_hand(points):
-    """Take (year, calendar month, value) points; return whole June-May totals, oldest first."""
-    totals = defaultdict(float)
-    for year, month, value in points:
-        totals[year + 1 if month >= 6 else year] += value
-    del totals[points[0][0]]  # February to May of the first year do not make a whole window
-    return [totals[year] for year in sorted(totals)]
+def whole_year_totals_by_hand(points):
+    """Take one district's (year, calendar month, value) points, every month in order; return the totals of the whole
+    12-month windows that end in the newest month (June to May while the data end in May), oldest first."""
+    values = [value for _, _, value in points]
+    values = values[len(values) % 12:]  # The part-year at the start makes no whole window
+    return [sum(values[start:start + 12]) for start in range(0, len(values), 12)]
 
 
 def annual_test_by_hand(totals):
@@ -141,14 +140,17 @@ def test_matrix_keeps_an_empty_column_for_a_missing_month():
 
 def test_twelve_month_windows_end_at_the_newest_month_and_leave_out_the_part_year_at_the_start(tables):
     totals = analysis.twelve_month_totals(tables["rainfall"])
-    assert totals.shape == (35, 23)
-    assert str(totals.columns[0]) == "2004-05"
-    assert str(totals.columns[-1]) == "2026-05"
+    newest = pd.Period(config.LAST_MONTH, "M")
+    # The earliest window that ends in the newest month's calendar month and holds 12 real months
+    first_end = newest - 12 * ((newest - (pd.Period(config.FIRST_MONTH, "M") + 11)).n // 12)
+    assert totals.shape == (35, (newest - first_end).n // 12 + 1)
+    assert str(totals.columns[0]) == str(first_end)
+    assert str(totals.columns[-1]) == config.LAST_MONTH
 
 
 @pytest.mark.parametrize("district_id", [1, 28, 35])
 def test_twelve_month_totals_match_a_sum_by_hand(tables, district_id):
-    expected = june_to_may_totals_by_hand(read_points("rain_mm")[district_id])
+    expected = whole_year_totals_by_hand(read_points("rain_mm")[district_id])
     found = analysis.twelve_month_totals(tables["rainfall"]).loc[district_id]
     assert found.tolist() == pytest.approx(expected)
 
@@ -192,7 +194,7 @@ def test_seasonal_results_match_a_calculation_by_hand_for_every_district_using_a
 def test_whole_year_rainfall_results_match_a_calculation_by_hand_for_every_district(tables):
     stored = tables["trends"][tables["trends"]["variable"] == config.VARIABLE_RAINFALL_ANNUAL].set_index("district_id")
     for district_id, points in read_points("rain_mm").items():
-        slope, p_value = annual_test_by_hand(june_to_may_totals_by_hand(points))
+        slope, p_value = annual_test_by_hand(whole_year_totals_by_hand(points))
         assert stored.loc[district_id, "sen_slope_mm_per_year"] == pytest.approx(slope)
         assert stored.loc[district_id, "mk_p_value"] == pytest.approx(p_value, abs=1e-9)
 
@@ -271,7 +273,7 @@ def test_real_deficit_matches_a_calculation_by_hand(tables):
     assert len(deficit) == 35
     assert (deficit["windows_compared"] == 23).all()
     for district_id, points in read_points("rain_mm").items():
-        totals = june_to_may_totals_by_hand(points)
+        totals = whole_year_totals_by_hand(points)
         below = sum(total < totals[-1] for total in totals)
         at_or_below = sum(total <= totals[-1] for total in totals)
         expected = (below + at_or_below) / 2 / len(totals) * 100
@@ -350,23 +352,47 @@ def test_evidence_rows_are_sorted_as_the_database_returns_them(tables):
     assert evidence.equals(evidence.sort_values(["test_name", "excludes_boundary_mismatch"], ignore_index=True))
 
 
+# The recorded results, by the newest month of the files in use: Part 4 on the v2 files, step A4 on the update to
+# 2026-09. If the method changes by accident, the test fails; a new data update adds its own record.
+RECORDED_RESULTS = {
+    "2026-05": {
+        "evidence": [(config.TEST_TUBEWELLS, False, -0.447, 0.0071), (config.TEST_TUBEWELLS, True, -0.420, 0.0291),
+                     (config.TEST_POPULATION, False, -0.105, 0.5465),
+                     (config.TEST_RAINFALL_ANNUAL, False, 0.550, 0.0006),
+                     (config.TEST_RAINFALL_MONTHLY, False, 0.134, 0.4432),
+                     (config.TEST_SLOPE_LATITUDE, False, -0.855, 0.0),
+                     (config.TEST_TUBEWELLS_LATITUDE, False, 0.501, 0.0022),
+                     (config.TEST_TUBEWELLS_HOLDING_LATITUDE, False, -0.042, 0.8146)],
+        "groundwater_labels": {"decreasing": 21, "increasing": 4, "no trend": 10},
+        "rainfall_labels": {"decreasing": 0, "increasing": 7, "no trend": 28},
+        "corrected": 10,
+    },
+    "2026-09": {
+        "evidence": [(config.TEST_TUBEWELLS, False, -0.463, 0.0051), (config.TEST_TUBEWELLS, True, -0.447, 0.0194),
+                     (config.TEST_POPULATION, False, -0.116, 0.5086),
+                     (config.TEST_RAINFALL_ANNUAL, False, 0.641, 0.0),
+                     (config.TEST_RAINFALL_MONTHLY, False, 0.090, 0.6064),
+                     (config.TEST_SLOPE_LATITUDE, False, -0.861, 0.0),
+                     (config.TEST_TUBEWELLS_LATITUDE, False, 0.501, 0.0022),
+                     (config.TEST_TUBEWELLS_HOLDING_LATITUDE, False, -0.071, 0.6879)],
+        "groundwater_labels": {"decreasing": 22, "increasing": 3, "no trend": 10},
+        "rainfall_labels": {"decreasing": 0, "increasing": 1, "no trend": 34},
+        "corrected": 10,
+    },
+}
+
+
 def test_results_recorded_for_the_current_data(tables):
     """These numbers are the recorded result of Part 4. If the method changes by accident, this fails."""
     evidence = tables["evidence"]
-    expected = [(config.TEST_TUBEWELLS, False, -0.447, 0.0071), (config.TEST_TUBEWELLS, True, -0.420, 0.0291),
-                (config.TEST_POPULATION, False, -0.105, 0.5465), (config.TEST_RAINFALL_ANNUAL, False, 0.550, 0.0006),
-                (config.TEST_RAINFALL_MONTHLY, False, 0.134, 0.4432), (config.TEST_SLOPE_LATITUDE, False, -0.855, 0.0),
-                (config.TEST_TUBEWELLS_LATITUDE, False, 0.501, 0.0022),
-                (config.TEST_TUBEWELLS_HOLDING_LATITUDE, False, -0.042, 0.8146)]
-    for test_name, excludes, rho, p_value in expected:
+    recorded = RECORDED_RESULTS[config.LAST_MONTH]
+    for test_name, excludes, rho, p_value in recorded["evidence"]:
         row = analysis.evidence_row(evidence, test_name, excludes)
         assert row["spearman_rho"] == pytest.approx(rho, abs=0.001), test_name
         assert row["p_value"] == pytest.approx(p_value, abs=0.0001), test_name
-    assert analysis.count_trends(tables["trends"], config.VARIABLE_GROUNDWATER) == {
-        "decreasing": 21, "increasing": 4, "no trend": 10}
-    assert analysis.count_trends(tables["trends"], config.VARIABLE_RAINFALL_ANNUAL) == {
-        "decreasing": 0, "increasing": 7, "no trend": 28}
-    assert int((tables["checks"]["corrected_p_value"] < config.SIGNIFICANCE_LEVEL).sum()) == 10
+    assert analysis.count_trends(tables["trends"], config.VARIABLE_GROUNDWATER) == recorded["groundwater_labels"]
+    assert analysis.count_trends(tables["trends"], config.VARIABLE_RAINFALL_ANNUAL) == recorded["rainfall_labels"]
+    assert int((tables["checks"]["corrected_p_value"] < config.SIGNIFICANCE_LEVEL).sum()) == recorded["corrected"]
 
 
 # --- The wording rule ---

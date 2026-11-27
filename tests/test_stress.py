@@ -100,7 +100,7 @@ def test_an_empty_groundwater_value_stops_the_run():
 # --- The floor ---
 
 def test_on_floor_means_within_the_margin_of_the_lowest_real_value_or_under_it():
-    assert config.FLOOR_MARGIN_MM == 0.5  # The margin Syed approved for the flag, 16 November 2026
+    assert config.FLOOR_MARGIN_MM == 0.5  # The margin approved for the flag, 16 November 2026
     values = pd.Series([100.0, 100.5, 100.51, 99.0])
     flags = stress.on_floor(values, pd.Series([1, 1, 1, 1]), pd.Series({1: 100.0}))
     assert flags.tolist() == [True, True, False, True]
@@ -121,7 +121,7 @@ def real_rows():
 
 
 def test_every_real_month_and_every_forecast_month_of_the_model_shown_is_rated(real_rows):
-    assert len(real_rows) == 35 * 280 + 35 * 60
+    assert len(real_rows) == 35 * len(clean.expected_months()) + 35 * 60
     assert real_rows["is_forecast"].sum() == 35 * 60
     assert not real_rows.duplicated(["district_id", "month"]).any()
     assert set(real_rows["stress_level"]) == set(config.STRESS_LEVELS)
@@ -145,7 +145,7 @@ def test_forecast_months_carry_the_forecast_of_the_model_shown(real_rows):
     rated = real_rows[real_rows["is_forecast"]]
     assert rated["value_mm"].tolist() == shown["yhat_mm"].tolist()
     assert rated["month"].tolist() == shown["month"].tolist()
-    assert min(rated["month"]) == datetime.date(2026, 6, 1)
+    assert min(rated["month"]) == (pd.Period(config.LAST_MONTH, "M") + 1).to_timestamp().date()
 
 
 def test_every_forecast_under_the_floor_is_severe_and_flagged_on_the_floor(real_rows):

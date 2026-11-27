@@ -11,7 +11,7 @@ import pandas as pd
 from geoalchemy2 import Geometry
 from geoalchemy2.elements import WKTElement
 from sqlalchemy import (Boolean, Column, Date, DateTime, Double, ForeignKey, Integer, MetaData, PrimaryKeyConstraint,
-                        SmallInteger, Table, Text, create_engine, select, text)
+                        SmallInteger, Table, Text, create_engine, inspect, select, text)
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import OperationalError
 
@@ -216,8 +216,7 @@ def check_connection(database_url=None):
             connection.execute(text("SELECT 1"))
     except OperationalError as error:
         raise DatabaseUnavailableError(
-            f"The database at {url.host}:{url.port} cannot be reached. Open Docker Desktop, wait for "
-            "'Engine running', then run: docker compose up -d --wait") from error
+            f"The database at {url.host}:{url.port} cannot be reached. {config.DATABASE_HELP}") from error
     finally:
         engine.dispose()
 
@@ -363,6 +362,121 @@ def read_pipeline_runs(connection):
     """Return every recorded run of the pipeline, oldest first."""
     rows = connection.execute(select(pipeline_runs).order_by(pipeline_runs.c.run_id)).mappings().all()
     return pd.DataFrame(rows, columns=list(pipeline_runs.c.keys()))
+
+
+# --- Reading for the web API (step A1): only the rows and columns each answer needs ---
+# Months leave the database as 'YYYY-MM' text, and one district's months as lists in month order, so the API only
+# passes the answers on.
+
+def read_latest_run(connection):
+    """Return the newest successful pipeline run as a dict (run_id, finished_at, data_last_month as 'YYYY-MM'),
+    or None if there is none, or if this database has no run log (one built by python -m core.db alone)."""
+    if not inspect(connection).has_table(pipeline_runs.name):
+        return None
+    row = connection.execute(text("""
+        SELECT run_id, finished_at, to_char(data_last_month, 'YYYY-MM') AS data_last_month
+        FROM pipeline_runs WHERE status = :success ORDER BY run_id DESC LIMIT 1
+    """), {"success": config.RUN_SUCCESS}).mappings().first()
+    return dict(row) if row else None
+
+
+def read_coverage(connection):
+    """Return the first and last real month and the first and last forecast month stored, as 'YYYY-MM'."""
+    return dict(connection.execute(text("""
+        SELECT to_char(MIN(month) FILTER (WHERE NOT is_forecast), 'YYYY-MM') AS first_month,
+               to_char(MAX(month) FILTER (WHERE NOT is_forecast), 'YYYY-MM') AS last_month,
+               to_char(MIN(month) FILTER (WHERE is_forecast), 'YYYY-MM') AS first_forecast_month,
+               to_char(MAX(month) FILTER (WHERE is_forecast), 'YYYY-MM') AS last_forecast_month
+        FROM stress_monthly
+    """)).mappings().one())
+
+
+def read_district_list(connection):
+    """Return one dict per district in district_id order: id, name, GAUL code, area, and boundary_mismatch, which
+    is True where the map and PBS areas differ by more than 20% (config.BOUNDARY_MISMATCH_DISTRICTS)."""
+    rows = connection.execute(select(
+        districts.c.district_id, districts.c.name, districts.c.gaul_code, districts.c.area_km2,
+        districts.c.name.in_(config.BOUNDARY_MISMATCH_DISTRICTS).label("boundary_mismatch"),
+    ).order_by(districts.c.district_id)).mappings().all()
+    return [dict(row) for row in rows]
+
+
+def read_boundaries_geojson(connection):
+    """Return the simplified district shapes as one GeoJSON FeatureCollection (text), built inside the database.
+
+    Each feature carries district_id and name. Coordinates have config.GEOJSON_DECIMALS decimal places.
+    """
+    return connection.execute(text("""
+        SELECT json_build_object(
+                   'type', 'FeatureCollection',
+                   'features', json_agg(json_build_object(
+                       'type', 'Feature',
+                       'id', district_id,
+                       'properties', json_build_object('district_id', district_id, 'name', name),
+                       'geometry', ST_AsGeoJSON(geom_simplified, :decimals)::json) ORDER BY district_id))::text
+        FROM districts
+    """), {"decimals": config.GEOJSON_DECIMALS}).scalar_one()
+
+
+def read_district_monthly(connection, district_id):
+    """Take a district_id; return its real months as one dict of lists, oldest first, or None if there is no such
+    district. Lists: months, gws_mm, rain_mm, grace_gap, gws_flag, rain_flag, and on_floor (within the floor margin
+    of the district's lowest real value, or under it)."""
+    row = connection.execute(text("""
+        SELECT array_agg(to_char(g.month, 'YYYY-MM') ORDER BY g.month) AS months,
+               array_agg(g.gws_mm ORDER BY g.month) AS gws_mm,
+               array_agg(r.rain_mm ORDER BY g.month) AS rain_mm,
+               array_agg(g.grace_gap = 1 ORDER BY g.month) AS grace_gap,
+               array_agg(g.quality_flag ORDER BY g.month) AS gws_flag,
+               array_agg(r.quality_flag ORDER BY g.month) AS rain_flag,
+               array_agg(s.on_floor ORDER BY g.month) AS on_floor
+        FROM groundwater_monthly AS g
+        LEFT JOIN rainfall_monthly AS r ON r.district_id = g.district_id AND r.month = g.month
+        LEFT JOIN stress_monthly AS s ON s.district_id = g.district_id AND s.month = g.month AND NOT s.is_forecast
+        WHERE g.district_id = :district_id
+    """), {"district_id": district_id}).mappings().one()
+    return dict(row) if row["months"] else None
+
+
+def read_district_forecast(connection, district_id, model):
+    """Take a district_id and a model; return its future months as one dict of lists, or None if there are none.
+
+    Lists: months, horizon_month, yhat_mm, lower_mm, upper_mm, below_floor, and on_floor, which is filled for the
+    model shown (config.MODEL_SHOWN) only. Also trained_until ('YYYY-MM') and run_at.
+    """
+    row = connection.execute(text("""
+        SELECT array_agg(to_char(f.month, 'YYYY-MM') ORDER BY f.month) AS months,
+               array_agg(f.horizon_month ORDER BY f.month) AS horizon_month,
+               array_agg(f.yhat_mm ORDER BY f.month) AS yhat_mm,
+               array_agg(f.lower_mm ORDER BY f.month) AS lower_mm,
+               array_agg(f.upper_mm ORDER BY f.month) AS upper_mm,
+               array_agg(f.below_floor ORDER BY f.month) AS below_floor,
+               array_agg(s.on_floor ORDER BY f.month) AS on_floor,
+               to_char(MIN(f.trained_until), 'YYYY-MM') AS trained_until,
+               MIN(f.run_at) AS run_at
+        FROM forecasts AS f
+        LEFT JOIN stress_monthly AS s
+               ON s.district_id = f.district_id AND s.month = f.month AND s.is_forecast AND f.model = :shown
+        WHERE f.district_id = :district_id AND f.model = :model
+    """), {"district_id": district_id, "model": model, "shown": config.MODEL_SHOWN}).mappings().one()
+    return dict(row) if row["months"] else None
+
+
+def read_district_backtest(connection, district_id, model, origins):
+    """Take a district_id, a model and cut-offs ('YYYY-MM'); return the backtest rows from those cut-offs.
+
+    One row per cut-off and forecast month, oldest first: origin and month ('YYYY-MM'), horizon_month,
+    predicted_mm, lower_mm, upper_mm and actual_mm. Empty if there are none.
+    """
+    return pd.read_sql(text("""
+        SELECT to_char(origin, 'YYYY-MM') AS origin, to_char(month, 'YYYY-MM') AS month, horizon_month,
+               predicted_mm, lower_mm, upper_mm, actual_mm
+        FROM backtest_results
+        WHERE district_id = :district_id AND model = :model AND to_char(origin, 'YYYY-MM') = ANY(:origins)
+        ORDER BY origin, month
+    """), connection, params={"district_id": district_id, "model": model, "origins": list(origins)},
+        # A model without a band has only empty band values: they must still read as empty numbers
+        dtype={"lower_mm": "float64", "upper_mm": "float64"})
 
 
 def stored_rows(connection):
