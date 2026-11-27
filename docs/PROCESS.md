@@ -716,3 +716,71 @@ docker compose up -d --wait
 - The live check differed from v2. Measured before deciding: size, pattern, effect on results, then the cause, found exactly. Syed chose to match v2; the rerun matched exactly.
 
 **Next:** Part 8 — FastAPI service.
+
+## FYP-I version — what was added after Part 7 (27 November 2026)
+
+**Why:** The proposal's FYP-I deliverables (the dataset; validated ARIMA/Prophet models; proposal and dataset
+discovery) are shown in their own version, with a React dashboard as the FYP coordinator asked. This repository
+starts with the real history up to Part 7 (20 November 2026, unchanged); everything after it was added on
+27 November 2026, taken from the project's later development steps with every FYP-II part left out.
+
+**What was done:**
+1. The history up to Part 7 was copied commit for commit (21 commits, the same dates and fingerprints), with one
+   branch, `main`, and no link to any other repository.
+2. Added from the later steps, as they are today:
+   - the satellite data update to September 2026 with GAUL codes (step A4): `data/raw/satellite_updates/2026-09/`,
+     `earthengine/extract_balochistan_gee_v3_latest.js`, `docs/reports/data-v3-update.md`; the old
+     `extract_balochistan_gee.js` was removed, as A4 had done with the project owner's ok;
+   - ARIMA and Prophet with two yardsticks, seasonal-naive and the normal year (steps A6 and S2), the strict-split
+     backtest, and the reliable horizon H (step S3) with its own report, `docs/reports/reliable-horizon.md`;
+   - the read-only API for the four pages (steps A1 and F2), on port 8001;
+   - the four pages (steps F1 and F2): Overview, Dataset Explorer, Model Comparison & Validation, About;
+   - their tests, and `scripts/start_demo.py`, which the browser tests use to build and start the website.
+3. Left out, as FYP-II scope: every page, address, setting, style and test of the interactive map, the risk
+   ranking and the long-term outlook, including `core/outlook.py`, the outlook's simulated paths in
+   `core/forecast.py` and the map library Leaflet. `/api/trends` was left out too: no page needs it (the Dataset
+   Explorer's trend comes from `/api/dataset`). The stress levels and the risk index of Part 6 stay in the pipeline
+   and in their reports, as they were at Part 7, without a page or an address.
+4. Own settings: database container `gw-fyp1-db` (project `gw-fyp1`, port 5433, volume `gw-fyp1_db_data`), API
+   port 8001, website ports 5174 and 4174, its own `.env` with a new password, its own Python environment and
+   website libraries at the same versions.
+5. New guard test `tests/test_fyp1_scope.py`: it fails if an FYP-II address, field, page, component, library or
+   setting comes back.
+6. New `CLAUDE.md` (FYP-I scope only), `PROGRESS.md` and `README.md`.
+
+**Commands to reproduce:**
+- `docker compose up -d --wait`
+- `.\.venv\Scripts\python.exe -m scripts.run_pipeline --fresh`
+- `.\.venv\Scripts\python.exe -m pytest`
+
+**Results:**
+- The pipeline rebuilt everything from `data/raw/` in 3.2 minutes: 9,940 rows (Feb 2003 – Sep 2026), every model
+  refitted (168 s), H = 0 months, 8,400 forecast rows, 12,040 stress rows, 35 risk rows.
+- Same numbers as the development version, checked value by value: the cleaned data, the demand table, all 75,600
+  backtest rows, 8,400 forecast rows and 1,400 accuracy rows are identical; so are the API answers both versions
+  share (districts, shapes, model accuracy, dataset, both CSV downloads byte for byte, 35 monthly records, 140
+  forecasts, 140 past-forecast records). The only difference on screen: the floor note no longer mentions stress
+  levels, which no FYP-I page shows.
+- Tests: 443 passed in 3.5 minutes, on the FYP-I database (port 5433). Dead-code check: clean (one leftover import removed). No personal names outside this logbook.
+
+**Decisions:**
+| Decision | Reason | Alternative considered |
+|---|---|---|
+| Take today's code and remove the FYP-II parts, instead of Part 7's code with additions | The shared code then stays the same, so the numbers are the same by construction, and the personal names removed in step A6 stay removed | Part 7's files plus the additions: older texts with names, and a mix of versions |
+| Remove the long-term outlook's simulated paths from `core/forecast.py` | They belong to the FYP-II outlook. The code fingerprint changed, so every model was refitted: the refit reproduced every number exactly | Keep `forecast.py` word for word and reuse the saved results, leaving FYP-II code in |
+| Own ports for the API (8001) and the website (4174) | The two versions can run side by side without mixing; it also made the comparison above possible | Share 8000 and 4173 and rely on stopping one version first |
+| Keep `scripts/start_demo.py` | The browser tests use it; step F4 wraps it in `start_fyp1.bat` | Copy its functions into the tests |
+| The reliable-horizon report keeps only H | Its second section was the long-term outlook (FYP-II); H's figures and rule are unchanged | Keep the old report name and both sections |
+
+**Removed / changed:** `earthengine/extract_balochistan_gee.js` (removed in step A4 with the project owner's ok);
+`README.md`, `CLAUDE.md`, `PROGRESS.md` rewritten for the FYP-I version; `docker-compose.yml` and `.env.example` now
+use port 5433 and the project name `gw-fyp1`.
+
+**Problems met and how they were solved:**
+- The browser tests start the website through `scripts/start_demo.py`, first left out as a demo file; it was
+  brought in, and its double-click file is left to step F4.
+- `core/forecast.py` held the outlook's simulations, so the saved results could not simply be reused; the models
+  were refitted and compared, and nothing changed.
+
+**Next:** F4 — Docker and demo scripts (`start_fyp1.bat`, `stop_fyp1.bat`, `docs/demo-guide.md`, cold-start test,
+tag `fyp1-release`).
