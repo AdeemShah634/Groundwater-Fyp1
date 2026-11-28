@@ -243,7 +243,7 @@ obsolete references.
 |---|---|---|
 | 0–7 | Audit; data foundation; PostgreSQL + PostGIS; demand data; trends and evidence test; forecasting and validation; stress levels and risk index; one-command pipeline and updates | Done (history up to 20 November 2026) |
 | FYP-I version | Data to September 2026 with GAUL codes; ARIMA and Prophet with two yardsticks; the reliable horizon H; the read-only API for the four pages; the four pages | Done (27 November 2026) |
-| F4 | Docker and demo scripts: `start_fyp1.bat`, `stop_fyp1.bat`, `docs/demo-guide.md` (a 15-minute demo and examiners' questions), a cold-start test, tag `fyp1-release` | Built (28 November 2026); the project owner tests it, then the tag |
+| F4 | Docker and demo scripts: `start_fyp1.bat`, `stop_fyp1.bat`, `docs/demo-guide.md` (a 15-minute demo and examiners' questions), a cold-start test, tag `fyp1-release` | Done (28 November 2026): tested by the project owner; tag `fyp1-release` |
 
 After the tag `fyp1-release`: only fixes the project owner asks for.
 

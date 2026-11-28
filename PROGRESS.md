@@ -2,6 +2,8 @@
 
 Last updated: 28 November 2026
 
+**Released:** tag `fyp1-release` (28 November 2026). From here on this folder only gets fixes the project owner asks for.
+
 ## Roadmap status
 
 | Step | Title | Status |
@@ -15,7 +17,7 @@ Last updated: 28 November 2026
 | 6 | Stress levels & composite risk index | Done (16 Nov 2026). In this version they stay in the background: reports only, no page |
 | 7 | One-command pipeline & updates | Done (20 Nov 2026) |
 | FYP-I version | Data to Sep 2026 with GAUL codes; ARIMA and Prophet with two yardsticks; the reliable horizon H; the read-only API for the four pages; the four pages; own Docker database | Done (27 Nov 2026). Pushed to the private GitHub repository after the project owner confirmed the address (`main` only) |
-| F4 | Docker and demo scripts: `start_fyp1.bat`, `stop_fyp1.bat`, `docs/demo-guide.md`, cold-start test, tag `fyp1-release` | Built (28 Nov 2026): cold-start test passed, 450 tests pass. **Waiting for the project owner's own test**, then the tag `fyp1-release` |
+| F4 | Docker and demo scripts: `start_fyp1.bat`, `stop_fyp1.bat`, `docs/demo-guide.md`, cold-start test, tag `fyp1-release` | Done (28 Nov 2026): cold-start test passed, 450 tests pass; tested by the project owner ("It works"); tag `fyp1-release` |
 
 ## Environment
 

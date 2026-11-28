@@ -827,5 +827,7 @@ come with a script of what to show and say.
 
 **Problems met and how they were solved:** none.
 
-**Next:** the project owner tests it from a cold start; then the tag `fyp1-release`. From then on this folder only
-gets fixes the project owner asks for.
+**Tested:** by the project owner from a cold start on 28 November 2026 ("It works"). This commit is tagged
+`fyp1-release` and pushed with the tag.
+
+**Next:** nothing planned. From the tag on, this folder only gets fixes the project owner asks for.
