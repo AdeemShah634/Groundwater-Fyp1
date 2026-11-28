@@ -787,3 +787,45 @@ use port 5433 and the project name `gw-fyp1`.
 
 **Next:** F4 — Docker and demo scripts (`start_fyp1.bat`, `stop_fyp1.bat`, `docs/demo-guide.md`, cold-start test,
 tag `fyp1-release`).
+
+## F4 — Start and stop files, demo guide, cold-start test (28 November 2026)
+
+**Why:** The FYP-I demonstration must start and stop with a double-click, never meet the development version, and
+come with a script of what to show and say.
+
+**What was done:**
+1. `start_fyp1.bat`: from its own folder, runs `scripts/start_demo.py`: starts the database container and waits
+   until it is ready, builds the database if it lacks the newest results, builds the website, starts the API (8001)
+   and the website (4174), opens the browser. A missing Python setup is explained in the window.
+2. `stop_fyp1.bat`: runs `scripts/start_demo.py --stop` (new): stops whatever Python or Node program listens on the
+   API's and the website's ports (from `core/config.py`), wherever it was started, then `docker compose down`, which
+   removes the container and keeps the data volume `gw-fyp1_db_data`.
+3. `docs/demo-guide.md`: the demo-day checklist, a 15-minute script (what to click, what to say, with the figures on
+   the screens), 20 likely questions with short answers, what the two files do, what to do if something goes wrong;
+   10 screenshots in `docs/figures/demo/`.
+4. Tests: `--stop`'s parts (which processes it finds, which it ends, that the data volume stays) and the two files
+   and the database settings (`tests/test_start_demo.py`).
+5. Cold-start test with the development version: its stop file, then `start_fyp1.bat`; later `stop_fyp1.bat`, then
+   its start file.
+
+**Commands to reproduce:** double-click `start_fyp1.bat` and `stop_fyp1.bat`, or
+`.\.venv\Scripts\python.exe -m scripts.start_demo` and `... --stop`; `.\.venv\Scripts\python.exe -m pytest`.
+
+**Results:**
+- Cold-start test passed: after the development version's stop file, `start_fyp1.bat` had the dashboard answering in about 7 seconds (its database already built) with only `gw-fyp1-db` in Docker; `stop_fyp1.bat` stopped the API and the website and removed the container, keeping the volume; the development version then started again from its own kept data.
+- 450 tests pass (7 new), run with the dashboard started by `start_fyp1.bat`; vulture clean.
+
+**Decisions:**
+| Decision | Reason | Alternative considered |
+|---|---|---|
+| Stopping in Python (`start_demo.py --stop`), the ports read from `core/config.py` | Every constant is defined once; the parts can be tested | A PowerShell line in the stop file with the port numbers typed again |
+| Only Python and Node programs on the two ports are stopped | Nothing else that happens to use a port is ever ended | Stop any program on those ports |
+| `docker compose down` without `-v` | The container goes, the data stay, so the next start takes seconds | `docker compose stop`, which leaves the container behind |
+| The tag `fyp1-release` after the project owner's own test | The tag then marks the version actually checked | Tag before the test, as the split plan lists |
+
+**Removed / changed:** `README.md` and `CLAUDE.md` name the two files and the guide.
+
+**Problems met and how they were solved:** none.
+
+**Next:** the project owner tests it from a cold start; then the tag `fyp1-release`. From then on this folder only
+gets fixes the project owner asks for.

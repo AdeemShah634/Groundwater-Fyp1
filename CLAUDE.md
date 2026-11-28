@@ -184,17 +184,18 @@ MyProject_Water_FYP1/
 ├── CLAUDE.md, PROGRESS.md, README.md
 ├── .env.example               # template for .env (the real .env is git-ignored)
 ├── docker-compose.yml         # the database only: project gw-fyp1, port 5433, volume gw-fyp1_db_data
+├── start_fyp1.bat, stop_fyp1.bat  # double-click: start / stop the FYP-I dashboard (step F4)
 ├── requirements.txt, pytest.ini
 ├── earthengine/               # extract_balochistan_gee_v3_latest.js
 ├── data/raw/                  # raw files + CHECKSUMS.txt, never edited; satellite_updates/2026-09/; pbs_sources/
 ├── data/processed/            # cleaned data, demand, saved backtest and forecasts
 ├── core/                      # config, db, clean, analysis, forecast, evaluate, model_choice, dataset, stress,
 │                              # risk_index, plots
-├── scripts/                   # prepare_demand_data, update_satellite_data, run_pipeline, start_demo
+├── scripts/                   # prepare_demand_data, update_satellite_data, run_pipeline, start_demo (--stop)
 ├── api/                       # main.py (addresses, cache), schemas.py (answer shapes, /docs)
 ├── web/                       # React: src/App.jsx, pages/ (four pages), components/, styles.css
 ├── tests/                     # pytest tests; test_fyp1_scope.py guards the FYP-I scope
-└── docs/                      # PROCESS.md, parts/, learn/, reports/, figures/, the proposal
+└── docs/                      # PROCESS.md, demo-guide.md, parts/, learn/, reports/, figures/ (demo/), the proposal
 ```
 
 ---
@@ -242,7 +243,7 @@ obsolete references.
 |---|---|---|
 | 0–7 | Audit; data foundation; PostgreSQL + PostGIS; demand data; trends and evidence test; forecasting and validation; stress levels and risk index; one-command pipeline and updates | Done (history up to 20 November 2026) |
 | FYP-I version | Data to September 2026 with GAUL codes; ARIMA and Prophet with two yardsticks; the reliable horizon H; the read-only API for the four pages; the four pages | Done (27 November 2026) |
-| F4 | Docker and demo scripts: `start_fyp1.bat`, `stop_fyp1.bat`, `docs/demo-guide.md` (a 15-minute demo and examiners' questions), a cold-start test, tag `fyp1-release` | Next |
+| F4 | Docker and demo scripts: `start_fyp1.bat`, `stop_fyp1.bat`, `docs/demo-guide.md` (a 15-minute demo and examiners' questions), a cold-start test, tag `fyp1-release` | Built (28 November 2026); the project owner tests it, then the tag |
 
 After the tag `fyp1-release`: only fixes the project owner asks for.
 

@@ -51,6 +51,9 @@ Needs Docker Desktop, Python 3.11 and Node.js (LTS). From the project folder, in
 5. Start the API and the dashboard and open the browser: `.\.venv\Scripts\python.exe -m scripts.start_demo`
    (the dashboard is at http://localhost:4174, the API's documentation at http://127.0.0.1:8001/docs)
 
+After the first time, double-click **`start_fyp1.bat`** to start everything and **`stop_fyp1.bat`** to stop it
+(the database's data stays). `docs/demo-guide.md` is a 15-minute walk through the dashboard.
+
 Run the tests with `.\.venv\Scripts\python.exe -m pytest`.
 
 ## Reading the results honestly

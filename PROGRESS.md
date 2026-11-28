@@ -1,6 +1,6 @@
 # Progress — FYP-I version
 
-Last updated: 27 November 2026
+Last updated: 28 November 2026
 
 ## Roadmap status
 
@@ -15,7 +15,7 @@ Last updated: 27 November 2026
 | 6 | Stress levels & composite risk index | Done (16 Nov 2026). In this version they stay in the background: reports only, no page |
 | 7 | One-command pipeline & updates | Done (20 Nov 2026) |
 | FYP-I version | Data to Sep 2026 with GAUL codes; ARIMA and Prophet with two yardsticks; the reliable horizon H; the read-only API for the four pages; the four pages; own Docker database | Done (27 Nov 2026). Pushed to the private GitHub repository after the project owner confirmed the address (`main` only) |
-| F4 | Docker and demo scripts: `start_fyp1.bat`, `stop_fyp1.bat`, `docs/demo-guide.md`, cold-start test, tag `fyp1-release` | **Next** |
+| F4 | Docker and demo scripts: `start_fyp1.bat`, `stop_fyp1.bat`, `docs/demo-guide.md`, cold-start test, tag `fyp1-release` | Built (28 Nov 2026): cold-start test passed, 450 tests pass. **Waiting for the project owner's own test**, then the tag `fyp1-release` |
 
 ## Environment
 
@@ -29,8 +29,9 @@ Last updated: 27 November 2026
 - Everything from the raw files: `.\.venv\Scripts\python.exe -m scripts.run_pipeline` (about 30 s when the
   forecasts are unchanged); `--fresh` refits every model too (about 3 minutes).
 - Changing `core/evaluate.py` or `core/forecast.py` changes the forecast fingerprint, so the next run refits.
-- The dashboard: `.\.venv\Scripts\python.exe -m scripts.start_demo` starts the API (port 8001) and the website
-  (port 4174) and opens the browser.
+- The dashboard: double-click `start_fyp1.bat` (or `.\.venv\Scripts\python.exe -m scripts.start_demo`): the
+  database, the API (port 8001) and the website (port 4174), then the browser. `stop_fyp1.bat` (or `--stop`)
+  stops them and removes the database container; its data stay. The demo: `docs/demo-guide.md`.
 - Tests: `.\.venv\Scripts\python.exe -m pytest`. The browser tests drive the installed Microsoft Edge.
 - Memory: the forecasting step uses 3 workers (`FORECAST_WORKERS`); 6 used enough memory to crash Docker Desktop.
 - Satellite updates: `.\.venv\Scripts\python.exe -m scripts.update_satellite_data --check` compares only. Needs,
@@ -56,4 +57,4 @@ Last updated: 27 November 2026
 | Prophet reacts to tiny input changes | Final report | A 13th-decimal input change moved Prophet's backtest forecasts in Gwadar by up to 0.46 mm (ARIMA: under 0.001 mm). One sentence in the limitations. |
 | Prophet 1.5.0 and pandas 4 | Whenever packages are upgraded | Prophet 1.5.0 uses a pandas option that pandas 4 removes. Keep pandas at 3.x. `pytest.ini` hides the one deprecation message. |
 | Starlette asks for `httpx2` | Whenever packages are upgraded | `httpx` still works; `pytest.ini` hides the one warning. Switching needs the project owner's approval of a new library. |
-| `/docs` needs internet | Demo guide (F4) | FastAPI's documentation page loads its look from the internet; the API itself works offline. |
+| `/docs` needs internet | Written in the demo guide | FastAPI's documentation page loads its look from the internet; the API itself works offline. |

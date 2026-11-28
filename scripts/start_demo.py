@@ -1,9 +1,11 @@
 """One command to start the dashboard for a demonstration (step A5): the database, the API and the website, then the
-browser. Run from the project root:  .\\.venv\\Scripts\\python.exe -m scripts.start_demo
-Ctrl+C stops what this command started; anything that was already running is left running. The browser tests
-(tests/conftest.py) use the same functions to build and start the website.
+browser. Run from the project root:  .\\.venv\\Scripts\\python.exe -m scripts.start_demo   (or double-click
+start_fyp1.bat). Ctrl+C stops what this command started; anything that was already running is left running. The
+browser tests (tests/conftest.py) use the same functions to build and start the website.
 
 --check starts everything, confirms that it answers, and stops again. --no-browser leaves the browser closed.
+--stop (or double-click stop_fyp1.bat, step F4) stops the API and the website wherever they were started, then
+removes the database container. Its data volume stays, so the next start is quick.
 """
 
 import argparse
@@ -25,6 +27,8 @@ WEB_DIR = config.PROJECT_ROOT / "web"
 VITE = WEB_DIR / "node_modules" / "vite" / "bin" / "vite.js"
 API_URL = f"http://127.0.0.1:{config.API_PORT}"
 WEB_URL = f"http://localhost:{config.WEB_PORT}"
+# --stop ends only these programs on the two ports: the API runs in Python, the website in Node
+SERVER_PROGRAMS = ("python.exe", "node.exe")
 
 
 class DemoError(Exception):
@@ -138,6 +142,61 @@ def stop(processes):
             process.kill()
 
 
+def listening_processes(netstat_text, ports):
+    """Take the text of `netstat -ano` and some ports; return the ids of the processes listening on those ports.
+
+    A listening line's foreign address is 0.0.0.0:0 (or [::]:0), so the State column, worded in the computer's own
+    language, is not needed.
+    """
+    found = set()
+    for line in netstat_text.splitlines():
+        parts = line.split()
+        if len(parts) == 5 and parts[0] == "TCP" and parts[2] in ("0.0.0.0:0", "[::]:0"):
+            port = parts[1].rsplit(":", 1)[-1]
+            if port.isdigit() and int(port) in ports:
+                found.add(int(parts[4]))
+    return found
+
+
+def program_name(process_id):
+    """Take a process id; return its program's file name in lower case, such as 'node.exe', or '' if it has ended."""
+    listing = subprocess.run(["tasklist", "/FI", f"PID eq {process_id}", "/FO", "CSV", "/NH"],
+                             capture_output=True, text=True).stdout.strip()
+    return listing.split('","')[0].strip('"').lower() if listing.startswith('"') else ""
+
+
+def stop_servers():
+    """Stop the API and the website wherever they were started (this command, the tests or by hand): the programs
+    listening on API_PORT and WEB_PORT, if they are Python or Node. Return the ids of the processes stopped."""
+    netstat = subprocess.run(["netstat", "-ano"], capture_output=True, text=True).stdout
+    stopped = []
+    for process_id in sorted(listening_processes(netstat, (config.API_PORT, config.WEB_PORT))):
+        name = program_name(process_id)
+        if name in SERVER_PROGRAMS:
+            subprocess.run(["taskkill", "/PID", str(process_id), "/T", "/F"], capture_output=True)
+            logger.info("Stopped %s (process %s).", name, process_id)
+            stopped.append(process_id)
+        elif name:
+            logger.warning("Left %s (process %s) running: it is not the API or the website.", name, process_id)
+    return stopped
+
+
+def stop_database():
+    """Remove the database container. Its data volume stays (no -v), so the next start is quick."""
+    docker = program("docker", "Install Docker Desktop, open it and wait for 'Engine running'.")
+    if subprocess.run([docker, "compose", "down"], cwd=config.PROJECT_ROOT).returncode != 0:
+        raise DemoError("Docker could not stop the database: open Docker Desktop, wait for 'Engine running', then "
+                        "run this again.")
+
+
+def stop_everything():
+    """Stop the API and the website, then remove the database container; its data stays."""
+    if not stop_servers():
+        logger.info("The API and the website were not running.")
+    stop_database()
+    logger.info("Everything is stopped. The database's data is kept, so the next start is quick.")
+
+
 def main(check=False, open_browser=True):
     """Start everything the demonstration needs; with check, confirm it answers and stop again."""
     started = []
@@ -168,10 +227,15 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Start the database, the API and the website for a demonstration.")
     parser.add_argument("--check", action="store_true", help="start everything, confirm it answers, then stop")
     parser.add_argument("--no-browser", action="store_true", help="do not open the browser")
+    parser.add_argument("--stop", action="store_true",
+                        help="stop the API and the website, then remove the database container (its data stays)")
     arguments = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     try:
-        main(check=arguments.check, open_browser=not arguments.no_browser)
+        if arguments.stop:
+            stop_everything()
+        else:
+            main(check=arguments.check, open_browser=not arguments.no_browser)
     except DemoError as error:
         logger.error("%s", error)
         sys.exit(1)
