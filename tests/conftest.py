@@ -1,9 +1,4 @@
-"""Fixtures shared by the website's browser tests (tests/test_web_*.py).
-
-Playwright drives the installed Microsoft Edge without a window. The website is built first, as the demonstration
-does (step A5); the API and the website are started only if they are not running already, and what was started is
-stopped at the end of the test run. On a computer without Edge or Node.js the browser tests are skipped and say why.
-"""
+"""Fixtures for the website's browser tests: Playwright drives the installed Microsoft Edge without a window."""
 
 import pytest
 from playwright.sync_api import Error as PlaywrightError

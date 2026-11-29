@@ -1,6 +1,4 @@
-"""What the website's Dataset Explorer and Overview show for each district, worked out from the stored tables only: the newest year against the long-term average, the trend line, the floor, how complete the data are, and the
-demand figures with what they mean. Nothing is fitted here; the API keeps the answer until the pipeline runs again.
-"""
+"""What the Dataset Explorer and the Overview show for each district, worked out from the stored tables only."""
 
 import numpy as np
 import pandas as pd
@@ -19,12 +17,7 @@ def number_or_none(value):
 
 
 def trend_line(values, slope_per_year):
-    """Take one district's values in month order (gaps kept as NaN) and its Sen's slope (mm per year); return the trend
-    line's value at the first and at the last month.
-
-    It is the line pymannkendall's Seasonal Mann-Kendall test gives: the stored slope, through the median value at the
-    median month of the record (the library's own intercept formula, so the line needs no new fit).
-    """
+    """Take one district's values in month order and its Sen's slope; return the trend line's first and last values."""
     present = np.flatnonzero(~np.isnan(values))
     start = np.nanmedian(values) - np.median(present) / config.MONTHS_PER_YEAR * slope_per_year
     return start, start + slope_per_year * (len(values) - 1) / config.MONTHS_PER_YEAR
@@ -46,23 +39,18 @@ def demand_notes(row):
 
 
 def past_years(values, year_end_month):
-    """Take a district's real values in month order and a calendar month (1 to 12); return the average of every
-    whole 12-month period of the record that ends in that calendar month (June to May for 5), oldest first."""
+    """Take a district's real values and a calendar month; return the average of each whole year that ends in it."""
     means = values.rolling(config.MONTHS_PER_YEAR).mean()
     return means[(means.index.month == year_end_month) & means.notna().to_numpy()].to_numpy()
 
 
 def latest_and_long_term(values):
-    """Take a district's real values in month order, indexed by month (monthly periods); return the average of its
-    newest 12 months and its long-term average: the average of every whole 12-month period of the record that ends in
-    the same calendar month (past_years), the newest one included."""
+    """Take a district's real values by month; return its newest 12-month average and its long-term average."""
     return values.iloc[-config.MONTHS_PER_YEAR:].mean(), past_years(values, values.index[-1].month).mean()
 
 
 def district_rows(groundwater, rainfall, trends, demand, districts):
-    """Take the stored tables (db.read_monthly of both monthly tables, db.read_trends, db.read_demand) and the district
-    list (db.read_district_list); return the Dataset Explorer's answer: the months compared, how many districts are
-    below their long-term average, and one dict per district in district_id order."""
+    """Take the stored tables and the district list; return the Dataset Explorer's answer, one dict per district."""
     matrix = analysis.monthly_matrix(groundwater, "gws_mm")
     newest = matrix.columns[-1]
     lowest = stress.lowest_values(groundwater)
@@ -125,8 +113,7 @@ def district_rows(groundwater, rainfall, trends, demand, districts):
 
 
 def monthly_csv(groundwater, rainfall, districts):
-    """Take the two stored monthly tables and the district list; return every district's months as CSV text, one row
-    per district and month: the cleaned dataset (MONTHLY_COLUMNS)."""
+    """Take the two stored monthly tables and the district list; return the cleaned monthly dataset as CSV text."""
     names = pd.DataFrame(districts)[["district_id", "name"]].rename(columns={"name": "district"})
     table = (groundwater.rename(columns={"quality_flag": "gws_flag"})
              .merge(rainfall.rename(columns={"quality_flag": "rain_flag"}), on=["district_id", "month"])
@@ -137,8 +124,7 @@ def monthly_csv(groundwater, rainfall, districts):
 
 
 def demand_csv(demand, districts):
-    """Take the stored demand table and the district list; return the demand figures as CSV text, one row per district
-    (DEMAND_COLUMNS)."""
+    """Take the stored demand table and the district list; return the demand figures as CSV text."""
     names = pd.DataFrame(districts)[["district_id", "name"]].rename(columns={"name": "district"})
     table = demand.merge(names, on="district_id").sort_values("district_id")
     return table[DEMAND_COLUMNS].to_csv(index=False, lineterminator="\n")

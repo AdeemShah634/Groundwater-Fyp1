@@ -1,7 +1,4 @@
-"""Tests for core/analysis.py and core/plots.py. No database is needed here.
-
-The expected numbers are worked out by hand, or by plain Python that shares no code with the analysis.
-"""
+"""Tests for core/analysis.py and core/plots.py, against numbers worked out by hand. No database is needed."""
 
 import csv
 import itertools
@@ -17,7 +14,7 @@ from core import analysis, clean, config, plots
 
 # A made-up yearly cycle, so a test can prove that the cycle itself is never mistaken for a trend
 YEARLY_CYCLE = [5, 9, 2, 7, 1, 8, 3, 6, 4, 0, 10, 11]
-MONTHS_IN_RECORD = len(clean.expected_months())  # The real record (284 months from step A4); also the made-up series
+MONTHS_IN_RECORD = len(clean.expected_months())  # The real record (284 months); also the made-up series
 PNG_SIGNATURE = b"\x89PNG"
 
 
@@ -54,10 +51,7 @@ def p_value_by_hand(s, variance):
 
 
 def seasonal_test_by_hand(points):
-    """Take (year, calendar month, value) points; return the Seasonal Mann-Kendall slope and p-value.
-
-    Every pair of the same calendar month counts once, and no month is left out.
-    """
+    """Take (year, calendar month, value) points; return the Seasonal Mann-Kendall slope and p-value."""
     by_month = defaultdict(list)
     for year, month, value in points:
         by_month[month].append((year, value))
@@ -72,8 +66,7 @@ def seasonal_test_by_hand(points):
 
 
 def whole_year_totals_by_hand(points):
-    """Take one district's (year, calendar month, value) points, every month in order; return the totals of the whole
-    12-month windows that end in the newest month (June to May while the data end in May), oldest first."""
+    """Take one district's (year, calendar month, value) points; return the totals of its whole 12-month windows."""
     values = [value for _, _, value in points]
     values = values[len(values) % 12:]  # The part-year at the start makes no whole window
     return [sum(values[start:start + 12]) for start in range(0, len(values), 12)]
@@ -124,8 +117,6 @@ def report(run_folder):
     return (run_folder / "report.md").read_text(encoding="utf-8")
 
 
-# --- Arranging the data ---
-
 def test_matrix_sorts_months_even_if_rows_are_shuffled():
     table = monthly_table([1, 2, 3, 4]).iloc[[2, 0, 3, 1]]
     assert analysis.monthly_matrix(table, "gws_mm").iloc[0].tolist() == [1, 2, 3, 4]
@@ -154,8 +145,6 @@ def test_twelve_month_totals_match_a_sum_by_hand(tables, district_id):
     found = analysis.twelve_month_totals(tables["rainfall"]).loc[district_id]
     assert found.tolist() == pytest.approx(expected)
 
-
-# --- Trends ---
 
 @pytest.mark.parametrize("mm_per_year, expected_trend", [(3.0, "increasing"), (-2.0, "decreasing")])
 def test_steady_change_gives_exactly_that_slope_per_year_not_per_month(mm_per_year, expected_trend):
@@ -238,8 +227,6 @@ def test_gap_free_slope_ignores_the_gap_months():
     assert row["slope_without_gap_months"] == pytest.approx(1.0)
 
 
-# --- Rainfall deficit ---
-
 @pytest.mark.parametrize("totals, expected", [
     ([10, 30, 40, 20], 37.5),  # Beats 1 of 4, ties itself: (25 + 50) / 2
     ([30, 40, 20, 10], 12.5),  # Driest on record: (0 + 25) / 2
@@ -280,13 +267,8 @@ def test_real_deficit_matches_a_calculation_by_hand(tables):
         assert deficit.loc[district_id, "percentile"] == pytest.approx(expected)
 
 
-# --- Evidence test ---
-
 def test_spearman_row_by_hand():
-    """Rank differences 1, 1, 1, 1, 0: rho = 1 - 6 x 4 / (5 x 24) = 0.8. t = 2.309 on 3 degrees of freedom: p = 0.104.
-
-    The p-value uses the same t-distribution approximation that SciPy documents for this test.
-    """
+    """Rank differences 1, 1, 1, 1, 0: rho = 1 - 6 x 4 / (5 x 24) = 0.8, and t = 2.309 on 3 df gives p = 0.104."""
     row = analysis.spearman_row("made_up", [1, 2, 3, 4, 5], [2, 1, 4, 3, 5])
     assert row["spearman_rho"] == pytest.approx(0.8)
     assert row["p_value"] == pytest.approx(0.104, abs=0.001)
@@ -320,7 +302,7 @@ def test_real_rho_matches_pandas_own_calculation(tables, test_name, x_column):
 
 def test_inputs_join_the_right_values_to_the_right_districts(tables):
     inputs = tables["inputs"].set_index("district")
-    # Figures read from demand_by_district.csv and the part-03 record by eye
+    # Figures read by eye from demand_by_district.csv
     assert inputs.loc["Killa Abdullah", "tubewells_per_100_km2"] == 595.59
     assert inputs.loc["Quetta", "pop_density_per_km2"] == 691.61
     # Balochistan runs from about 25 degrees north at the coast to about 32 at Zhob
@@ -352,8 +334,8 @@ def test_evidence_rows_are_sorted_as_the_database_returns_them(tables):
     assert evidence.equals(evidence.sort_values(["test_name", "excludes_boundary_mismatch"], ignore_index=True))
 
 
-# The recorded results, by the newest month of the files in use: Part 4 on the v2 files, step A4 on the update to
-# 2026-09. If the method changes by accident, the test fails; a new data update adds its own record.
+# The recorded results, by the newest month of the files in use: the v2 files (2026-05) and the update to 2026-09.
+# If the method changes by accident, the test fails; a new data update adds its own record.
 RECORDED_RESULTS = {
     "2026-05": {
         "evidence": [(config.TEST_TUBEWELLS, False, -0.447, 0.0071), (config.TEST_TUBEWELLS, True, -0.420, 0.0291),
@@ -383,7 +365,7 @@ RECORDED_RESULTS = {
 
 
 def test_results_recorded_for_the_current_data(tables):
-    """These numbers are the recorded result of Part 4. If the method changes by accident, this fails."""
+    """These numbers are the recorded results; if the method changes by accident, this fails."""
     evidence = tables["evidence"]
     recorded = RECORDED_RESULTS[config.LAST_MONTH]
     for test_name, excludes, rho, p_value in recorded["evidence"]:
@@ -394,8 +376,6 @@ def test_results_recorded_for_the_current_data(tables):
     assert analysis.count_trends(tables["trends"], config.VARIABLE_RAINFALL_ANNUAL) == recorded["rainfall_labels"]
     assert int((tables["checks"]["corrected_p_value"] < config.SIGNIFICANCE_LEVEL).sum()) == recorded["corrected"]
 
-
-# --- The wording rule ---
 
 @pytest.mark.parametrize("arguments, allowed", [
     ({}, True),  # Test 1 significant and negative, test 3 not significant
@@ -444,8 +424,6 @@ def test_p_values_are_never_shown_as_zero(p_value, shown):
     assert analysis.format_p(p_value) == shown
 
 
-# --- Report ---
-
 def test_saved_report_is_exactly_what_the_code_produces(run_folder):
     assert (run_folder / "report.md").read_bytes() == config.TREND_REPORT.read_bytes()
 
@@ -491,8 +469,6 @@ def test_largest_district_constant_matches_the_demand_file():
     assert round(areas.max()) == config.LARGEST_DISTRICT_AREA_KM2
     assert config.LARGEST_DISTRICT_AREA_KM2 < config.GRACE_MEANINGFUL_AREA_KM2
 
-
-# --- Charts ---
 
 @pytest.mark.parametrize("chart", analysis.EVIDENCE_CHARTS, ids=lambda chart: chart["file"])
 def test_chart_has_title_units_and_source_line(tables, chart):

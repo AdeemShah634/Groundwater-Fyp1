@@ -1,5 +1,4 @@
-"""The shape of every answer the API gives. FastAPI checks each answer against these and uses them to write the
-automatic documentation at /docs. Months are always 'YYYY-MM' text; groundwater is stored water in mm."""
+"""The shape of every answer the API gives; FastAPI checks each answer against these and lists them on /docs."""
 
 from datetime import datetime
 
@@ -99,7 +98,7 @@ class ForecastSeries(BaseModel):
 class ModelScore(BaseModel):
     model: str
     score_mm: float = Field(description="RMSE in each district over every forecast of the group, averaged over "
-                                        "the districts (Part 5's score)")
+                                        "the districts")
     district_wins: int = Field(description="Districts where this model has the lowest RMSE")
 
 

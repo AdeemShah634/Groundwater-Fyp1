@@ -1,9 +1,4 @@
-"""The backtest: how accurate would each forecasting method have been in the past?
-
-Run from the project root: python -m core.evaluate
-This chooses each model's setting, measures accuracy, makes the final forecasts, then writes the result files,
-the accuracy report and its charts. python -m core.db stores the results in the database.
-"""
+"""The backtest: how accurate each forecasting method would have been in the past."""
 
 import argparse
 import datetime
@@ -30,19 +25,13 @@ COVERAGE_CHART = "part-05-band-coverage.png"
 EXAMPLE_CHART = "part-05-example-forecast.png"
 
 
-# --- Cut-off points ---
-
 def to_periods(months):
     """Take months as 'YYYY-MM' text; return them as monthly periods, which can be compared and counted."""
     return [pd.Period(month, freq="M") for month in months]
 
 
 def check_cutoffs(months):
-    """Take the months in the data; stop if the cut-off points would break the no-leakage rule or pass the data's end.
-
-    Every tuning forecast must end before the first reporting forecast begins, so no month helps both to
-    choose a setting and to report accuracy. Every forecast also needs real months to be compared with.
-    """
+    """Take the months in the data; stop if the cut-offs would break the no-leakage rule or pass the data's end."""
     horizon = config.FORECAST_HORIZON_MONTHS
     tuning = to_periods(config.TUNING_ORIGINS)
     reporting = to_periods(config.REPORTING_ORIGINS)
@@ -67,14 +56,8 @@ def horizon_year(horizon_month):
     return (horizon_month - 1) // config.MONTHS_PER_YEAR + 1
 
 
-# --- The backtest ---
-
 def backtest_district(district_id, values, origins, candidates):
-    """Take one district's values, the cut-off months and the settings to try; return one row per forecast month.
-
-    At each cut-off a model sees only the months up to it, forecasts the months after it, and each forecast is put
-    beside what really happened.
-    """
+    """Take one district's values, the cut-off months and the settings to try; return one row per forecast month."""
     tables = []
     for origin in to_periods(origins):
         history = values.loc[:origin]
@@ -90,11 +73,7 @@ def backtest_district(district_id, values, origins, candidates):
 
 
 def error_summary(rows, keys):
-    """Take backtest rows and the columns to group by; return each group's RMSE, MAE and band coverage.
-
-    RMSE and MAE are both the typical size of a miss in mm; RMSE counts large misses more heavily.
-    Coverage is the share of real values that fell inside the band, and stays empty for a model with no band.
-    """
+    """Take backtest rows and the columns to group by; return each group's RMSE, MAE and band coverage."""
     error = rows["predicted_mm"] - rows["actual_mm"]
     inside_band = rows["actual_mm"].between(rows["lower_mm"], rows["upper_mm"]).astype(float)
     measured = rows.assign(squared_error=error ** 2, absolute_error=error.abs(),
@@ -107,20 +86,13 @@ def error_summary(rows, keys):
 
 
 def marked_fits(rows, keys):
-    """Take forecast rows and the columns to group by; return how many fits per group did not go the standard way.
-
-    Every fit gives one row per horizon month, and all of a fit's rows carry the same mark.
-    """
+    """Take forecast rows and the columns to group by; return how many fits per group did not go the standard way."""
     marked_rows = (~rows["clean_fit"]).groupby([rows[key] for key in keys], sort=False).sum()
     return (marked_rows // config.FORECAST_HORIZON_MONTHS).astype(int).rename("marked_fits")
 
 
 def tuning_table(tuning_rows):
-    """Take the tuning rows of every candidate; return one row per candidate with its average error.
-
-    A candidate's score is its RMSE in each district over every tuning forecast, averaged over the
-    districts, so every district counts the same. The lowest score of each model is marked as chosen.
-    """
+    """Take the tuning rows of every candidate; return one row per candidate with its average error."""
     candidate = ["model", "setting"]
     per_district = error_summary(tuning_rows, [*candidate, "district_id"])
     table = pd.concat([per_district.groupby(candidate, sort=False)["rmse_mm"].mean().rename("mean_rmse_mm"),
@@ -144,11 +116,7 @@ def keep_chosen(tuning_rows, table):
 
 
 def accuracy_rows(backtest):
-    """Take the backtest rows; return RMSE, MAE and coverage per district, model and horizon year, sorted.
-
-    Rows from tuning cut-offs are kept apart and marked: those cut-offs chose the settings, so their
-    accuracy is not a fair measure and is never the one reported.
-    """
+    """Take the backtest rows; return RMSE, MAE and coverage per district, model and horizon year, sorted."""
     marked = backtest.assign(horizon_year=horizon_year(backtest["horizon_month"]),
                              used_for_tuning=from_tuning_cutoff(backtest))
     rows = error_summary(marked, ["district_id", "model", "horizon_year", "used_for_tuning"])
@@ -157,14 +125,9 @@ def accuracy_rows(backtest):
 
 
 def below_floor(rows, column, lowest):
-    """Take forecast rows and each district's lowest real value; return True where a forecast is under it.
-
-    Any amount under counts. Such forecasts are flagged for the map and the report, and are never changed.
-    """
+    """Take forecast rows and each district's lowest real value; return True where a forecast is under it."""
     return rows[column] < rows["district_id"].map(lowest)
 
-
-# --- What the results show ---
 
 def label(model):
     """Take a model's stored name; return the name shown to readers."""
@@ -190,11 +153,7 @@ def reported_rows(backtest):
 
 
 def middle_district(accuracy, measure):
-    """Take the accuracy rows and a measure; return the middle district's value per horizon year and model.
-
-    Only reporting cut-offs count. The middle value (median) is used so that one unusual district cannot
-    set the headline figure.
-    """
+    """Take the accuracy rows and a measure; return the middle district's value per horizon year and model."""
     reported = accuracy[~accuracy["used_for_tuning"]]
     return reported.pivot_table(index="horizon_year", columns="model", values=measure, aggfunc="median")[MODELS]
 
@@ -218,10 +177,7 @@ def wins_by_year(accuracy):
 
 
 def band_coverage(reported):
-    """Take the reported rows; return the share of real values inside each band per horizon year (%).
-
-    One column per model that has a band. All districts and reporting cut-offs are counted together.
-    """
+    """Take the reported rows; return the share of real values inside each band per horizon year (%)."""
     banded = reported[reported["model"].isin(BAND_MODELS)]
     return error_summary(banded, ["horizon_year", "model"]).pivot(
         index="horizon_year", columns="model", values="coverage_pct")[BAND_MODELS].sort_index()
@@ -263,10 +219,7 @@ def without_gap_months(reported, groundwater):
 
 
 def accuracy_verdict(whole):
-    """Take each district's whole-horizon RMSE per model; return the one conclusion the numbers allow.
-
-    The sentence is about the model shown, whichever model that is and however it did.
-    """
+    """Take each district's whole-horizon RMSE per model; return the one conclusion the numbers allow."""
     counts = wins(whole)
     middle = whole.median()
     shown, naive = config.MODEL_SHOWN, config.MODEL_SEASONAL_NAIVE
@@ -303,11 +256,7 @@ def choice_check(tuning_errors):
 
 
 def coverage_verdict(coverage, name):
-    """Take one model's band coverage per horizon year and the model's name; return what it says about the band.
-
-    A year counts as falling short only when it is clearly below the promise: the reported forecasts
-    overlap, so a difference of a few points is no more than chance would give.
-    """
+    """Take one model's band coverage per horizon year and its name; return what it says about the band."""
     promised = config.FORECAST_INTERVAL_WIDTH * 100
     slack = config.BAND_COVERAGE_SLACK_POINTS
     short = [year for year, share in coverage.items() if share < promised - slack]
@@ -322,10 +271,7 @@ def coverage_verdict(coverage, name):
 
 
 def uncertainty_text(rmse, width, name):
-    """Take a model's typical error and its band width per horizon year; return how uncertainty grows, in words.
-
-    The report must say that uncertainty grows with time. It must also say so if the band fails to show it.
-    """
+    """Take a model's typical error and band width per horizon year; return how uncertainty grows, in words."""
     first, last = rmse.index[0], rmse.index[-1]
     error_growth = rmse[last] / rmse[first]
     text = (f"{name}'s typical error in year {last} is {error_growth:.1f} times its error in year {first}, so a "
@@ -338,8 +284,6 @@ def uncertainty_text(rmse, width, name):
                 "show how fast the uncertainty grows.")
     return f"{text} Its band widens with it: it is {widths}."
 
-
-# --- Report ---
 
 def month_text(month):
     """Take a month stored as its first day; return it as 'YYYY-MM' text."""
@@ -736,8 +680,6 @@ def write_report(combined_csv, backtest_csv, accuracy_csv, forecast_csv, run_fil
     return report
 
 
-# --- Skipping work that is already done ---
-
 def input_matrix(combined_csv=config.COMBINED_CSV):
     """Take the combined file; return the groundwater: one row per district and one column per month."""
     groundwater, _ = clean.split_combined(combined_csv)
@@ -745,12 +687,7 @@ def input_matrix(combined_csv=config.COMBINED_CSV):
 
 
 def input_fingerprint(matrix):
-    """Take every district's values; return one fingerprint of everything the results depend on.
-
-    That is the data, the settings, the versions of the two forecasting libraries, and the forecasting code
-    itself. If the fingerprint matches the one saved with the results, nothing has changed and the slow
-    fitting can be skipped.
-    """
+    """Take every district's values; return one fingerprint of everything the results depend on."""
     settings = (config.FORECAST_HORIZON_MONTHS, config.FORECAST_INTERVAL_WIDTH, config.FORECAST_MODELS,
                 config.TUNING_ORIGINS, config.REPORTING_ORIGINS, config.PROPHET_CHANGEPOINT_PRIOR_SCALES,
                 config.ARIMA_CANDIDATES, config.ARIMA_MAX_ITERATIONS, config.FORECAST_RANDOM_SEED)
@@ -768,16 +705,8 @@ def results_are_current(fingerprint, run_file, result_files):
     return json.loads(Path(run_file).read_text(encoding="utf-8"))["fingerprint"] == fingerprint
 
 
-# --- Run everything ---
-
 def compute_results(pool, matrix):
-    """Take a pool of workers and every district's values; return (backtest, accuracy, forecasts, tuning table).
-
-    1. Every candidate setting is tried on the tuning cut-offs, and the best one per model is chosen.
-    2. Only the chosen settings are run on the reporting cut-offs, which had no part in the choice.
-    3. The same chosen settings make the final forecast from the whole record. Each forecast that is under its
-       district's lowest real value is flagged; none is changed.
-    """
+    """Take a pool of workers and every district's values; return (backtest, accuracy, forecasts, tuning table)."""
     tuning_rows = forecast.map_districts(pool, backtest_district, matrix, config.TUNING_ORIGINS,
                                          forecast.CANDIDATES, label="Choosing settings")
     table = tuning_table(tuning_rows)

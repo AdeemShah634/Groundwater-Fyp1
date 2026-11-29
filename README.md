@@ -1,67 +1,70 @@
-# Groundwater Sustainability Monitoring & Forecasting System for Balochistan — FYP-I
+# Groundwater Sustainability Monitoring & Forecasting System for Balochistan
 
-A final-year project (BS Information Technology). This repository holds the **FYP-I version**: a cleaned,
-district-wise dataset of satellite groundwater, rainfall and water demand for the 35 mapped districts of
-Balochistan, and validated forecasts of groundwater storage 1 to 5 years ahead, shown in a React dashboard.
-
-## What FYP-I delivers (from the approved proposal)
-
-1. **Approved proposal, literature review and dataset discovery**: the sources below, and the dashboard's
-   About page.
-2. **Cleaned district-wise GRACE, rainfall and demand dataset**: February 2003 to September 2026, 284 months ×
-   35 districts. The dashboard's **Dataset Explorer** shows each district's record, its trend and data quality, and
-   offers the cleaned data as CSV downloads.
-3. **Validated ARIMA/Prophet forecasting models**: a rolling-origin backtest with a strict split (settings chosen
-   on the cut-offs 2009–2012, accuracy reported on the cut-offs 2017–2021 only), against two simple guesses.
-   The dashboard's **Model Comparison & Validation** page shows the result.
-
-The dashboard has four pages: Overview, Dataset Explorer, Model Comparison & Validation, and About & data sources.
-
-## FYP-II scope (Jan–Jul 2027)
-
-1. Interactive GIS dashboard with district risk map.
-2. Composite risk index and exportable PDF reports.
-3. Fully tested, deployed system and final report.
+A web-based system that joins satellite groundwater data, rainfall and water-demand figures into one cleaned,
+district-wise dataset for the 35 mapped districts of Balochistan, and forecasts each district's groundwater storage
+1 to 5 years ahead. Groundwater (NASA GLDAS-2.2 GRACE-DA) and rainfall (CHIRPS) are monthly values averaged over each
+district from February 2003 to September 2026; population and tubewell counts come from the Pakistan Bureau of
+Statistics. ARIMA and Prophet forecasts are checked with a rolling-origin backtest against two simple guesses, and the
+results are shown in a four-page React dashboard served by a read-only FastAPI service and a PostgreSQL + PostGIS
+database. Groundwater values are millimetres of water stored underground, averaged over a whole district, not the
+depth to the water table. This repository is the FYP-I version of a final-year project (BS Information Technology).
 
 ## Data sources
 
 | Data | Source |
 |---|---|
-| Groundwater storage (mm of stored water) | NASA GLDAS-2.2 CLSM GRACE-DA, via Google Earth Engine |
+| Groundwater storage (mm of stored water, monthly) | NASA GLDAS-2.2 CLSM GRACE-DA, via Google Earth Engine |
 | Rainfall (mm per month) | CHIRPS pentads, via Google Earth Engine |
-| District boundaries (35 districts) | FAO GAUL 2024, level 2 |
+| District boundaries (35 of the 42 districts; the 7 newest have no public boundaries yet) | FAO GAUL 2024, level 2 |
 | Population 2023 | PBS 7th Population & Housing Census 2023, Table 1 |
 | Tubewells 2024 | PBS Agricultural Census 2024, Balochistan Tables 8.11 and 8.12 |
 
-## How it is built
+## FYP-I deliverables
 
-Three tiers: a **React** dashboard (Chart.js graphs) → a read-only **FastAPI** service → **PostgreSQL + PostGIS**
-in Docker. All calculations are in plain Python (`core/`) and run once, in one pipeline command; the API and the
-dashboard only read the saved results.
+1. **Approved proposal, literature review and dataset discovery**: the data sources above, described on the
+   dashboard's About page.
+2. **Cleaned district-wise GRACE, rainfall and demand dataset**: 284 months × 35 districts. The **Dataset Explorer**
+   page shows each district's record, trend and data quality, and offers the cleaned data as CSV downloads.
+3. **Validated ARIMA/Prophet forecasting models**: a rolling-origin backtest with a strict split (settings chosen on
+   the 2009–2012 cut-offs, accuracy reported only on the 2017–2021 cut-offs), compared with two simple guesses. The
+   **Model Comparison & Validation** page shows the result.
 
-## Running it on Windows
+The dashboard has four pages: Overview, Dataset Explorer, Model Comparison & Validation, and About & data sources.
 
-Needs Docker Desktop, Python 3.11 and Node.js (LTS). From the project folder, in PowerShell:
+## How to run (Windows)
+
+Needs Docker Desktop (running), Python 3.11 and Node.js (LTS).
+
+The first time only, in PowerShell in the project folder:
 
 1. Copy `.env.example` to `.env` and replace `CHANGE_ME` (twice) with a long random password.
-2. Start the database (port 5433): `docker compose up -d --wait`
-3. Create the Python environment: `py -3.11 -m venv .venv`, then
+2. Create the Python environment: `py -3.11 -m venv .venv`, then
    `.\.venv\Scripts\python.exe -m pip install -r requirements.txt`
-4. Build the database from the raw files: `.\.venv\Scripts\python.exe -m scripts.run_pipeline`
-5. Start the API and the dashboard and open the browser: `.\.venv\Scripts\python.exe -m scripts.start_demo`
-   (the dashboard is at http://localhost:4174, the API's documentation at http://127.0.0.1:8001/docs)
+3. Start the database and fill it from the raw files: `docker compose up -d --wait`, then
+   `.\.venv\Scripts\python.exe -m scripts.run_pipeline`
 
-After the first time, double-click **`start_fyp1.bat`** to start everything and **`stop_fyp1.bat`** to stop it
-(the database's data stays). `docs/demo-guide.md` is a 15-minute walk through the dashboard.
+After that:
+
+- Double-click **`start_fyp1.bat`** to start the database, the API and the website. The dashboard opens at
+  http://localhost:4174, and the API's documentation is at http://127.0.0.1:8001/docs.
+- Double-click **`stop_fyp1.bat`** to stop everything. The database keeps its data.
 
 Run the tests with `.\.venv\Scripts\python.exe -m pytest`.
 
-## Reading the results honestly
+## Folder structure
 
-- Groundwater values are the **amount of water stored underground, in mm**, not the depth to the water table.
-- Every value is an **average over a whole district** (satellite cells about 28 km across), not a well measurement.
-- Patterns are described as **consistent with** over-extraction, never as caused by it.
-- Population and tubewells are single snapshots (2023 and 2024), not yearly series.
-- 35 of Balochistan's 42 districts are covered: the 7 newest have no public boundaries yet.
-- Forecasts beyond the first months move toward a normal year: wet and dry years cannot be foreseen, so the 80%
-  range matters more than the line.
+```
+api/                  read-only FastAPI service: the addresses and the shape of every answer
+core/                 all calculations in plain Python: cleaning, trends, forecasting, backtest, database access
+scripts/              commands: run_pipeline, prepare_demand_data, update_satellite_data, start_demo
+web/                  React dashboard (Vite, Chart.js)
+tests/                pytest tests
+earthengine/          Google Earth Engine script that extracts the satellite data
+data/raw/             raw satellite, boundary and PBS files with checksums, never edited
+data/processed/       cleaned and joined files made by the pipeline
+docs/reports/         written reports: data quality, trends, forecast accuracy, the satellite update and more
+docs/figures/         charts and maps from the reports, and screenshots of the dashboard
+docker-compose.yml    the PostgreSQL + PostGIS database
+start_fyp1.bat        starts the database, the API and the dashboard
+stop_fyp1.bat         stops them
+```

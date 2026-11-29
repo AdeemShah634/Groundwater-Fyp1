@@ -1,9 +1,4 @@
-"""The composite risk index: one score per district, ranking the districts by how urgently their groundwater needs
-attention. No database code here.
-
-Run from the project root: python -m core.risk_index
-This writes the risk-index report and its charts. python -m core.db stores the index in the database.
-"""
+"""The composite risk index: one score per district, ranking districts by how urgently they need attention."""
 
 import logging
 import time
@@ -26,14 +21,8 @@ MARKS = {
 }
 
 
-# --- Scores ---
-
 def percent_rank(values):
-    """Take one value per district, where a higher value is worse; return each district's score from 0 to 100.
-
-    The worst district scores 100 and the best 0: (rank - 1) / (districts - 1) x 100. Tied districts share their
-    average rank. Only the order of the values counts, not how far apart they are.
-    """
+    """Take one value per district, where a higher value is worse; return each district's score from 0 to 100."""
     return (values.rank(method="average") - 1) / (len(values) - 1) * 100
 
 
@@ -46,17 +35,14 @@ def component_scores(trends, deficit, demand_rows):
         # A more negative slope is a faster fall and a lower percentile a drier year: both are worse, hence the minus
         config.RISK_DEPLETION: percent_rank(-slope),
         config.RISK_RAINFALL_DEFICIT: percent_rank(-rainfall_percentile),
-        # The mean of two percent ranks, as CLAUDE.md defines it. It is not ranked again.
+        # The mean of two percent ranks; it is not ranked again.
         config.RISK_EXTRACTION: (percent_rank(demand["tubewells_per_100_km2"])
                                  + percent_rank(demand["pop_density_per_km2"])) / 2,
     }).rename_axis("district_id")
 
 
 def composite_scores(scores, weights=config.RISK_WEIGHTS):
-    """Take the three scores per district and a weight for each; return each district's weighted average.
-
-    It is rounded to config.RISK_SCORE_DECIMALS, so districts that are equal on paper stay equal and share a rank.
-    """
+    """Take the three scores per district and a weight for each; return each district's weighted average, rounded."""
     weighted = sum(scores[component] * weight for component, weight in weights.items()) / sum(weights.values())
     return weighted.round(config.RISK_SCORE_DECIMALS)
 
@@ -67,11 +53,7 @@ def ranks(composite):
 
 
 def build_risk_rows(trends, deficit, demand_rows, as_of_month):
-    """Take the trend, rainfall deficit and demand rows and the newest data month; return one row per district, sorted.
-
-    The rows are ready for the database. A district missing from any input stops the run instead of being scored
-    on fewer components.
-    """
+    """Take the trend, rainfall deficit and demand rows and the newest month; return one row per district, sorted."""
     scores = component_scores(trends, deficit, demand_rows)
     if scores.isna().any(axis=None) or len(scores) != len(config.DISTRICT_NAMES):
         raise clean.DataValidationError(f"Risk index: {len(scores)} districts, and every one needs all three inputs")
@@ -81,13 +63,8 @@ def build_risk_rows(trends, deficit, demand_rows, as_of_month):
     return scores.reset_index().sort_values("district_id", ignore_index=True)[RISK_COLUMNS]
 
 
-# --- Sensitivity check ---
-
 def sensitivity_check(risk_rows):
-    """Take the risk rows; return, for each component weighted double in turn, how much the top districts change.
-
-    The top districts are those ranked config.RISK_TOP_DISTRICTS or better. joined and left hold district_ids.
-    """
+    """Take the risk rows; return, for each component weighted double in turn, how much the top districts change."""
     scores = risk_rows.set_index("district_id")
     top = set(scores.index[scores["rank"] <= config.RISK_TOP_DISTRICTS])
     results = []
@@ -99,8 +76,6 @@ def sensitivity_check(risk_rows):
                         "largest_rank_change": int((changed - scores["rank"]).abs().max())})
     return pd.DataFrame(results)
 
-
-# --- What the results show ---
 
 def component_parts(risk_rows):
     """Take the risk rows; return each component's part of the composite score (score x weight / total weight)."""
@@ -161,7 +136,7 @@ def tie_text(risk_rows):
 
 
 def extraction_wording(evidence):
-    """Take the evidence rows; return what the report may say about extraction, under the rule in CLAUDE.md."""
+    """Take the evidence rows; return what the report may say about extraction, under the evidence rule."""
     if analysis.over_extraction_wording_allowed(evidence):
         return ("Where a fast fall comes with a high extraction score, the pattern is consistent with over-extraction. "
                 "The index cannot show what lies behind a fall.")
@@ -297,8 +272,6 @@ def save_charts(risk_rows, inputs, shapes, figures_dir):
         f"Darker is more urgent. Named: the districts ranked {config.RISK_TOP_DISTRICTS} or better, with their rank.",
         config.DISTRICT_AVERAGE_NOTE, "Composite risk score (0 to 100)"), Path(figures_dir) / RISK_MAP)
 
-
-# --- Run everything ---
 
 def run_risk_index(combined_csv=config.COMBINED_CSV, demand_csv=config.DEMAND_CSV,
                    districts_geojson=config.DISTRICTS_GEOJSON, report_path=config.RISK_REPORT,

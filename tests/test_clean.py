@@ -36,8 +36,6 @@ def write_square_geojson(path, coordinates=None, crs=None, names=config.DISTRICT
     return path
 
 
-# --- Structure checks stop the run ---
-
 def test_correct_v2_and_v3_tables_are_recognised():
     assert clean.validate_monthly(monthly_table("gws_mm"), "gws_mm", "days_in_data") == "v2"
     assert clean.validate_monthly(v3_table("gws_mm", "days_in_data", 30), "gws_mm", "days_in_data") == "v3"
@@ -69,8 +67,6 @@ def test_missing_month_is_rejected():
         clean.validate_monthly(table, "gws_mm", "days_in_data")
 
 
-# --- Value problems are flagged, and the values stay as they are ---
-
 def test_v2_flags_only_the_newest_month_as_unverified():
     flags = clean.build_flags(monthly_table("gws_mm"), "gws_mm", "days_in_data", 25)
     table = monthly_table("gws_mm").assign(flag=flags)
@@ -95,8 +91,6 @@ def test_negative_and_empty_values_are_flagged_but_kept():
     assert len(table) == len(flags)
 
 
-# --- Combined table ---
-
 def test_combined_table_shape_ids_and_gap():
     combined = clean.build_combined(monthly_table("gws_mm"), monthly_table("rain_mm"))
     assert list(combined.columns) == clean.COMBINED_COLUMNS
@@ -108,8 +102,6 @@ def test_combined_table_shape_ids_and_gap():
     assert gap_months.max() == "2018-05"
     assert gap_months.nunique() == 11
 
-
-# --- Fingerprints ---
 
 @pytest.fixture
 def raw_folder(tmp_path):
@@ -142,8 +134,6 @@ def test_checksums_catch_any_change(raw_folder, change, message):
         clean.ensure_checksums(raw, checksums)
 
 
-# --- Boundaries ---
-
 def test_correct_boundaries_pass(tmp_path):
     result = clean.validate_boundaries(write_square_geojson(tmp_path / "map.geojson"))
     assert result == {"version": "v2", "features": 35, "geometry_types": {"Polygon": 35}}
@@ -172,8 +162,6 @@ def test_missing_district_in_map_is_rejected(tmp_path):
         clean.validate_boundaries(write_square_geojson(tmp_path / "map.geojson", names=config.DISTRICT_NAMES[:-1]))
 
 
-# --- The real files ---
-
 @pytest.fixture(scope="module")
 def real_data():
     """Load the real raw files once; return (groundwater, rainfall, combined)."""
@@ -184,7 +172,7 @@ def real_data():
 
 def test_real_files_pass_every_check(real_data):
     groundwater, rainfall, _ = real_data
-    version = "v2" if config.SATELLITE_DIR == config.RAW_DIR else "v3"  # A saved update (step A4) holds v3 files
+    version = "v2" if config.SATELLITE_DIR == config.RAW_DIR else "v3"  # A saved update holds v3 files
     assert clean.validate_monthly(groundwater, "gws_mm", "days_in_data") == version
     assert clean.validate_monthly(rainfall, "rain_mm", "pentads_in_data") == version
     assert clean.validate_boundaries()["geometry_types"] == {"Polygon": 32, "MultiPolygon": 3}
@@ -220,8 +208,6 @@ def test_real_raw_files_match_their_checksums():
     assert clean.ensure_checksums() == 9
 
 
-# --- Mixed versions and PBS totals ---
-
 def test_mixed_versions_are_rejected():
     assert clean.check_same_version(["v2", "v2", "v2"]) == "v2"
     with pytest.raises(clean.DataValidationError, match="must not be mixed"):
@@ -236,8 +222,6 @@ def test_wrong_population_total_is_rejected(tmp_path):
     with pytest.raises(clean.DataValidationError, match="population total"):
         clean.check_demand_files(population_csv=changed_file)
 
-
-# --- Preparing rows for the database ---
 
 def test_polygon_becomes_multipolygon_with_the_same_shape():
     square = Polygon([(66, 28), (67, 28), (67, 29), (66, 29)])
@@ -278,8 +262,6 @@ def test_split_combined_gives_each_table_its_own_columns_and_real_dates():
     assert list(rainfall.columns) == ["district_id", "month", "rain_mm", "quality_flag"]
     assert groundwater["month"].iloc[0] == datetime.date(2003, 2, 1)
 
-
-# --- Part 7: saved satellite updates and whole months ---
 
 def test_saved_updates_have_their_own_checksums(raw_folder):
     raw, checksums = raw_folder

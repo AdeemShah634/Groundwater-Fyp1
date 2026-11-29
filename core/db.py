@@ -1,7 +1,4 @@
-"""The only database code in the project: table definitions, loading, checks and reads.
-
-Run from the project root: python -m core.db
-"""
+"""The only database code in the project: table definitions, loading, checks and reads."""
 
 import logging
 import time
@@ -34,7 +31,7 @@ districts = Table(
     Column("geom_simplified", Geometry("MULTIPOLYGON", srid=config.MAP_SRID, spatial_index=False)),
 )
 
-# The primary key (district_id, month) is also the index that section 7b asks for.
+# The primary key (district_id, month) is also the table's index on those two columns.
 groundwater_monthly = Table(
     "groundwater_monthly", metadata,
     Column("district_id", SmallInteger, ForeignKey("districts.district_id"), primary_key=True),
@@ -85,9 +82,8 @@ evidence_tests = Table(
     Column("excludes_boundary_mismatch", Boolean, primary_key=True),
 )
 
-# One row per future month for each model. The forecast shown is the one whose model is config.MODEL_SHOWN; the
-# other two are kept so the comparison can be checked. The key starts with (district_id, month), so it is also
-# the index section 7b asks for.
+# One row per future month and model; the forecast shown is config.MODEL_SHOWN's, the others are kept for comparison.
+# The key starts with (district_id, month), so it also serves as the index on those columns.
 forecasts = Table(
     "forecasts", metadata,
     Column("district_id", SmallInteger, ForeignKey("districts.district_id"), nullable=False),
@@ -135,7 +131,7 @@ model_accuracy = Table(
 )
 
 # Every real month and every future month of the model shown (config.MODEL_SHOWN). The primary key
-# (district_id, month) is also the index section 7b asks for.
+# (district_id, month) is also the table's index.
 stress_monthly = Table(
     "stress_monthly", metadata,
     Column("district_id", SmallInteger, ForeignKey("districts.district_id"), primary_key=True),
@@ -183,8 +179,6 @@ class DatabaseUnavailableError(Exception):
     """The database server cannot be reached, so the pipeline stops before doing any work."""
 
 
-# --- Connecting ---
-
 def read_database_url(env_file=config.ENV_FILE):
     """Take the .env path; return DATABASE_URL. A real environment variable wins over the file."""
     database_url = config.env_setting("DATABASE_URL", env_file)
@@ -205,10 +199,7 @@ def get_engine(database_url=None):
 
 
 def check_connection(database_url=None):
-    """Take a database address (default: DATABASE_URL); stop with what to do if its server cannot be reached.
-
-    It connects to PostgreSQL's built-in database, because the project's own may not have been created yet.
-    """
+    """Take a database address (default: DATABASE_URL); stop with what to do if its server cannot be reached."""
     url = make_url(database_url or read_database_url())
     engine = new_engine(url.set(database=config.MAINTENANCE_DATABASE))
     try:
@@ -240,8 +231,6 @@ def create_database_if_missing(database_url):
     engine.dispose()
 
 
-# --- Writing ---
-
 def insert_rows(connection, table, frame):
     """Take a table and a pandas table of its rows; insert them. Empty values become database NULLs."""
     rows = frame.astype(object).where(frame.notna(), None).to_dict("records")
@@ -257,8 +246,7 @@ def insert_districts(connection, district_rows):
 
 
 def insert_run(connection, run):
-    """Take a run record (the columns of pipeline_runs except run_id); add it to the run log, creating the log if
-    this database has none yet."""
+    """Take a run record; add it to the run log, creating the log if this database has none yet."""
     run_log.create_all(connection)
     connection.execute(pipeline_runs.insert(), [run])
 
@@ -283,8 +271,6 @@ def compute_area_and_simplified_shapes(connection):
             geom_simplified = ST_Multi(ST_SimplifyPreserveTopology(geom, :tolerance))
     """), {"square_metres": config.SQUARE_METRES_PER_KM2, "tolerance": config.SIMPLIFY_TOLERANCE_DEGREES})
 
-
-# --- Reading ---
 
 def read_districts(connection):
     """Return one row per district: id, name, GAUL code and area, in district_id order. No shapes."""
@@ -364,13 +350,12 @@ def read_pipeline_runs(connection):
     return pd.DataFrame(rows, columns=list(pipeline_runs.c.keys()))
 
 
-# --- Reading for the web API (step A1): only the rows and columns each answer needs ---
+# Reading for the web API: only the rows and columns each answer needs
 # Months leave the database as 'YYYY-MM' text, and one district's months as lists in month order, so the API only
 # passes the answers on.
 
 def read_latest_run(connection):
-    """Return the newest successful pipeline run as a dict (run_id, finished_at, data_last_month as 'YYYY-MM'),
-    or None if there is none, or if this database has no run log (one built by python -m core.db alone)."""
+    """Return the newest successful pipeline run as a dict, or None if there is none or no run log."""
     if not inspect(connection).has_table(pipeline_runs.name):
         return None
     row = connection.execute(text("""
@@ -392,8 +377,7 @@ def read_coverage(connection):
 
 
 def read_district_list(connection):
-    """Return one dict per district in district_id order: id, name, GAUL code, area, and boundary_mismatch, which
-    is True where the map and PBS areas differ by more than 20% (config.BOUNDARY_MISMATCH_DISTRICTS)."""
+    """Return one dict per district in district_id order: id, name, GAUL code, area and boundary_mismatch."""
     rows = connection.execute(select(
         districts.c.district_id, districts.c.name, districts.c.gaul_code, districts.c.area_km2,
         districts.c.name.in_(config.BOUNDARY_MISMATCH_DISTRICTS).label("boundary_mismatch"),
@@ -402,10 +386,7 @@ def read_district_list(connection):
 
 
 def read_boundaries_geojson(connection):
-    """Return the simplified district shapes as one GeoJSON FeatureCollection (text), built inside the database.
-
-    Each feature carries district_id and name. Coordinates have config.GEOJSON_DECIMALS decimal places.
-    """
+    """Return the simplified district shapes as one GeoJSON FeatureCollection (text), built inside the database."""
     return connection.execute(text("""
         SELECT json_build_object(
                    'type', 'FeatureCollection',
@@ -419,9 +400,7 @@ def read_boundaries_geojson(connection):
 
 
 def read_district_monthly(connection, district_id):
-    """Take a district_id; return its real months as one dict of lists, oldest first, or None if there is no such
-    district. Lists: months, gws_mm, rain_mm, grace_gap, gws_flag, rain_flag, and on_floor (within the floor margin
-    of the district's lowest real value, or under it)."""
+    """Take a district_id; return its real months as a dict of lists, oldest first, or None if it does not exist."""
     row = connection.execute(text("""
         SELECT array_agg(to_char(g.month, 'YYYY-MM') ORDER BY g.month) AS months,
                array_agg(g.gws_mm ORDER BY g.month) AS gws_mm,
@@ -439,11 +418,7 @@ def read_district_monthly(connection, district_id):
 
 
 def read_district_forecast(connection, district_id, model):
-    """Take a district_id and a model; return its future months as one dict of lists, or None if there are none.
-
-    Lists: months, horizon_month, yhat_mm, lower_mm, upper_mm, below_floor, and on_floor, which is filled for the
-    model shown (config.MODEL_SHOWN) only. Also trained_until ('YYYY-MM') and run_at.
-    """
+    """Take a district_id and a model; return its future months as a dict of lists, or None if there are none."""
     row = connection.execute(text("""
         SELECT array_agg(to_char(f.month, 'YYYY-MM') ORDER BY f.month) AS months,
                array_agg(f.horizon_month ORDER BY f.month) AS horizon_month,
@@ -537,8 +512,6 @@ def database_summary(connection):
             "evidence_test_rows": evidence_test_rows, **forecasting, **stress_counts, "indexes": list(indexes)}
 
 
-# --- Checking a load before it is kept ---
-
 def load_problems(connection, loaded):
     """Take {table name: the rows that were loaded}; return a list of what is wrong with the result (empty = good)."""
     summary = database_summary(connection)
@@ -580,17 +553,10 @@ def load_problems(connection, loaded):
     return problems
 
 
-# --- Run everything ---
-
 def load_database(database_url=None, districts_geojson=config.DISTRICTS_GEOJSON, combined_csv=config.COMBINED_CSV,
                   demand_csv=config.DEMAND_CSV, forecast_csv=config.FORECAST_CSV, backtest_csv=config.BACKTEST_CSV,
                   accuracy_csv=config.ACCURACY_CSV, forecast_run_file=config.FORECAST_RUN_FILE, run=None):
-    """Rebuild the tables from the project's files; return database_summary, or stop and keep the old data.
-
-    Everything happens in one transaction (an all-or-nothing unit of work). If any step or check fails,
-    the database returns to exactly how it was before. If run is given ({"started_at", "notes"}), a successful
-    load is recorded in the run log in the same transaction, so the log never claims data the tables do not hold.
-    """
+    """Rebuild every table in one transaction; return database_summary, or stop and keep the old data."""
     database_url = database_url or read_database_url()
     clean.validate_boundaries(districts_geojson)
     district_rows = clean.build_district_rows(districts_geojson)

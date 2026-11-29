@@ -1,7 +1,4 @@
-"""Tests for scripts/update_satellite_data.py. A stand-in replaces Earth Engine, so no test needs the internet.
-
-Each test builds a small project in a temporary folder whose v2 files end in 2026-05, as the real ones do.
-"""
+"""Tests for scripts/update_satellite_data.py; a stand-in replaces Earth Engine, so no test needs the internet."""
 
 import json
 import re
@@ -36,8 +33,7 @@ def fake_features():
 
 @pytest.fixture
 def project(tmp_path, monkeypatch):
-    """Make a small project whose v2 files end in 2026-05, with a stand-in for Earth Engine and for the pipeline.
-    Returns what the stand-ins were asked to do."""
+    """Make a small v2 project (to 2026-05) with stand-ins for Earth Engine and the pipeline; return their calls."""
     raw = tmp_path / "data" / "raw"
     raw.mkdir(parents=True)
     for kind, source in update.SOURCES.items():
@@ -71,8 +67,6 @@ def v2_bytes():
     """Return the bytes of the three v2 files in use, to prove an update never changes them."""
     return [path.read_bytes() for path in (config.GROUNDWATER_CSV, config.RAINFALL_CSV, config.DISTRICTS_GEOJSON)]
 
-
-# --- Working with the answers ---
 
 @pytest.mark.parametrize("newest_daily_image, newest_pentad, expected", [
     ("2026-08-31", "2026-09-26", "2026-08"),  # Groundwater is the later of the two to arrive
@@ -128,8 +122,6 @@ def test_the_earth_engine_script_uses_the_same_method():
                     *config.EE_PROVINCE_NAMES):
         assert f"'{setting}'" in script
 
-
-# --- The whole update, with the stand-in ---
 
 def test_check_downloads_and_compares_but_saves_nothing(project):
     before = v2_bytes()

@@ -1,5 +1,5 @@
 // The only place the website talks to the API. Each answer is asked for once and then kept, so reopening a page or
-// a district never asks again (CLAUDE.md section 7b).
+// a district never asks again.
 import { useCallback, useEffect, useState } from "react";
 
 const answers = new Map();

@@ -1,7 +1,5 @@
-// Model Comparison & Validation (the FYP-I deliverable "validated ARIMA/Prophet forecasting models"): every number on
-// it comes from the API's stored backtest; the words around them are written here. Kept short for a short
-// presentation (step F2): the detailed tables stay in docs/reports (part-05-accuracy.md, reliable-horizon.md and
-// forecast-review.md).
+// Model Comparison & Validation (FYP-I deliverable: validated ARIMA/Prophet models): every number comes from the API's
+// stored backtest; details: docs/reports/part-05-accuracy.md, reliable-horizon.md and forecast-review.md.
 import { useAnswers } from "../api.js";
 import { bandName, mm, monthLabel } from "../format.js";
 import { CoverageChart, ErrorByYearChart, GroundwaterChart } from "../components/Charts.jsx";
@@ -27,7 +25,7 @@ export default function ModelsPage({ meta, districts, districtId, onDistrict }) 
   const [comparison] = answer.data;
   const choosing = comparison.groups.find((group) => group.used_for_tuning);
   const reporting = comparison.groups.find((group) => !group.used_for_tuning);
-  // This page names the methods in plain words (the project owner's choice, step F2); other screens keep their names
+  // This page names the methods in plain words; other screens keep their names
   const models = meta.models.map((model) => ({ ...model, label: model.plain_label }));
   const forecasting = models.filter((model) => !model.is_yardstick);
   const yardsticks = models.filter((model) => model.is_yardstick);

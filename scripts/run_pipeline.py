@@ -1,11 +1,4 @@
-"""Run every step of the project in order, from the raw files to the database, with one command.
-
-Run from the project root:
-    python -m scripts.run_pipeline           # the forecasts are refitted only if something they use has changed
-    python -m scripts.run_pipeline --fresh   # every step is redone from data/raw/, the 3-minute refit included
-
-The heavy work happens here, once, so the API and the website only read its results (CLAUDE.md section 7b).
-"""
+"""Run every step of the project in order, from the raw files to the database, with one command."""
 
 import argparse
 import logging
@@ -19,10 +12,10 @@ from core import analysis, clean, config, db, evaluate, model_choice, risk_index
 logger = logging.getLogger(__name__)
 
 
-# --- The steps. Each may return a short note for the run log. ---
+# The steps. Each may return a short note for the run log.
 
 def step_clean():
-    """Check the raw files and clean them (Part 1), then stop if any month is not whole (Part 7)."""
+    """Check the raw files and clean them, then stop if any month is not whole."""
     combined = clean.run_cleaning()
     clean.check_usable(combined)
     folder = config.SATELLITE_DIR.relative_to(config.PROJECT_ROOT).as_posix()
@@ -35,42 +28,41 @@ def step_demand():
 
 
 def step_trends():
-    """Write the trend report and the evidence-test charts (Part 4)."""
+    """Write the trend report and the evidence-test charts."""
     analysis.run_analysis()
 
 
 def step_forecasts(fresh):
-    """Backtest the models and make the forecasts (Part 5). With fresh, refit even if nothing has changed."""
+    """Backtest the models and make the forecasts; with fresh, refit even if nothing has changed."""
     if evaluate.run_forecasting(force=fresh):
         return "models fitted"
     return "saved results kept: data, settings and code unchanged"
 
 
 def step_reliable_horizon():
-    """Work out the reliable horizon H from the saved backtest (step S3) and write its report."""
+    """Work out the reliable horizon H from the saved backtest and write its report."""
     return f"H = {model_choice.write_horizon_report()} months"
 
 
 def step_stress():
-    """Write the stress-level report and maps (Part 6)."""
+    """Write the stress-level report and maps."""
     stress.run_stress()
 
 
 def step_risk():
-    """Write the risk-index report and charts (Part 6)."""
+    """Write the risk-index report and charts."""
     risk_index.run_risk_index()
 
 
 def step_database(started_at, notes, database_url):
-    """Rebuild every table (Part 2) and record this run in the same transaction."""
+    """Rebuild every table and record this run in the same transaction."""
     summary = db.load_database(database_url, run={"started_at": started_at, "notes": notes})
     return (f"{summary['groundwater_rows']:,} groundwater rows, {summary['forecast_rows']:,} forecast rows, "
             f"{summary['stress_rows']:,} stress rows, {summary['risk_rows']} risk rows")
 
 
 def pipeline_steps(fresh, started_at, finished, database_url):
-    """Take --fresh, the start time, the list that collects finished steps, and the database address; return the
-    steps in order, as (description, function) pairs."""
+    """Take --fresh, the start time, the finished-steps list and the database address; return the steps in order."""
     return [
         ("Check and clean the raw files (Part 1)", step_clean),
         ("Prepare the demand data (Part 3)", step_demand),
@@ -85,11 +77,8 @@ def pipeline_steps(fresh, started_at, finished, database_url):
     ]
 
 
-# --- Running them ---
-
 def run_steps(steps, finished):
-    """Take (description, function) pairs; run them in order, logging each one's time, and add
-    (description, seconds, note) to finished as each one ends. An error stops the run at once."""
+    """Take (description, function) pairs; run them in order, logging each one's time; an error stops the run."""
     for number, (description, function) in enumerate(steps, start=1):
         logger.info("Step %d of %d: %s", number, len(steps), description)
         began = time.perf_counter()
@@ -116,12 +105,7 @@ def record_failure(started_at, notes, database_url):
 
 
 def run_pipeline(fresh=False, database_url=None, steps=None):
-    """Run every step in order; return the finished steps as (description, seconds, note).
-
-    The database is checked first, so a stopped database fails the run in seconds rather than after the forecasts.
-    If a step fails, the run is recorded as failed (when the database can be reached) and the error is raised again.
-    steps replaces the real steps; the tests use it.
-    """
+    """Run every step in order; return the finished steps as (description, seconds, note)."""
     started_at = datetime.now(timezone.utc)
     db.check_connection(database_url)
     finished = []

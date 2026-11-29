@@ -1,7 +1,4 @@
-"""Tests for scripts/run_pipeline.py: the order of the steps, their times, and what is recorded when one fails.
-
-Small stand-in steps replace the real ones, which have their own tests and take minutes together.
-"""
+"""Tests for scripts/run_pipeline.py: the order of the steps, their times, and what is recorded when one fails."""
 
 import logging
 import re
@@ -94,7 +91,7 @@ def test_database_step_records_the_run_with_the_notes(monkeypatch):
     assert note == "9,800 groundwater rows, 6,300 forecast rows, 11,900 stress rows, 35 risk rows"
 
 
-def test_the_real_steps_cover_every_part_in_order():
+def test_the_real_steps_come_in_the_expected_order():
     steps = run_pipeline.pipeline_steps(fresh=False, started_at=None, finished=[], database_url=None)
     parts = [re.search(r"\((Part \d+|step S\d+)\)$", description).group(1) for description, _ in steps]
     assert parts == ["Part 1", "Part 3", "Part 4", "Part 5", "step S3", "Part 6", "Part 6", "Part 2"]

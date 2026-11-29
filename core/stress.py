@@ -1,8 +1,4 @@
-"""Stress levels: how low each month's groundwater is against the same district's own record. No database code here.
-
-Run from the project root: python -m core.stress
-This writes the stress report and its maps. python -m core.db stores the stress levels in the database.
-"""
+"""Stress levels: how low each month's groundwater is against the same district's own record."""
 
 import logging
 import time
@@ -29,24 +25,15 @@ BAND_TEXT = {
 FLOOR_LABEL = f"On the floor: within {config.FLOOR_MARGIN_MM} mm of the\ndistrict's lowest real value, or under it"
 
 
-# --- The floor ---
-
 def lowest_values(groundwater):
     """Take the groundwater table; return each district's lowest real value (mm), by district_id."""
     return groundwater.groupby("district_id")["gws_mm"].min()
 
 
 def on_floor(values, district_ids, lowest):
-    """Take values, the district_id of each, and each district's lowest real value; return True where a value is on the floor.
-
-    On the floor means within config.FLOOR_MARGIN_MM of the lowest real value, or under it. Many districts return
-    to that level and stay there (found in Part 5), so among such months the percentile is decided by differences
-    too small to mean anything. The flag marks them; the stress level itself is never changed.
-    """
+    """Take values, their district_ids and each district's lowest real value; return True for values on the floor."""
     return values - district_ids.map(lowest) <= config.FLOOR_MARGIN_MM
 
-
-# --- Percentiles and stress levels ---
 
 def calendar_month(months):
     """Take a column of dates; return each one's calendar month, 1 to 12."""
@@ -54,12 +41,7 @@ def calendar_month(months):
 
 
 def percentiles_in_own_history(values, district_ids, months, groundwater):
-    """Take values with the district_id and month of each, and the real groundwater table; return each value's percentile.
-
-    A value is ranked only among the same district's real values for the same calendar month (Septembers with
-    Septembers), over the full record. A real month is part of its own history. A forecast month is compared with
-    the real record only, never with other forecasts.
-    """
+    """Take values with their district and month, and the real groundwater table; return each value's percentile."""
     real = groundwater["gws_mm"].groupby([groundwater["district_id"], calendar_month(groundwater["month"])])
     histories = {key: history.to_numpy() for key, history in real}
     percentiles = pd.Series(np.nan, index=values.index)
@@ -80,11 +62,7 @@ def stress_levels(percentiles):
 
 
 def build_stress_rows(groundwater, forecasts):
-    """Take the groundwater table and the forecast rows; return one stress row per district and month, sorted.
-
-    The rows are every real month, then every future month of the model shown (config.MODEL_SHOWN), ready for
-    the database. An empty groundwater value stops the run: it must never be given a level.
-    """
+    """Take the groundwater table and the forecast rows; return one stress row per district and month, sorted."""
     if groundwater["gws_mm"].isna().any():
         raise clean.DataValidationError("A groundwater value is empty, so no stress level can be worked out for it. "
                                         "How such months are handled is decided in Part 7 (see PROGRESS.md).")
@@ -102,18 +80,12 @@ def build_stress_rows(groundwater, forecasts):
 
 
 def band_crossing(forecasts, groundwater):
-    """Take the forecast rows and the real groundwater table; return each forecast month of the model shown, with
-    crosses = True where the two ends of its 80% band fall in different stress levels.
-
-    There the forecast cannot say which level the month will be in.
-    """
+    """Take the forecast rows and the real groundwater table; mark forecast months whose 80% band spans two levels."""
     shown = forecasts[forecasts["model"] == config.MODEL_SHOWN]
     lower, upper = (stress_levels(percentiles_in_own_history(shown[end], shown["district_id"], shown["month"],
                                                              groundwater)) for end in ("lower_mm", "upper_mm"))
     return shown[["district_id", "month", "horizon_month"]].assign(crosses=(lower != upper).to_numpy())
 
-
-# --- What the results show ---
 
 def level_shares(rows):
     """Take stress rows; return the share of them in each stress level (%), worst level first."""
@@ -146,10 +118,7 @@ def counts_text(rows):
 
 
 def position_lines(real):
-    """Take the real stress rows; return lines saying which places in a district's ranking fall in each level.
-
-    A district has only 23 or 24 values for each calendar month, so the levels are a few fixed places each.
-    """
+    """Take the real stress rows; return lines saying which places in a district's ranking fall in each level."""
     sizes = real.groupby(["district_id", calendar_month(real["month"])]).size()
     lines = []
     for count in sorted(set(sizes)):
@@ -189,8 +158,7 @@ def floor_table(floor):
 
 
 def build_report(stress_rows, rated, below_floor_rows):
-    """Take every stress row, the forecast rows with their band check and horizon year, and the shown model's
-    forecasts under the floor; return the stress report as Markdown text."""
+    """Take every stress row, the checked forecast rows and the forecasts under the floor; return the stress report."""
     real = stress_rows[~stress_rows["is_forecast"]]
     newest = real["month"].max()
     latest = real[real["month"] == newest]
@@ -358,13 +326,11 @@ def save_maps(stress_rows, shapes, figures_dir):
         Path(figures_dir) / FORECAST_MAPS)
 
 
-# --- Run everything ---
-
 def run_stress(combined_csv=config.COMBINED_CSV, forecast_csv=config.FORECAST_CSV, run_file=config.FORECAST_RUN_FILE,
                districts_geojson=config.DISTRICTS_GEOJSON, report_path=config.STRESS_REPORT,
                figures_dir=config.FIGURES_DIR):
     """Work out the stress levels from the project's files, then write the stress report and maps. Returns the report."""
-    # Part 5's rule for horizon years lives with the backtest, which loads Prophet. Only the report needs it, so it
+    # The rule for horizon years lives with the backtest, which loads Prophet. Only the report needs it, so it
     # is loaded here rather than at the top, where it would slow down every database rebuild.
     from core import evaluate
 

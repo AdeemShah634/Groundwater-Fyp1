@@ -1,10 +1,9 @@
-// The study area as a plain drawing of the district outlines (Overview, step F2): no background map, nothing to click.
+// The study area as a plain drawing of the district outlines (Overview): no background map, nothing to click.
 import { useMemo } from "react";
 
 const WIDTH = 1000; // The drawing's own width; the page scales it to fit
 
-/** Take the district shapes (GeoJSON from /api/boundaries); return the SVG path of each and the drawing's height.
- * East-west distances are shrunk by the cosine of the middle latitude, so the shapes keep their true proportions. */
+/** Take the district shapes (GeoJSON from /api/boundaries); return each one's SVG path and the drawing's height. */
 function drawing(boundaries) {
   const points = boundaries.features.flatMap((feature) => feature.geometry.coordinates.flat(2));
   const longitudes = points.map(([longitude]) => longitude);

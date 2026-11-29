@@ -1,16 +1,4 @@
-"""Download newer satellite months from Google Earth Engine as a complete new copy, then run the pipeline.
-
-Run from the project root:
-    python -m scripts.update_satellite_data           # save a newer copy if there is one, then run the pipeline
-    python -m scripts.update_satellite_data --check   # download and compare only; only the update report changes
-
-Once per computer: put the Google Cloud project registered for Earth Engine in .env as EE_PROJECT, then sign in with
-.\\.venv\\Scripts\\earthengine.exe authenticate --auth_mode localhost (the sign-in key is kept outside the project).
-
-The method copies earthengine/extract_balochistan_gee_v3_latest.js step for step. Every update downloads all months
-again from FIRST_MONTH, so the months in use always come from one extraction, and the copy in use is never changed
-(Part 7).
-"""
+"""Download newer satellite months from Google Earth Engine as a complete new copy, then run the pipeline."""
 
 import argparse
 import json
@@ -49,7 +37,7 @@ class UpdateError(Exception):
     """The update cannot go on. Nothing in the project has been changed."""
 
 
-# --- Asking Earth Engine. These need the internet and a sign-in, so the tests replace them. ---
+# Asking Earth Engine: these need the internet and a sign-in, so the tests replace them.
 
 def connect(project):
     """Take the Google Cloud project's name; open a session with Earth Engine, or stop saying what to do."""
@@ -85,12 +73,7 @@ def districts_on_server():
 
 
 def monthly_on_server(kind, first_month, month_count, districts):
-    """Take a measure, a first month and a number of months; return one feature per district and month.
-
-    As in extract_balochistan_gee_v3_latest.js: groundwater is the mean of the month's daily images, rainfall the sum
-    of its pentads, and each is then averaged over the whole district on the dataset's own pixel size. Nothing is
-    computed until the answer is asked for.
-    """
+    """Take a measure, a first month and a number of months; return one feature per district and month."""
     source = SOURCES[kind]
     images = ee.ImageCollection(source["collection"]).select(source["band"])
     start = ee.Date(first_month + "-01")
@@ -110,8 +93,7 @@ def monthly_on_server(kind, first_month, month_count, districts):
 
 
 def fetch_monthly(kind, last_month):
-    """Take a measure and the newest month; download every month from FIRST_MONTH, one year per request and a few
-    requests at a time. Returns one dict per district and month."""
+    """Take a measure and the newest month; download every month from FIRST_MONTH as one dict per district and month."""
     districts = districts_on_server()
 
     def download(chunk):
@@ -129,11 +111,8 @@ def fetch_boundaries():
     return districts_on_server().getInfo()["features"]
 
 
-# --- Working with the answers ---
-
 def newest_complete_month(newest_daily_image, newest_pentad):
-    """Take the dates of the newest daily groundwater image and the newest rainfall pentad (a 5-day total); return
-    the newest month that both datasets cover completely, as 'YYYY-MM'."""
+    """Take the newest groundwater and rainfall dates; return the newest month that both datasets cover completely."""
     daily = pd.Timestamp(newest_daily_image)
     groundwater_month = daily.to_period("M") - (0 if daily.is_month_end else 1)
     pentad = pd.Timestamp(newest_pentad)
@@ -148,17 +127,14 @@ def month_chunks(first_month, last_month, size):
 
 
 def monthly_table(rows, kind):
-    """Take downloaded rows; return a v3 table in CLAUDE.md's column order, sorted by district and month."""
+    """Take downloaded rows; return a v3 table in the project's column order, sorted by district and month."""
     source = SOURCES[kind]
     columns = ["district", "gaul2_code", "month", source["value"], source["count"]]
     return pd.DataFrame(rows, columns=columns).sort_values(["district", "month"], ignore_index=True)
 
 
 def boundaries_geojson(features):
-    """Take downloaded district features; return a GeoJSON collection keeping only district, gaul2_code and shape.
-
-    Stops if a district came back as anything but a polygon, which the later steps could not use.
-    """
+    """Take downloaded district features; return a GeoJSON collection keeping only district, gaul2_code and shape."""
     kept = []
     for feature in sorted(features, key=lambda feature: feature["properties"]["district"]):
         name, geometry = feature["properties"]["district"], feature["geometry"]
@@ -179,8 +155,7 @@ def write_set(folder, groundwater, rainfall, boundaries):
 
 
 def check_set(folder, last_month):
-    """Take a folder holding one downloaded extraction and its newest month; stop unless the three files pass the
-    cleaning step's checks as one v3 set and every month is whole."""
+    """Take a folder holding one downloaded extraction and its newest month; stop unless the files pass the checks."""
     groundwater = clean.load_monthly(folder / SOURCES[GROUNDWATER]["file"])
     rainfall = clean.load_monthly(folder / SOURCES[RAINFALL]["file"])
     versions = [clean.validate_monthly(groundwater, SOURCES[GROUNDWATER]["value"], SOURCES[GROUNDWATER]["count"],
@@ -204,8 +179,7 @@ def compare_monthly(new, current, value_column):
 
 
 def compare_boundaries(new_geojson, current_geojson):
-    """Take the new and the current GeoJSON files; return the district whose shape changed most and by how much: the
-    area inside one shape but not the other, as a percentage of the current area, on the longitude/latitude grid."""
+    """Take the new and the current GeoJSON files; return the district whose shape changed most, and by how much."""
     def shapes(path):
         return {feature["properties"]["district"]: shape(feature["geometry"])
                 for feature in json.loads(Path(path).read_text(encoding="utf-8"))["features"]}
@@ -301,10 +275,7 @@ def build_report(record, outcome):
 
 
 def save_update(staging, record):
-    """Copy a checked extraction into its own folder beside any earlier ones; return the new folder.
-
-    Its fingerprints are written last, so a copy interrupted part-way can never pass the cleaning step's check.
-    """
+    """Copy a checked extraction into its own folder beside any earlier ones; return the new folder."""
     target = config.SATELLITE_UPDATES_DIR / record["last_month"]
     if target.exists():
         raise UpdateError(f"{target} already exists, and a saved update is never changed")
@@ -321,11 +292,7 @@ def run_pipeline_process():
 
 
 def update(check_only=False):
-    """Download the newest complete months, check them and compare them with the files in use, then write the update
-    report. Unless check_only, save them as a new copy and run the pipeline on it.
-
-    Returns the extraction record, or None if Earth Engine holds no newer complete month.
-    """
+    """Download, check and compare the newest complete months; unless check_only, save them and run the pipeline."""
     project = config.env_setting(config.EE_PROJECT_SETTING)
     if not project:
         raise UpdateError(f"{config.EE_PROJECT_SETTING} is not set in .env. Add the Google Cloud project registered "

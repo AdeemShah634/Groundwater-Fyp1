@@ -80,7 +80,7 @@ def test_servers_that_already_answer_are_reused_and_never_stopped(monkeypatch):
 START_FILE, STOP_FILE = "start_fyp1.bat", "stop_fyp1.bat"
 
 
-# --- Stopping (step F4): python -m scripts.start_demo --stop, behind the stop file ---
+# Stopping: python -m scripts.start_demo --stop, behind the stop file
 
 NETSTAT = """
 Active Connections

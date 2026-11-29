@@ -1,14 +1,9 @@
-"""Every constant in the project, defined once. Other files import from here.
-
-Two small functions live here too, because constants depend on them: which satellite files are in use, and
-reading a setting from .env.
-"""
+"""Every constant in the project, defined once; other files import from here."""
 
 import os
 import re
 from pathlib import Path
 
-# --- Paths ---
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 RAW_DIR = PROJECT_ROOT / "data" / "raw"
 PROCESSED_DIR = PROJECT_ROOT / "data" / "processed"
@@ -17,10 +12,7 @@ FIGURES_DIR = PROJECT_ROOT / "docs" / "figures"
 
 
 def newest_saved_update(updates_dir):
-    """Take the folder of saved satellite updates; return the newest update's folder, or None if there is none.
-
-    Each update folder is named after its newest month ('YYYY-MM'), so the newest sorts last. Other names are ignored.
-    """
+    """Take the folder of saved satellite updates; return the newest update's folder, or None if there is none."""
     if not Path(updates_dir).is_dir():
         return None
     saved = sorted(path for path in Path(updates_dir).iterdir()
@@ -28,10 +20,8 @@ def newest_saved_update(updates_dir):
     return saved[-1] if saved else None
 
 
-# Satellite files. The verified v2 files are in data/raw/. Each update made by scripts/update_satellite_data.py is a
-# complete new extraction (all three files, every month from FIRST_MONTH) saved in its own folder,
-# data/raw/satellite_updates/<newest month>/, with its own CHECKSUMS.txt, and never changed afterwards.
-# The project uses the newest saved update, or the v2 files while there is none (Part 7 decision).
+# Satellite files: the newest update saved by scripts/update_satellite_data.py in data/raw/satellite_updates/
+# <newest month>/ (each never changed afterwards), or the verified v2 files in data/raw/ while there is none.
 SATELLITE_UPDATES_DIR = RAW_DIR / "satellite_updates"
 SATELLITE_DIR = newest_saved_update(SATELLITE_UPDATES_DIR) or RAW_DIR
 
@@ -54,9 +44,9 @@ ACCURACY_REPORT = REPORTS_DIR / "part-05-accuracy.md"
 STRESS_REPORT = REPORTS_DIR / "part-06-stress-levels.md"
 RISK_REPORT = REPORTS_DIR / "part-06-risk-index.md"
 UPDATE_REPORT = REPORTS_DIR / "part-07-satellite-update.md"  # The latest satellite update or check
-RELIABLE_HORIZON_REPORT = REPORTS_DIR / "reliable-horizon.md"  # The reliable horizon H (step S3)
+RELIABLE_HORIZON_REPORT = REPORTS_DIR / "reliable-horizon.md"  # The reliable horizon H
 
-# --- Districts: exact map spelling, alphabetical, so district_id = position + 1 ---
+# Districts: exact map spelling, alphabetical, so district_id = position + 1
 DISTRICT_NAMES = (
     "Awaran", "Barkhan", "Chagai", "Chaman", "Dera Bugti", "Duki", "Gwadar", "Harnai", "Jaffarabad",
     "Jhal Magsi", "Kachhi", "Kalat", "Kech", "Kharan", "Khuzdar", "Killa Abdullah", "Killa Saifullah",
@@ -64,7 +54,6 @@ DISTRICT_NAMES = (
     "Pishin", "Quetta", "Shaheed Sikandarabad", "Sherani", "Sibi", "Sohbatpur", "Washuk", "Zhob", "Ziarat",
 )
 
-# --- Satellite coverage ---
 FIRST_MONTH = "2003-02"
 V2_LAST_MONTH = "2026-05"  # The verified v2 files end here
 LAST_MONTH = SATELLITE_DIR.name if SATELLITE_DIR != RAW_DIR else V2_LAST_MONTH  # The newest month of the files in use
@@ -78,59 +67,54 @@ EXPECTED_RAIN_RANGE_MM = (0.4, 286.1)
 GRACE_GAP_FIRST_MONTH = "2017-07"
 GRACE_GAP_LAST_MONTH = "2018-05"
 
-# --- Completeness: a month with fewer inputs than this is flagged (v3 files only) ---
+# Completeness: a month with fewer inputs than this is flagged (v3 files only)
 MIN_DAILY_IMAGES_PER_MONTH = 25
 PENTADS_PER_MONTH = 6
 
-# --- Quality flags ---
 FLAG_OK = "ok"
 FLAG_MISSING = "missing"
 FLAG_INVALID = "invalid"
 FLAG_INCOMPLETE = "incomplete"
 FLAG_UNVERIFIED = "unverified_completeness"
-# The later steps need whole months: a value flagged with one of these stops the pipeline (Part 7 decision), because
+# The later steps need whole months: a value flagged with one of these stops the pipeline, because
 # a part-month of rain would look like a drought. FLAG_UNVERIFIED does not stop it: v2 files cannot prove completeness.
 UNUSABLE_FLAGS = (FLAG_MISSING, FLAG_INVALID, FLAG_INCOMPLETE)
 
-# --- Map checks: Balochistan's extent in degrees, with a margin; a coordinate outside means a wrong CRS ---
+# Map checks: Balochistan's extent in degrees, with a margin; a coordinate outside means a wrong CRS
 MIN_LONGITUDE = 60.0
 MAX_LONGITUDE = 71.0
 MIN_LATITUDE = 24.0
 MAX_LATITUDE = 33.0
 
-# --- PBS expectations ---
 PBS_DISTRICT_COUNT = 34
 PBS_POPULATION_TOTAL = 14_894_402
 PBS_TUBEWELLS_TOTAL_ABOUT = 147_477
 PBS_TUBEWELLS_TOLERANCE = 5
 PBS_DISTRICT_WITHOUT_TUBEWELLS = "Sohbatpur"
 
-# --- Report ---
 LARGEST_JUMPS_TO_REPORT = 5
 
-# --- Trends ---
 MONTHS_PER_YEAR = 12
 SIGNIFICANCE_LEVEL = 0.05  # A p-value below this is called significant, in the trend tests and the evidence test
 WETTEST_MONTHS = 3  # Used only to show how unevenly rain falls through the year
 
-# Values of trends.variable. Rainfall has two: whole-year totals decide evidence test 3 (decided in Part 4);
+# Values of trends.variable. Rainfall has two: whole-year totals decide evidence test 3;
 # the monthly slope uses groundwater's method and is shown beside it, because the two give different answers.
 VARIABLE_GROUNDWATER = "groundwater"
 VARIABLE_RAINFALL_ANNUAL = "rainfall_annual"
 VARIABLE_RAINFALL_MONTHLY = "rainfall_monthly"
 
-# --- Evidence test ---
 # Values of evidence_tests.test_name
 TEST_TUBEWELLS = "groundwater_slope_vs_tubewells_per_100_km2"
 TEST_POPULATION = "groundwater_slope_vs_population_per_km2"
 TEST_RAINFALL_ANNUAL = "groundwater_slope_vs_rainfall_annual_slope"
 TEST_RAINFALL_MONTHLY = "groundwater_slope_vs_rainfall_monthly_slope"
-# The geography check, beyond the three tests in CLAUDE.md (approved in Part 4)
+# The geography check, beyond the three evidence tests
 TEST_SLOPE_LATITUDE = "groundwater_slope_vs_latitude"
 TEST_TUBEWELLS_LATITUDE = "tubewells_per_100_km2_vs_latitude"
 TEST_TUBEWELLS_HOLDING_LATITUDE = "groundwater_slope_vs_tubewells_holding_latitude_fixed"
 
-# Map and PBS areas differ by more than 20% here (CLAUDE.md section 3), so test 1 is repeated without them
+# Map and PBS areas differ by more than 20% here, so test 1 is repeated without them
 BOUNDARY_MISMATCH_DISTRICTS = ("Kalat", "Kharan", "Killa Abdullah", "Killa Saifullah", "Mastung",
                                "Shaheed Sikandarabad", "Sherani", "Zhob")
 
@@ -146,32 +130,26 @@ LARGEST_DISTRICT_AREA_KM2 = 44_468  # Chagai, on the map
 OVER_EXTRACTION_SENTENCE = ("Districts with more tubewells are losing groundwater faster while rainfall shows no "
                             "matching pattern — consistent with over-extraction.")
 
-# --- Forecasting ---
 FORECAST_HORIZON_MONTHS = 60  # 1 to 5 years ahead; results are always reported per horizon year
 FORECAST_INTERVAL_WIDTH = 0.80  # A model's band should hold the real value 8 times out of 10
 
-# Values of the model column. Since BUILD_PLAN_V3 (26 November 2026): two forecasting models and two yardsticks. The
-# four other models of steps A6 and A8 were removed; their record is in docs/reports/forecast-review.md.
+# Values of the model column: two forecasting models and two yardsticks. Other models tried are recorded in
+# docs/reports/forecast-review.md.
 MODEL_PROPHET = "prophet"
 MODEL_ARIMA = "arima"
 MODEL_SEASONAL_NAIVE = "seasonal_naive"
-MODEL_AVERAGE_YEAR = "average_year"  # Shown as "Normal year": each calendar month's past average (added in step A6)
+MODEL_AVERAGE_YEAR = "average_year"  # Shown as "Normal year": each calendar month's past average
 FORECAST_MODELS = (MODEL_PROPHET, MODEL_ARIMA, MODEL_SEASONAL_NAIVE, MODEL_AVERAGE_YEAR)
 # The model shown is one of these two. Seasonal-naive and the normal year are yardsticks: simple forecasts a model
 # must beat, never shown as a forecast.
 FORECASTING_MODELS = (MODEL_ARIMA, MODEL_PROPHET)
 MODEL_LABELS = {MODEL_PROPHET: "Prophet", MODEL_ARIMA: "ARIMA", MODEL_SEASONAL_NAIVE: "Seasonal-naive",
                 MODEL_AVERAGE_YEAR: "Normal year"}
-# The names the website's model comparison page uses, in plain words for a short presentation (the project owner's
-# choice, step F2). The reports and every other screen keep MODEL_LABELS.
+# The plain names the website's model comparison page uses. The reports and every other screen keep MODEL_LABELS.
 MODEL_PLAIN_LABELS = {**MODEL_LABELS, MODEL_SEASONAL_NAIVE: "Same as last year (simple guess)",
                       MODEL_AVERAGE_YEAR: "Normal year (simple guess)"}
 # The model whose forecast the graphs and reports show. The others are kept only for comparison.
-# History: the original plan named Prophet. Part 5 chose ARIMA after the reporting results had been seen (approved
-# 14 November 2026). Steps A6 and A8 tested five more models, and from 23 November 2026 the average of the best two was
-# shown. BUILD_PLAN_V3 (26 November 2026) kept ARIMA and Prophet only, with two yardsticks, and the Part 5 rule chose
-# ARIMA again (docs/reports/forecast-review.md, "Other models tried"). Every later part reads the model from here. If
-# it changes, rewrite the three texts below and USER_NOTES["forecast"] together.
+# If it changes, rewrite MODEL_SHOWN_CHOICE, MODEL_SHOWN_HISTORY and USER_NOTES["forecast"] together.
 MODEL_SHOWN = MODEL_ARIMA
 # How the model shown was chosen, in the words the reports and the website use
 MODEL_SHOWN_CHOICE = ("chosen by the Part 5 rule: of ARIMA and Prophet, the lower score on the choosing cut-offs, "
@@ -189,9 +167,8 @@ MODELS_WITH_BAND = tuple(model for model in FORECAST_MODELS if model != MODEL_SE
 # often than it promises. The reported forecasts overlap, so a smaller shortfall is within what chance would give.
 BAND_COVERAGE_SLACK_POINTS = 5
 
-# Cut-off points of the backtest: the last month a model may see before it forecasts the next 60.
-# Strict split (decided in Part 5): every forecast from a tuning cut-off ends by 2017-05 and every
-# reporting forecast starts in 2017-06, so no month is used both to choose a setting and to report accuracy.
+# Backtest cut-offs: the last month a model may see. Strict split: every tuning forecast ends by 2017-05 and every
+# reporting forecast starts in 2017-06, so no month both chooses a setting and reports accuracy.
 TUNING_ORIGINS = ("2009-05", "2010-05", "2011-05", "2012-05")
 REPORTING_ORIGINS = ("2017-05", "2018-05", "2019-05", "2020-05", "2021-05")
 
@@ -212,24 +189,16 @@ ARIMA_MAX_ITERATIONS = 200  # The library's default of 50 often stops a seasonal
 FORECAST_RANDOM_SEED = 2026  # Prophet builds its band from random samples; a fixed seed makes every rerun identical
 FORECAST_WORKERS = 3  # Districts fitted at the same time. Kept low: 6 used enough memory to crash Docker Desktop
 
-# Many districts return to the same lowest value and stay there (found in Part 5). A real value this close to its
-# district's lowest counts as "on the floor". A forecast is "below the floor" if it is any amount under that lowest
-# value (decided 14 November 2026); such forecasts are flagged, never changed.
+# Many districts return to the same lowest value and stay there. A real value this close to its district's lowest
+# counts as "on the floor"; a forecast any amount under that lowest value is "below the floor": flagged, never changed.
 FLOOR_MARGIN_MM = 0.5
 # The district drawn in the accuracy report. Named before any result was seen: it is the provincial capital.
 EXAMPLE_DISTRICT = "Quetta"
 
-# --- The reliable horizon H (BUILD_PLAN_V3 step S3) ---
-# How many forecast months, from month 1 on, the forecast passed the rule below without a gap. The rule was fixed on
-# 27 November 2026 and committed before it was run on the real data. Already seen then:
-# the errors per horizon year and over all 60 months (step S2). Not yet computed then: any 3-month figure.
-# The forecast months are split into blocks of RELIABLE_BLOCK_MONTHS (months 1-3, 4-6, ..., 58-60). A block is
-# reliable only if, on both groups of cut-offs, the model shown
-#   (a) has a lower RMSE than every yardstick in at least RELIABLE_MIN_DISTRICTS of the 35 districts, the same districts
-#       beating all of them (the reading the project owner approved; a tie is no win), and
-#   (b) has an 80% band that held the real value at least RELIABLE_MIN_COVERAGE_PCT % of the time, all districts,
-#       cut-offs and months of the block counted together.
-# H is the end of the last reliable block, counting from month 1 without a gap: 0 when months 1 to 3 are not reliable.
+# The reliable horizon H: how many forecast months, from month 1 on, pass this rule without a gap. The months are
+# split into blocks of RELIABLE_BLOCK_MONTHS. A block is reliable only if, on both groups of cut-offs, the model
+# shown (a) beats every yardstick's RMSE in at least RELIABLE_MIN_DISTRICTS districts (a tie is no win) and (b) has
+# an 80% band that held the real value at least RELIABLE_MIN_COVERAGE_PCT % of the time.
 RELIABLE_BLOCK_MONTHS = 3
 RELIABLE_YARDSTICKS = (MODEL_SEASONAL_NAIVE, MODEL_AVERAGE_YEAR)
 RELIABLE_MIN_DISTRICTS = 18
@@ -237,16 +206,12 @@ RELIABLE_MIN_COVERAGE_PCT = 70
 # The 2022 floods: one extra table leaves out the forecast months from this month on, as an explanation only. H and
 # every official figure use all months.
 FLOOD_FIRST_MONTH = "2022-07"
-# H: the rule's result on the saved results, kept here so that any change after new data is a deliberate decision. It
-# is never set by hand: a test recomputes it from the saved backtest and fails if the two differ. 0 since 27 November
-# 2026: months 1 to 3 already fail on the choosing cut-offs, where ARIMA beat both yardsticks in only 12 of 35
-# districts (the normal year beat it in 22); on the reporting cut-offs they pass (20 districts, band 97%).
+# H as the rule gives it on the saved results; a test recomputes it and fails if the two differ. It is 0: months 1
+# to 3 already fail on the choosing cut-offs, where ARIMA beat both yardsticks in only 12 of 35 districts.
 RELIABLE_HORIZON_MONTHS = 0
 
-# --- Stress levels (Objective 2) ---
-# A month's groundwater is ranked among the same district's real values for the same calendar month (Septembers
-# with Septembers) over the full record: scipy.stats.percentileofscore(history, value, kind="mean").
-# Forecast months use the forecast of MODEL_SHOWN and are compared with the real record only.
+# A month's groundwater is ranked among the same district's real values for the same calendar month, over the full
+# record: percentileofscore(history, value, kind="mean"). Forecast months are compared with the real record only.
 STRESS_PERCENTILE_KIND = "mean"
 # Bands aligned with the US Drought Monitor classes, which NASA's GRACE-based drought indicators use
 STRESS_SEVERE = "Severe"
@@ -260,10 +225,8 @@ STRESS_MODERATE_UP_TO = 30  # 20 <= p <= 30; above 30 is Stable
 STRESS_COLOURS = {STRESS_SEVERE: "#8B4513", STRESS_CRITICAL: "#D7301F", STRESS_MODERATE: "#FEC44F",
                   STRESS_STABLE: "#31A354"}
 # A month within FLOOR_MARGIN_MM of its district's lowest real value, or under it, is flagged on_floor: there the
-# percentile is decided by differences too small to mean anything. Its stress level is never changed
-# (decided 16 November 2026).
+# percentile is decided by differences too small to mean anything. Its stress level is never changed.
 
-# --- Composite risk index (Objective 4) ---
 # Each component is a percent rank across the districts, (rank - 1) / (districts - 1) x 100, so the worst district
 # scores 100 and the best 0. The composite is the weighted average of the three components; rank 1 is the most urgent.
 RISK_DEPLETION = "depletion_score"
@@ -273,14 +236,12 @@ RISK_COMPONENTS = (RISK_DEPLETION, RISK_RAINFALL_DEFICIT, RISK_EXTRACTION)
 RISK_COMPONENT_LABELS = {RISK_DEPLETION: "Depletion rate", RISK_RAINFALL_DEFICIT: "Rainfall deficit",
                          RISK_EXTRACTION: "Extraction pressure"}
 RISK_WEIGHTS = {RISK_DEPLETION: 1, RISK_RAINFALL_DEFICIT: 1, RISK_EXTRACTION: 1}  # Equal weights, stated in the report
-# Composite scores are rounded to this many decimal places. Scores that are equal on paper can differ in the
-# computer's last digit (Duki 60.784313725490200, Kharan 60.784313725490193), which would split their tie by chance.
-# Real differences between composite scores are always more than 0.1 points, so rounding this far changes no order.
+# Composite scores are rounded to this many decimal places, so scores equal on paper share a rank even if they
+# differ in the computer's last digit. Real gaps between scores are always above 0.1 points, so no order changes.
 RISK_SCORE_DECIMALS = 9
 SENSITIVITY_WEIGHT = 2  # The sensitivity check gives each component this weight in turn, the other two keeping theirs
 RISK_TOP_DISTRICTS = 10  # The sensitivity check reports how much the top 10 changes
 
-# --- Charts ---
 SOURCE_LINE = "Source: NASA GLDAS-2.2 GRACE-DA, CHIRPS, PBS"
 DISTRICT_AVERAGE_NOTE = "Each district is an average over the whole district, not a single-well measurement."
 CHART_SIZE_INCHES = (8, 5)
@@ -293,9 +254,8 @@ CHART_AXIS = "#c3c2b7"
 CHART_POINT_SIZE = 42
 CHART_POINT = "#2a78d6"
 CHART_POINT_FLAGGED = "#eb6834"  # This pair was checked with a colour-blindness validator; shape also differs
-# One colour and one marker shape per model. The colours are the validated categorical palette's slots 1 to 4, in
-# its fixed order: every neighbouring pair passed the colour-blindness validator (step A6, as in Part 5). Pairs that
-# are not neighbours can look alike, so every chart also names each line and gives each model its own marker shape.
+# One colour and one marker shape per model, from the validated palette's slots 1 to 4 in order: every neighbouring
+# pair passed the colour-blindness check. Pairs that are not neighbours can look alike, so each chart names every line.
 MODEL_COLOURS = {MODEL_PROPHET: CHART_POINT, MODEL_ARIMA: CHART_POINT_FLAGGED, MODEL_SEASONAL_NAIVE: "#1baf7a",
                  MODEL_AVERAGE_YEAR: "#eda100"}
 MODEL_MARKERS = {MODEL_PROPHET: "o", MODEL_ARIMA: "s", MODEL_SEASONAL_NAIVE: "^", MODEL_AVERAGE_YEAR: "X"}
@@ -308,29 +268,26 @@ HIGHEST_VALUES_TO_LABEL = 2
 CHART_NAME_POSITIONS = ((6, 0, "left", "center"), (-6, 0, "right", "center"),
                         (0, 7, "center", "bottom"), (0, -7, "center", "top"))
 CHART_POINT_CLEARANCE_PIXELS = 4
-# Maps and the ranking chart (Part 6)
+# Maps and the ranking chart
 MAP_SIZE_INCHES = (9, 7)
 MAP_GRID_SIZE_INCHES = (12, 9)
 RANKING_CHART_SIZE_INCHES = (8, 10.5)
 MAP_MARGIN_DEGREES = 0.3
-# The fixed stress colours failed a colour-blindness check (Part 6): Severe's brown and Critical's red are hard to
+# The fixed stress colours failed a colour-blindness check: Severe's brown and Critical's red are hard to
 # tell apart, and Critical against Stable is borderline. So the two worst levels also carry lines: more for worse.
 STRESS_HATCHES = {STRESS_SEVERE: "xxx", STRESS_CRITICAL: "///", STRESS_MODERATE: None, STRESS_STABLE: None}
 FLOOR_MARKER = "v"  # A downward triangle marks a district on the floor
 # The validated sequential blue ramp (steps 100, 250, 400, 550 and 700): light = least urgent, dark = most urgent
 RISK_MAP_RAMP = ("#cde2fb", "#86b6ef", "#3987e5", "#1c5cab", "#0d366b")
-# The three colours that passed the colour-blindness check together in Part 5, in the same order
+# The first three model colours, which passed the colour-blindness check together, in the same order
 RISK_COMPONENT_COLOURS = dict(zip(RISK_COMPONENTS, MODEL_COLOURS.values()))
 
-# --- Settings kept outside the code, in .env (git-ignored) ---
+# Settings kept outside the code, in .env (git-ignored)
 ENV_FILE = PROJECT_ROOT / ".env"
 
 
 def env_setting(name, env_file=ENV_FILE):
-    """Take a setting's name; return its value from the environment or else from .env, or None if it is in neither.
-
-    A real environment variable wins over the file.
-    """
+    """Take a setting's name; return its value from the environment, else from .env, or None if it is in neither."""
     if os.environ.get(name):
         return os.environ[name]
     if Path(env_file).exists():
@@ -341,9 +298,8 @@ def env_setting(name, env_file=ENV_FILE):
     return None
 
 
-# --- Database ---
 MAINTENANCE_DATABASE = "postgres"  # PostgreSQL's built-in database, used only to create other databases
-# On Windows a refused connection is noticed only when a time limit runs out (found in Part 7), so every connection
+# On Windows a refused connection is noticed only when a time limit runs out, so every connection
 # attempt has one. The local database answers in well under a second.
 DATABASE_CONNECT_TIMEOUT_SECONDS = 5
 DATABASE_HELP = "Open Docker Desktop, wait for 'Engine running', then run: docker compose up -d --wait"
@@ -351,22 +307,20 @@ TEST_DATABASE_NAME = "groundwater_test"  # Tests use this one, so they can never
 MAP_SRID = 4326  # The code for longitude/latitude coordinates (EPSG:4326)
 SQUARE_METRES_PER_KM2 = 1_000_000
 
-# --- Map shapes ---
 # Total map area recorded when the boundaries were verified (29 Oct 2026); PostGIS must agree with it
 MAP_TOTAL_AREA_KM2 = 346_510
 MAP_AREA_TOLERANCE_PERCENT = 0.5
 # How far a simplified border may move from the real one, in degrees (0.001 degree is about 100 m here).
-# Chosen by measurement: docs/parts/part-02-postgres-postgis.md compares the values tried.
+# Chosen by measuring the values tried.
 SIMPLIFY_TOLERANCE_DEGREES = 0.001
 MAX_SIMPLIFIED_AREA_CHANGE_PERCENT = 0.5
 GEOJSON_DECIMALS = 4  # Decimal places sent to the website; 4 is about 10 m
 MAX_BOUNDARIES_KB = 300
 
-# --- One-command pipeline (Part 7) ---
 RUN_SUCCESS = "success"  # Values of pipeline_runs.status
 RUN_FAILED = "failed"
 
-# --- Satellite updates (Part 7): the same method as earthengine/extract_balochistan_gee_v3_latest.js ---
+# Satellite updates: the same method as earthengine/extract_balochistan_gee_v3_latest.js
 EE_PROJECT_SETTING = "EE_PROJECT"  # The .env setting naming the Google Cloud project registered for Earth Engine
 EE_GROUNDWATER_COLLECTION = "NASA/GLDAS/V022/CLSM/G025/DA1D"
 EE_GROUNDWATER_BAND = "GWS_tavg"
@@ -376,9 +330,8 @@ EE_DISTRICTS_COLLECTION = "projects/sat-io/open-datasets/FAO/GAUL/GAUL_2024_L2"
 EE_COUNTRY = "Pakistan"
 EE_PROVINCE_NAMES = ("Balochistan", "Baluchistan")  # GAUL may use either spelling
 EE_DISSOLVE_ERROR_MARGIN_M = 10  # Joins a district stored as several pieces into one shape
-# Each dataset is averaged on its own pixel size (GLDAS 0.25 degree, CHIRPS 0.05 degree), as the verified v2 files
-# were: Part 7 reproduced their values exactly with these two numbers (decided in Part 7, to match v2). Pixels
-# only partly inside a district count by the share inside, so no district is ever empty.
+# Each dataset is averaged on its own pixel size (GLDAS 0.25 degree, CHIRPS 0.05 degree), which reproduces the
+# verified v2 values exactly. Pixels only partly inside a district count by the share inside, so none is empty.
 EE_GROUNDWATER_SCALE_M = 27830
 EE_RAINFALL_SCALE_M = 5566
 EE_TILE_SCALE = 4
@@ -389,14 +342,13 @@ LAST_PENTAD_START_DAY = 26
 UPDATE_DIFFERENCE_MM = 0.01  # The comparison counts values that differ from the copy in use by more than this
 UPDATE_RECORD_NAME = "extraction.json"  # Saved with each update: when and how it was made, and the comparison
 
-# --- The web API and the website (step A1) ---
 PROJECT_TITLE = "Groundwater Sustainability Monitoring & Forecasting System for Balochistan"
 API_PREFIX = "/api"
-API_VERSION = "A1"
+API_VERSION = "1.0"
 API_GZIP_MINIMUM_BYTES = 1000  # Answers larger than this are sent compressed
-API_RESPONSE_TARGET_MS = 300  # CLAUDE.md section 7b: a typical answer within this time on the laptop
+API_RESPONSE_TARGET_MS = 300  # A typical answer should take less than this on the laptop
 
-# --- Starting the dashboard: scripts/start_demo.py (the browser tests use it too) ---
+# Starting the dashboard (scripts/start_demo.py; the browser tests use it too)
 # The FYP-I version has ports of its own (the database's is in docker-compose.yml and .env), so it never meets
 # another server on this laptop
 API_PORT = 8001  # The API. web/vite.config.js passes /api/... here; a test keeps the two equal
@@ -405,7 +357,7 @@ DEMO_START_TIMEOUT_SECONDS = 60  # How long a server may take to answer before t
 # Which satellite files the results come from, in words, shown beside "data last updated"
 DATA_FILES_LABEL = ("the verified v2 extraction" if SATELLITE_DIR == RAW_DIR
                     else f"the satellite update saved for {SATELLITE_DIR.name}")
-# Notes shown wherever results reach users (the website's pages), defined once so every screen says the same. CLAUDE.md: stored water, never water-table depth; district averages; never "caused by"; never "AI".
+# Notes shown wherever results reach users (the website's pages), defined once so every screen says the same
 USER_NOTES = {
     "stored_water": "Groundwater is the amount of water stored underground, in millimetres of water. It is not the "
                     "depth to the water table.",
@@ -436,7 +388,6 @@ USER_NOTES = {
                  "fixed figures, not as yearly series.",
 }
 
-# --- The website's pages (step F2): Overview, Dataset Explorer, About ---
 # The three datasets the project joins, as the Overview counts them
 DATASETS = ("Groundwater storage", "Rainfall", "Demand: population and tubewells")
 # Every source, for the About page: what it gives and where to find it

@@ -1,6 +1,4 @@
-"""The FYP-I version holds the FYP-I deliverables only (CLAUDE.md): the four pages, and no interactive stress map, no
-risk ranking page and no long-term outlook, which are FYP-II scope. These tests fail if any of them comes back.
-Nothing here needs the database."""
+"""The FYP-I version holds the four pages only: no stress map, risk ranking or long-term outlook, which are FYP-II."""
 
 import json
 import re

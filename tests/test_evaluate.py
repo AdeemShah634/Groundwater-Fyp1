@@ -1,8 +1,4 @@
-"""Tests for core/evaluate.py. No database is needed here.
-
-The plumbing is tested with instant stand-in models whose errors are known exactly, so every expected
-number can be worked out by hand. The saved results are then checked against the real data with plain Python.
-"""
+"""Tests for core/evaluate.py, with instant stand-in models whose errors are known exactly. No database is needed."""
 
 import csv
 import json
@@ -37,8 +33,7 @@ def made_up_matrix(districts=35, level=500.0):
 
 
 def stand_in(model):
-    """Return an instant stand-in for a model: the last value plus a miss that depends only on the setting, with a
-    band of STAND_IN_BAND_MM on each side."""
+    """Return an instant stand-in for a model: the last value plus a miss set by the setting, with a fixed band."""
     def stand_in_forecast(history, horizon, setting):
         yhat = np.full(horizon, history.iloc[-1] + MISS[model][setting])
         return forecast.forecast_table(yhat, lower=yhat - STAND_IN_BAND_MM, upper=yhat + STAND_IN_BAND_MM)
@@ -59,10 +54,7 @@ def stand_in_models(monkeypatch):
 
 @pytest.fixture(scope="module")
 def results():
-    """Run the whole calculation once on made-up data with stand-in models.
-
-    Returns (backtest, accuracy, forecasts, tuning table).
-    """
+    """Run the whole calculation once with stand-in models; return (backtest, accuracy, forecasts, tuning table)."""
     with pytest.MonkeyPatch.context() as patch:
         use_stand_ins(patch)
         with ThreadPoolExecutor(max_workers=2) as pool:
@@ -84,8 +76,6 @@ def as_table(matrix):
                                 <= config.GRACE_GAP_LAST_MONTH)
     return table.assign(grace_gap=in_gap.astype(int))
 
-
-# --- Cut-off points: the no-leakage rule ---
 
 def test_every_tuning_forecast_ends_before_the_first_reporting_forecast_begins():
     last_tuning_month = max(evaluate.to_periods(config.TUNING_ORIGINS)) + config.FORECAST_HORIZON_MONTHS
@@ -146,8 +136,6 @@ def test_each_forecast_is_put_beside_the_real_value_of_the_same_month():
     assert rows["predicted_mm"].tolist() == [160.0 + position % 12 for position in range(60)]
 
 
-# --- Error sums, by hand ---
-
 def test_rmse_and_mae_by_hand():
     """Misses of 3, -4 and 0 mm: MAE = 7/3, RMSE = sqrt(25/3)."""
     summary = evaluate.error_summary(backtest_rows([13.0, 6.0, 5.0], [10.0, 10.0, 5.0]), ["model"]).iloc[0]
@@ -169,8 +157,6 @@ def test_a_model_without_a_band_has_empty_coverage_not_zero():
 def test_horizon_years_are_twelve_months_each():
     assert evaluate.horizon_year(pd.Series([1, 12, 13, 24, 49, 60])).tolist() == [1, 1, 2, 2, 5, 5]
 
-
-# --- Choosing the settings ---
 
 def test_the_candidate_with_the_lowest_score_is_chosen_for_each_model(results):
     table = results[3].set_index("setting")
@@ -210,8 +196,6 @@ def test_marked_fits_are_counted_once_per_fit_not_once_per_row():
     rows = pd.DataFrame({"model": [ARIMA] * 120 + [PROPHET] * 60, "clean_fit": [False] * 60 + [True] * 120})
     assert evaluate.marked_fits(rows, ["model"]).to_dict() == {ARIMA: 1, PROPHET: 0}
 
-
-# --- The whole calculation ---
 
 def test_the_backtest_keeps_only_the_chosen_settings_for_all_nine_cutoffs(results):
     backtest = results[0]
@@ -255,8 +239,6 @@ def test_final_forecasts_use_the_chosen_settings_and_the_whole_record(results):
     # A forecast equal to the lowest real value (seasonal-naive here) is not under it
     assert not forecasts["below_floor"].any()
 
-
-# --- Saving, reading back and skipping ---
 
 @pytest.fixture
 def saved(results, tmp_path):
@@ -340,11 +322,8 @@ def test_unchanged_inputs_skip_the_fitting_but_still_write_the_report(saved, tmp
         [evaluate.ERROR_CHART, evaluate.COVERAGE_CHART, evaluate.EXAMPLE_CHART])
 
 
-# --- What the report says ---
-
 def test_the_model_shown_is_arima():
-    """Every test below that names the model shown rests on this one decision in core/config.py (BUILD_PLAN_V3 step
-    S2: the Part 5 rule between ARIMA and Prophet)."""
+    """Every test below that names the model shown rests on this one decision in core/config.py."""
     assert config.MODEL_SHOWN == config.MODEL_ARIMA
     # The model shown comes first in every report table
     assert evaluate.MODELS == [ARIMA, PROPHET, NAIVE, AVERAGE_YEAR]
@@ -449,8 +428,6 @@ def test_a_forecast_under_the_floor_is_flagged_and_left_exactly_as_the_model_gav
     assert forecasts.loc[forecasts["model"] == ARIMA, "yhat_mm"].unique().tolist() == [495.0, 496.0]
 
 
-# --- The saved results, checked against the real data with plain Python ---
-
 def read_csv_rows(path):
     """Read a CSV with Python's csv reader on purpose: it shares no code with the path that wrote the file."""
     with open(path, encoding="utf-8", newline="") as csv_file:
@@ -527,11 +504,7 @@ def test_saved_settings_are_among_the_candidates_fixed_beforehand():
 
 
 def test_on_the_real_data_the_months_after_a_cutoff_cannot_change_a_forecast_made_from_it():
-    """Step A6's leakage audit, kept as a test: every model with its saved setting, on one real district.
-
-    The months after the first reporting cut-off are raised by 100 mm. The forecasts made from that cut-off must not
-    move, and must be the ones in the saved backtest file.
-    """
+    """Leakage audit on one real district: raising the months after a cut-off by 100 mm must not move its forecasts."""
     matrix = evaluate.input_matrix()
     district_id = clean.district_ids()[config.EXAMPLE_DISTRICT]
     values = matrix.loc[district_id]

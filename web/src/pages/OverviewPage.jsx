@@ -1,4 +1,4 @@
-// The start page (step F2): what the project is, what the data cover, the headline finding, the study area, and the
+// The start page: what the project is, what the data cover, the headline finding, the study area, and the
 // FYP-I deliverables beside the FYP-II scope from the approved proposal. Every number comes from the API.
 import { useAnswers } from "../api.js";
 import { dateLabel, monthLabel, monthName } from "../format.js";

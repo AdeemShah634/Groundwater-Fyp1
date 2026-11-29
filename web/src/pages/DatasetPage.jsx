@@ -1,6 +1,5 @@
-// Dataset Explorer (the FYP-I deliverable "cleaned district-wise GRACE, rainfall and demand dataset", step F2): one
-// district's months with its trend and floor, its demand figures and how complete its data are, then every district in
-// one sortable table, and the whole dataset as CSV. Every number comes from the API.
+// Dataset Explorer (FYP-I deliverable: the cleaned district-wise dataset): one district's months, trend, floor, demand
+// figures and data completeness, then every district in one sortable table and the dataset as CSV, all from the API.
 import { useMemo, useState } from "react";
 import { useAnswers } from "../api.js";
 import { count, mm, monthLabel, monthName, signed } from "../format.js";

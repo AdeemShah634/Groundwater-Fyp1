@@ -1,5 +1,5 @@
-// The dashboard's graphs (Chart.js). Every graph has a title, axis titles with units and a source line (CLAUDE.md
-// section 11). Colours of the results come from the API; the graphs' own colours come from the page's style.
+// The dashboard's graphs (Chart.js). Every graph has a title, axis titles with units and a source line.
+// Colours of the results come from the API; the graphs' own colours come from the page's style.
 import { useMemo } from "react";
 import {
   BarElement,
@@ -98,8 +98,7 @@ function yearTicks(labels, step = YEAR_TICK_STEP) {
   };
 }
 
-/** Take a district's real months (lists in month order) and a number of months, or none; return only that many of
- * the newest months, or all of them. */
+/** Take a district's real months and a number of months, or none; return that many of the newest, or all. */
 function newestMonths(monthly, count) {
   if (!count || count >= monthly.months.length) return monthly;
   const start = monthly.months.length - count;
@@ -108,8 +107,7 @@ function newestMonths(monthly, count) {
   );
 }
 
-/** The real record and the forecast with its band. With contextMonths, only that many of the newest real months are
- * drawn before the forecast, so the 5 forecast years are wide enough to read (model comparison page). */
+/** The real record and the forecast with its band; contextMonths limits how many real months come before it. */
 export function GroundwaterChart({ name, monthly: record, forecast, model, meta, contextMonths }) {
   const monthly = useMemo(() => newestMonths(record, contextMonths), [record, contextMonths]);
   const tickStep = contextMonths ? TRACK_RECORD_YEAR_TICK_STEP : YEAR_TICK_STEP;
@@ -242,8 +240,7 @@ export function GroundwaterChart({ name, monthly: record, forecast, model, meta,
   );
 }
 
-/** A district's real record with its trend line (Sen's slope) and its floor (the lowest real value), for the Dataset
- * Explorer. Takes the district's months (/api/districts/{id}/monthly) and its row of /api/dataset. */
+/** A district's real record with its trend line (Sen's slope) and its floor, for the Dataset Explorer. */
 export function RecordChart({ name, monthly, row, meta }) {
   const labels = monthly.months;
   const last = labels.length - 1;

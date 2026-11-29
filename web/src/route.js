@@ -1,5 +1,5 @@
 // The page and the chosen district live in the address after '#', for example #/dataset?district=28, so any view
-// can be bookmarked or opened directly (the demo guide uses this).
+// can be bookmarked or opened directly.
 import { useEffect, useState } from "react";
 
 // The first page is the start page, shown for an empty or unknown address

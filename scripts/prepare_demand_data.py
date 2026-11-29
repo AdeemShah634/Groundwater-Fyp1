@@ -1,41 +1,4 @@
-"""
-prepare_demand_data.py
-----------------------
-Builds ONE clean district table of "demand" data (population + tubewells)
-that lines up exactly with the district map used everywhere else in the project.
-
-Inputs (official PBS sources, already converted to CSV):
-  - balochistan_population_census_2023.csv   (PBS 7th Population & Housing Census 2023, Table 1)
-  - balochistan_tubewells_agri_census_2024.csv (PBS Agricultural Census 2024, Balochistan Table 8.11)
-  - balochistan_tubewell_ownership_agri_census_2024.csv (PBS Agricultural Census 2024, Balochistan Table 8.12)
-  - balochistan_districts.geojson             (the project's district boundary map, FAO GAUL 2024)
-
-Output:
-  - demand_by_district.csv   one row per MAP district, ready for the risk index
-  - demand_data_notes.md     every decision explained (for the report / viva)
-
-The five known problems are handled here, the same way every run:
-  1. PBS has 34 districts; the map may have 35 (Hub is counted inside Lasbela by PBS).
-     -> Lasbela + Hub are treated as ONE block: densities are calculated for the
-        combined block and given to both map districts; the note says so.
-  2. Sohbatpur has no tubewell figure in PBS ("-").
-     -> Estimated from its parent district Jaffarabad's tubewell density x Sohbatpur's
-        map area, and flagged tubewells_estimated = 1. Never treated as zero.
-  3. PBS power-type columns (electric/solar/diesel) add up to MORE than the total.
-     -> Only tubewells_total is used. Power-type columns are not carried forward.
-  4. PBS area for some districts looks wrong (e.g. Surab 762 km2).
-     -> Every area is calculated from the map polygons. PBS area is kept only for
-        comparison, and big differences are listed in the notes.
-  5. Population (2023) and tubewells (2024) are single snapshots.
-     -> population_year and tubewell_year columns make this explicit; they are
-        used as fixed "extraction pressure" inputs, never as a time series.
-
-Table 8.12 counts the SAME tubewells as Table 8.11, split by owner. Only its
-pct_individually_owned column is read, so no tubewell can be counted twice.
-
-Run from the project root (file locations come from core/config.py):
-    python -m scripts.prepare_demand_data
-"""
+"""Build one demand table (population and tubewells) that lines up exactly with the district map."""
 
 import argparse
 import json
@@ -48,12 +11,8 @@ import pandas as pd
 
 from core import config
 
-# ---------------------------------------------------------------------------
-# District name matching
-# ---------------------------------------------------------------------------
-# Different sources spell some districts differently. Every spelling we know of
-# is mapped to ONE standard name (the PBS spelling). Add a line here if the
-# script reports an unmatched name.
+# Different sources spell some districts differently: every known spelling maps to ONE standard name (the PBS
+# spelling). Add a line here if the script reports an unmatched name.
 ALIASES = {
     "qilaabdullah": "killaabdullah",
     "qillaabdullah": "killaabdullah",
@@ -84,9 +43,7 @@ ALIASES = {
     "sikandarabad": "surab",
 }
 
-# PBS counts these map districts inside one PBS district. They share that PBS block's figures.
-#   Hub   -> counted inside Lasbela by PBS (only matters if the map shows Hub separately)
-#   Lehri -> counted inside Sibi by PBS (the map shows Lehri separately)
+# PBS counts these map districts inside one PBS district, so they share its figures (Hub in Lasbela, Lehri in Sibi).
 COMBINED_BLOCKS = {"lasbela": ["lasbela", "hub"], "sibi": ["sibi", "lehri"]}
 
 # Sohbatpur was carved out of Jaffarabad; its missing tubewell figure is
@@ -103,9 +60,7 @@ def norm(name: str) -> str:
     return ALIASES.get(key, key)
 
 
-# ---------------------------------------------------------------------------
 # Area from the map polygons (no extra libraries needed)
-# ---------------------------------------------------------------------------
 EARTH_RADIUS_KM = 6371.0088
 
 
@@ -167,7 +122,7 @@ def main():
     tw["key"] = tw["district"].map(norm)
     own["key"] = own["district"].map(norm)
 
-    # --- 1. name matching -------------------------------------------------
+    # Every map district must match a PBS district or a combined PBS block
     block_members = {mem for mems in COMBINED_BLOCKS.values() for mem in mems}
     map_keys = set(m.key)
     pbs_keys = set(pop.key)
@@ -189,14 +144,14 @@ def main():
     m["pbs_block"] = m.key.map(block_of)
     block_area = m.groupby("pbs_block").area_km2_map.sum()
 
-    # --- 3. only tubewells_total ------------------------------------------
+    # Only tubewells_total is used: PBS's power-type columns add up to more than the total
     pbs = pop[["key", "district", "area_sq_km", "population_2023"]].rename(
         columns={"district": "pbs_district", "area_sq_km": "area_km2_pbs"})
     pbs = pbs.merge(tw[["key", "tubewells_total"]], on="key", how="left")
     pbs = pbs.merge(own[["key", "pct_individually_owned"]], on="key", how="left")
     pbs["block_area_km2_map"] = pbs.key.map(block_area)
 
-    # --- 2. Sohbatpur estimate --------------------------------------------
+    # Sohbatpur has no PBS tubewell figure: it is estimated from Jaffarabad's density and flagged, never zero
     pbs["tubewells_estimated"] = 0
     for target, parent in TUBEWELL_PROXY.items():
         row = pbs.key == target
@@ -206,7 +161,7 @@ def main():
             pbs.loc[row, "tubewells_total"] = round(density * pbs.loc[row, "block_area_km2_map"].iloc[0])
             pbs.loc[row, "tubewells_estimated"] = 1
 
-    # --- 4. densities from MAP area (combined block for Lasbela + Hub) ----
+    # Densities use the map's areas, one combined area for each shared PBS block
     pbs["pop_density_per_km2"] = pbs.population_2023 / pbs.block_area_km2_map
     pbs["tubewells_per_100_km2"] = pbs.tubewells_total / pbs.block_area_km2_map * 100
     pbs["tubewells_per_10k_people"] = pbs.tubewells_total / pbs.population_2023 * 10000
@@ -219,7 +174,7 @@ def main():
                 "pct_individually_owned"]:
         res[col] = res.pbs_block.map(pbs_idx[col])
 
-    # --- 5. snapshot years ------------------------------------------------
+    # Population (2023) and tubewells (2024) are single snapshots, not a time series
     res["population_year"] = 2023
     res["tubewell_year"] = 2024
     res["shares_pbs_figures_with"] = res.apply(
@@ -235,7 +190,6 @@ def main():
             "population_year", "tubewell_year"]
     res[cols].to_csv(out / "demand_by_district.csv", index=False, lineterminator="\n")
 
-    # --- checks -------------------------------------------------------------
     assert res.district.is_unique, "a map district appears twice"
     assert res.population_2023.notna().all(), "population missing for a district"
     assert res.tubewells_total.notna().all(), "tubewells missing for a district"
@@ -243,7 +197,7 @@ def main():
     no_ownership = res.loc[res.pct_individually_owned.isna(), "district"].map(norm)
     assert set(no_ownership) == set(TUBEWELL_PROXY), f"ownership missing for: {sorted(no_ownership)}"
 
-    # --- notes ---------------------------------------------------------------
+    # The notes file explains every decision
     blocks = res[res.shares_pbs_figures_with != ""]
     res["block_area"] = res.pbs_block.map(block_area)
     big_diff = res[(res.block_area - res.area_km2_pbs).abs() / res.block_area > 0.2]

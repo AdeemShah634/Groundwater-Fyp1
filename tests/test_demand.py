@@ -1,7 +1,4 @@
-"""Tests for scripts/prepare_demand_data.py and clean.build_demand_rows. No database is needed here.
-
-The expected numbers come from the raw PBS files or are worked out by hand, not from the script being tested.
-"""
+"""Tests for scripts/prepare_demand_data.py and clean.build_demand_rows. No database is needed here."""
 
 import sys
 
@@ -40,8 +37,6 @@ def demand(output_folder):
     """Return the script's output table, indexed by district name."""
     return pd.read_csv(output_folder / "demand_by_district.csv").set_index("district")
 
-
-# --- What the script produces ---
 
 def test_saved_file_is_what_the_script_produces_now(output_folder):
     fresh = pd.read_csv(output_folder / "demand_by_district.csv")
@@ -125,8 +120,6 @@ def test_misspelt_district_in_ownership_file_stops_the_script(tmp_path):
     with pytest.raises(AssertionError, match="ownership missing for"):
         run_script(tmp_path, ownership=path)
 
-
-# --- Rows for the database ---
 
 def test_rows_are_in_district_id_order_with_the_contract_columns():
     rows = clean.build_demand_rows()

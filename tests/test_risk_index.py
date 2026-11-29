@@ -1,7 +1,4 @@
-"""Tests for core/risk_index.py. No database is needed here.
-
-The expected numbers are worked out by hand, or by plain Python that shares no code with core/risk_index.py.
-"""
+"""Tests for core/risk_index.py, against numbers worked out by hand. No database is needed here."""
 
 import datetime
 import re
@@ -28,8 +25,6 @@ def score_by_hand(values, value):
     rank = 1 + sum(other < value for other in values) + Fraction(sum(other == value for other in values) - 1, 2)
     return (rank - 1) / (len(values) - 1) * 100
 
-
-# --- Scores ---
 
 def test_percent_rank_gives_100_to_the_worst_and_0_to_the_best():
     assert risk_index.percent_rank(pd.Series([3.0, 1.0, 2.0])).tolist() == [100, 0, 50]
@@ -63,8 +58,6 @@ def test_a_district_missing_from_an_input_stops_the_run():
         risk_index.build_risk_rows(trends, deficit, clean.build_demand_rows(), groundwater["month"].max())
 
 
-# --- Sensitivity check ---
-
 def test_sensitivity_check_reports_who_joins_and_leaves_the_top(monkeypatch):
     monkeypatch.setattr(config, "RISK_TOP_DISTRICTS", 2)
     # Equal weights: 1 = 33.3, 2 = 30.0, 4 = 23.3, 3 = 20.0, so the top 2 are districts 1 and 2.
@@ -77,8 +70,6 @@ def test_sensitivity_check_reports_who_joins_and_leaves_the_top(monkeypatch):
     assert (extraction["stayed_in_top"], extraction["joined"], extraction["left"]) == (1, [4], [1])
     assert extraction["largest_rank_change"] == 2
 
-
-# --- The real data ---
 
 @pytest.fixture(scope="module")
 def inputs():
@@ -130,7 +121,7 @@ def test_scores_point_the_right_way(inputs, real_rows):
     fastest_fall = groundwater.loc[groundwater["sen_slope_mm_per_year"] == groundwater["sen_slope_mm_per_year"].min(),
                                    "district_id"]
     driest = deficit.loc[deficit["percentile"] == deficit["percentile"].min(), "district_id"]
-    # The worst district scores 100; districts tied for worst share their average rank (four in the A4 data)
+    # The worst district scores 100; districts tied for worst share their average rank (four in the data to 2026-09)
     for worst, component in ((fastest_fall, config.RISK_DEPLETION), (driest, config.RISK_RAINFALL_DEFICIT)):
         expected = 100 * (1 - (len(worst) - 1) / 2 / (len(scores) - 1))
         assert scores.loc[worst, component].tolist() == pytest.approx([expected] * len(worst))
@@ -153,8 +144,6 @@ def test_the_ranking_is_the_same_with_another_common_percentile_formula(inputs, 
     ranked = risk_index.ranks(composite.round(config.RISK_SCORE_DECIMALS))
     assert ranked.tolist() == real_rows["rank"].tolist()
 
-
-# --- The report and the charts ---
 
 @pytest.fixture(scope="module")
 def run_folder(tmp_path_factory):

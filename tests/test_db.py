@@ -1,7 +1,4 @@
-"""Tests for core/db.py. They use a separate test database, so the real data is never touched.
-
-The database must be running: if these fail to connect, open Docker Desktop and run docker compose up -d.
-"""
+"""Tests for core/db.py. They use a separate test database, so the real data is never touched."""
 
 import csv
 import datetime
@@ -13,7 +10,7 @@ from sqlalchemy.exc import IntegrityError
 
 from core import analysis, clean, config, db, risk_index, stress
 
-EXPECTED_ROWS = len(config.DISTRICT_NAMES) * len(clean.expected_months())  # 9,940 from step A4; 9,800 with v2
+EXPECTED_ROWS = len(config.DISTRICT_NAMES) * len(clean.expected_months())  # 9,940 to 2026-09; 9,800 with v2
 GRACE_GAP_ROWS = 385
 TREND_ROWS = 105  # 35 districts x 3 measures
 EVIDENCE_TEST_ROWS = 8  # 4 tests + test 1 again without 8 districts + 3 for the geography check
@@ -47,8 +44,6 @@ def connection(test_url, summary):
     engine.dispose()
 
 
-# --- Settings ---
-
 def test_url_is_read_from_env_file(tmp_path, monkeypatch):
     monkeypatch.delenv("DATABASE_URL", raising=False)
     env_file = tmp_path / ".env"
@@ -73,8 +68,6 @@ def test_tests_never_use_the_real_database(test_url):
     assert test_url.database == config.TEST_DATABASE_NAME
     assert test_url.database != make_url(db.read_database_url()).database
 
-
-# --- What was stored ---
 
 def test_row_counts(summary):
     assert summary["districts"] == 35
@@ -119,8 +112,6 @@ def test_months_are_stored_as_first_day_of_month(connection):
 def test_grace_gap_rows(summary):
     assert summary["grace_gap_rows"] == GRACE_GAP_ROWS
 
-
-# --- Demand ---
 
 def test_stored_demand_exactly_matches_the_csv_text(connection):
     """Python's csv reader is used on purpose: it shares no code with the path that loaded the data."""
@@ -177,8 +168,6 @@ def test_missing_demand_file_keeps_the_old_data(test_url, summary, tmp_path):
         assert db.database_summary(open_connection)["demand_rows"] == 35
     engine.dispose()
 
-
-# --- Trends and evidence tests ---
 
 def test_trend_and_evidence_row_counts(summary):
     assert summary["trend_rows"] == TREND_ROWS
@@ -238,8 +227,6 @@ def test_failed_load_keeps_the_old_trends_and_tests(test_url, summary, tmp_path)
     assert kept["trend_rows"] == TREND_ROWS
     assert kept["evidence_test_rows"] == EVIDENCE_TEST_ROWS
 
-
-# --- Forecasts, backtest results and model accuracy ---
 
 def csv_rows(path):
     """Read a CSV with Python's csv reader on purpose: it shares no code with the path that loaded the data."""
@@ -404,8 +391,6 @@ def test_backtest_results_scored_against_other_values_are_refused(test_url, summ
     assert_forecast_results_were_kept(test_url)
 
 
-# --- Stress levels and the risk index ---
-
 def test_stress_and_risk_row_counts(summary):
     assert summary["stress_rows"] == STRESS_ROWS
     assert summary["stress_forecast_rows"] == STRESS_FORECAST_ROWS
@@ -474,8 +459,6 @@ def test_a_refused_load_keeps_the_old_stress_levels_and_risk_index(test_url, sum
     assert kept_risk_rows == RISK_ROWS
 
 
-# --- Map shapes ---
-
 def test_all_shapes_are_valid_multipolygons_in_longitude_latitude(summary):
     assert summary["valid_shapes"] == 35
     assert summary["valid_simplified_shapes"] == 35
@@ -510,8 +493,6 @@ def test_required_indexes_exist(summary):
     assert "stress_monthly_pkey" in summary["indexes"]
     assert "risk_index_pkey" in summary["indexes"]
 
-
-# --- Protection ---
 
 def test_database_rejects_a_district_that_does_not_exist(connection):
     row = pd.DataFrame([{"district_id": 99, "month": datetime.date(2003, 2, 1), "rain_mm": 1.0,
@@ -554,8 +535,6 @@ def test_failed_load_keeps_the_old_data(test_url, summary, tmp_path):
 def test_loading_twice_gives_the_same_result(test_url, summary):
     assert db.load_database(test_url) == summary
 
-
-# --- Run log (Part 7) ---
 
 def read_runs(test_url):
     """Return every run recorded in the test database's run log."""

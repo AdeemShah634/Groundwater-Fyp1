@@ -1,8 +1,4 @@
-"""Tests for the web API (api/main.py). They load the real project files into the test database, so the real data
-is never touched, and read it through the API the way the website will.
-
-The database must be running: if these fail to connect, open Docker Desktop and run docker compose up -d.
-"""
+"""Tests for the web API (api/main.py), on the real project files loaded into the test database."""
 
 import datetime
 import io
@@ -62,8 +58,6 @@ def stored(test_url, client):
     return tables
 
 
-# --- What the website needs first ---
-
 def test_meta_describes_the_data_in_the_database(client):
     meta = client.get("/api/meta").json()
     assert (meta["first_month"], meta["last_month"]) == (config.FIRST_MONTH, config.LAST_MONTH)
@@ -77,9 +71,9 @@ def test_meta_describes_the_data_in_the_database(client):
     assert meta["band_opacity"] == config.CHART_BAND_OPACITY
     assert meta["interval_width"] == config.FORECAST_INTERVAL_WIDTH
     assert {model["model"]: model["marker"] for model in meta["models"]} == config.MODEL_MARKERS
-    # The website tells the two forecasting models from the two yardsticks by this flag (step F1)
+    # The website tells the two forecasting models from the two yardsticks by this flag
     assert {model["model"] for model in meta["models"] if not model["is_yardstick"]} == set(config.FORECASTING_MODELS)
-    # The model comparison page's plain names, and the Overview's and About page's facts (step F2)
+    # The model comparison page's plain names, and the Overview's and About page's facts
     assert {model["model"]: model["plain_label"] for model in meta["models"]} == config.MODEL_PLAIN_LABELS
     assert meta["datasets"] == list(config.DATASETS)
     assert meta["sources"] == json.loads(json.dumps(config.DATA_SOURCES))
@@ -107,8 +101,6 @@ def test_boundaries_are_every_district_simplified_and_under_the_size_limit(clien
     assert all(config.MIN_LONGITUDE < x < config.MAX_LONGITUDE and config.MIN_LATITUDE < y < config.MAX_LATITUDE
                for x, y in points)
 
-
-# --- One district ---
 
 def test_monthly_series_gives_one_districts_stored_values_in_month_order(client, stored):
     series = client.get(f"/api/districts/{EXAMPLE_ID}/monthly").json()
@@ -159,8 +151,6 @@ def test_unknown_models_are_refused(client):
     assert client.get("/api/districts/1/forecast", params={"model": "unknown_model"}).status_code == 422
 
 
-# --- Models and the dataset ---
-
 def test_model_comparison_is_the_one_core_makes_from_the_stored_backtest(client, stored):
     expected = model_choice.comparison(stored["backtest_results"], stored["model_accuracy"])
     assert client.get("/api/model-accuracy").json() == json.loads(json.dumps(expected))
@@ -202,8 +192,6 @@ def test_the_demand_download_is_the_stored_demand_table_as_csv(client, stored):
     assert table["tubewells_total"].tolist() == stored["demand"].sort_values("district_id")["tubewells_total"].tolist()
 
 
-# --- Speed, freshness and failure ---
-
 def test_every_answer_comes_within_the_time_target(client):
     for address in EVERY_ADDRESS:
         client.get(address)  # The first request may build a cached answer
@@ -237,15 +225,13 @@ def test_the_documentation_lists_every_address(client):
             for address in EVERY_ADDRESS} == set(paths)
 
 
-# --- CLAUDE.md rules ---
-
 def test_the_api_holds_no_sql_and_reads_only_through_core():
     for path in API_FOLDER.glob("*.py"):
         source = path.read_text(encoding="utf-8")
         assert not re.search(r"\b(SELECT|INSERT|UPDATE|DELETE|CREATE)\b", source), path.name
         core_imports = {name.strip() for line in re.findall(r"^from core import (.+)$", source, re.MULTILINE)
                         for name in line.split(",")}
-        # Never forecast or evaluate: no fitting. dataset only reads stored tables (step F2)
+        # Never forecast or evaluate: no fitting. dataset only reads stored tables
         assert core_imports <= {"config", "dataset", "db", "model_choice"}, path.name
         assert set(re.findall(r"^from (sqlalchemy\S*) import", source, re.MULTILINE)) <= {"sqlalchemy.exc"}, path.name
 

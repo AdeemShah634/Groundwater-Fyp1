@@ -1,4 +1,3 @@
-// =====================================================================
 // Groundwater Sustainability Monitoring & Forecasting System for Balochistan
 // Google Earth Engine extraction script - v3 (latest months + GAUL codes)
 // Paste into code.earthengine.google.com, press Run, then RUN the 3 tasks.
@@ -9,15 +8,10 @@
 //   3. balochistan_districts.geojson        - district boundaries (FAO GAUL 2024, level 2) + gaul2_code
 // One row per district per month. Expected: 35 districts.
 //
-// What changed from the old v3 script:
-//   - Uses the SAME averaging squares as the verified v2 data
-//     (27,830 m for groundwater, 5,566 m for rainfall), so old months
-//     come out identical and only new months are added.
-//   - The last month is found automatically: the latest month that is
-//     COMPLETE in BOTH datasets (no half months).
-// =====================================================================
+// It uses the same averaging squares as the verified v2 data (27,830 m for groundwater, 5,566 m for rainfall) and
+// ends at the newest month that is complete in both datasets (no half months).
 
-// ----------------------------- SETTINGS -----------------------------
+// Settings
 var START        = '2003-02-01';   // first month of GLDAS-2.2 GRACE-DA data (same as v2)
 var END_OVERRIDE = null;           // leave null = automatic latest complete month.
                                    // To force an end, write e.g. '2026-09-01' (= up to Aug 2026).
@@ -25,7 +19,7 @@ var FOLDER       = 'FYP_Groundwater_v3_latest';  // Google Drive folder for the 
 var GW_SCALE     = 27830;          // metres - groundwater averaging square (same as v2)
 var RAIN_SCALE   = 5566;           // metres - rainfall averaging square (same as v2)
 
-// ----------------------------- 1. DISTRICTS -------------------------
+// 1. Districts
 var gaul = ee.FeatureCollection('projects/sat-io/open-datasets/FAO/GAUL/GAUL_2024_L2');
 
 var raw = gaul
@@ -48,7 +42,7 @@ print('District names + GAUL codes:', districts.reduceColumns(
 Map.centerObject(districts, 6);
 Map.addLayer(districts, {color: '1f77b4'}, 'Balochistan districts');
 
-// ----------------------------- 2. DATASETS --------------------------
+// 2. Datasets
 var gldas  = ee.ImageCollection('NASA/GLDAS/V022/CLSM/G025/DA1D').select('GWS_tavg');
 var chirps = ee.ImageCollection('UCSB-CHG/CHIRPS/PENTAD').select('precipitation');
 
@@ -57,7 +51,7 @@ var lastC = ee.Date(chirps.aggregate_max('system:time_start'));
 print('Last GLDAS day available:', lastG.format('YYYY-MM-dd'));
 print('Last CHIRPS pentad starts:', lastC.format('YYYY-MM-dd'));
 
-// ----------------------------- 3. AUTOMATIC END ---------------------
+// 3. Automatic end: the newest month that is complete in both datasets
 // GLDAS is daily: a month is complete if its last day is in the data.
 var dayAfterG = lastG.advance(1, 'day');
 var endG = ee.Date.fromYMD(dayAfterG.get('year'), dayAfterG.get('month'), 1);
@@ -81,7 +75,7 @@ print('LAST month exported (write this down):', end.advance(-1, 'month').format(
 print('Number of months:', nMonths);
 print('Expected rows per CSV (35 x months):', nMonths.multiply(35));
 
-// ----------------------------- 4. GROUNDWATER -----------------------
+// 4. Groundwater
 var groundwater = ee.FeatureCollection(months.map(function (d) {
   d = ee.Date(d);
   var monthImages = gldas.filterDate(d, d.advance(1, 'month'));
@@ -103,7 +97,7 @@ var groundwater = ee.FeatureCollection(months.map(function (d) {
   });
 })).flatten();
 
-// ----------------------------- 5. RAINFALL --------------------------
+// 5. Rainfall
 var rainfall = ee.FeatureCollection(months.map(function (d) {
   d = ee.Date(d);
   var monthImages = chirps.filterDate(d, d.advance(1, 'month'));
@@ -129,7 +123,7 @@ var rainfall = ee.FeatureCollection(months.map(function (d) {
 print('Groundwater sample:', groundwater.limit(5));
 print('Rainfall sample:', rainfall.limit(5));
 
-// ----------------------------- 6. EXPORTS ---------------------------
+// 6. Exports
 // After pressing Run, open the "Tasks" tab (top right) and click RUN on each of the 3 tasks.
 Export.table.toDrive({
   collection: groundwater,

@@ -1,9 +1,4 @@
-"""The forecasting methods: the two forecasting models, ARIMA and Prophet, and the two yardsticks a model must beat,
-seasonal-naive and the normal year (the average year).
-
-One district's past values go in, the forecast for the months after them comes out. No database code here.
-Nothing here knows about backtests: core/evaluate.py decides which months a model is allowed to see.
-"""
+"""The forecasting methods: ARIMA and Prophet, and the two yardsticks seasonal-naive and the normal year."""
 
 import contextlib
 import logging
@@ -11,9 +6,8 @@ import time
 import warnings
 from concurrent.futures import as_completed
 
-# Prophet's fitting engine (cmdstanpy) logs two lines for every fit, and Prophet logs once that plotly, a charting
-# library this project does not use, is absent. They would bury the progress messages, so both are switched off
-# before Prophet is imported. Prophet's own warnings about a failed fit are not affected.
+# Prophet's fitting engine (cmdstanpy) and Prophet itself log routine lines that would bury the progress messages,
+# so both are switched off before Prophet is imported; warnings about a failed fit are not affected.
 logging.getLogger("cmdstanpy").disabled = True
 logging.getLogger("prophet.plot").disabled = True
 
@@ -36,15 +30,8 @@ CANDIDATES = {
 }
 
 
-# --- Arranging the data ---
-
 def monthly_values(table, column="gws_mm"):
-    """Take the groundwater (or, with column="rain_mm", the rainfall) table; return one row per district and one
-    column per month, oldest first.
-
-    The models would each treat an empty month in their own way, so an empty value stops the run
-    here instead of being filled in quietly.
-    """
+    """Take the groundwater (or rainfall) table; return one row per district and one column per month, oldest first."""
     matrix = analysis.monthly_matrix(table, column)
     if matrix.isna().any(axis=None):
         empty = matrix.index[matrix.isna().any(axis=1)].tolist()
@@ -68,11 +55,7 @@ def setting_label(model, setting):
 
 
 def forecast_table(yhat, lower=np.nan, upper=np.nan, clean_fit=True):
-    """Take a forecast and, if the model gives one, its band; return them as a table with the same columns for all.
-
-    clean_fit is False when the fitting did not go the standard way. Such a forecast is kept and marked,
-    so it can be counted and reported instead of being dropped.
-    """
+    """Take a forecast and, if the model gives one, its band; return them as a table with the same columns for all."""
     return pd.DataFrame({"yhat_mm": np.asarray(yhat, dtype=float), "lower_mm": lower, "upper_mm": upper,
                          "clean_fit": clean_fit})
 
@@ -94,16 +77,8 @@ def library_warnings(logger_name):
         library_logger.propagate = was_propagating
 
 
-# --- The fitted models ---
-
 def fitted_prophet(history, changepoint_prior_scale):
-    """Take a district's values in month order and a setting; return (Prophet fitted to them, whether the fit was
-    clean).
-
-    Prophet fits a trend line that may bend, plus a pattern that repeats every year.
-    changepoint_prior_scale sets how freely the trend may bend. A fit is marked if Prophet logs a warning
-    during it, for example when its first fitting method fails and it falls back on its second.
-    """
+    """Take a district's values and a setting; return (Prophet fitted to them, whether the fit was clean)."""
     model = Prophet(yearly_seasonality=True, weekly_seasonality=False, daily_seasonality=False,
                     interval_width=config.FORECAST_INTERVAL_WIDTH, changepoint_prior_scale=changepoint_prior_scale)
     with library_warnings("prophet") as fit_warnings:
@@ -122,12 +97,7 @@ def prophet_forecast(history, horizon, changepoint_prior_scale):
 
 
 def fit_arima(history, candidate, vague_start=False):
-    """Take a district's values and an ARIMA candidate; return the fitted model.
-
-    statsmodels' ARIMA class estimates a constant as the series' long-run average itself. The older SARIMAX
-    class estimates an intercept instead, which was far less steady here: in the Part 5 trial 31 of 350 such
-    fits broke down or stopped early, against none of 350 this way.
-    """
+    """Take a district's values and an ARIMA candidate; return the fitted model."""
     order, seasonal_order, constant = candidate
     model = ARIMA(history.to_numpy(), order=order, seasonal_order=seasonal_order, trend=constant)
     if vague_start:
@@ -141,10 +111,7 @@ def fit_arima(history, candidate, vague_start=False):
 
 
 def fitted_arima(history, candidate):
-    """Take a district's values and an ARIMA candidate; return (the fitted model, whether the fit was clean).
-
-    The fit is marked as not clean if it stops before settling, or if it had to be started the second way.
-    """
+    """Take a district's values and an ARIMA candidate; return (the fitted model, whether the fit was clean)."""
     try:
         result = fit_arima(history, candidate)
         standard_start = True
@@ -157,10 +124,7 @@ def fitted_arima(history, candidate):
 
 
 def arima_forecast(history, horizon, candidate):
-    """Take a district's values in month order; return the seasonal ARIMA forecast and its 80% band.
-
-    ARIMA predicts each month from the months just before it and from the same month a year earlier.
-    """
+    """Take a district's values in month order; return the seasonal ARIMA forecast and its 80% band."""
     result, clean_fit = fitted_arima(history, candidate)
     prediction = result.get_forecast(horizon)
     # The library's own prediction interval: how far the real value may stray, given the model's past misses
@@ -168,15 +132,8 @@ def arima_forecast(history, horizon, candidate):
     return forecast_table(prediction.predicted_mean, band[:, 0], band[:, 1], clean_fit=clean_fit)
 
 
-# --- The yardsticks ---
-
 def average_year_forecast(history, horizon, setting=None):
-    """Take a district's values in month order; return each calendar month's average over the history, repeated: the
-    normal year.
-
-    The band runs from that calendar month's 10th to its 90th percentile in the history: the range that held
-    8 in 10 of its past values. Nothing is fitted, so the forecast is never marked.
-    """
+    """Take a district's values in month order; return the normal year: each calendar month's past average, repeated."""
     by_calendar_month = history.groupby(history.index.month)
     tail = (1 - config.FORECAST_INTERVAL_WIDTH) / 2
     future = future_months(history, horizon).month
@@ -200,10 +157,7 @@ FORECASTERS = {
 
 
 def forecast(model, history, setting, horizon=config.FORECAST_HORIZON_MONTHS):
-    """Take a model's name, a district's past values and the model's setting; return one row per future month.
-
-    horizon_month counts the months after the last one in the history, starting at 1.
-    """
+    """Take a model's name, a district's past values and the model's setting; return one row per future month."""
     table = FORECASTERS[model](history, horizon, setting)
     table["model"] = model
     table["month"] = future_months(history, horizon)
@@ -211,14 +165,8 @@ def forecast(model, history, setting, horizon=config.FORECAST_HORIZON_MONTHS):
     return table
 
 
-# --- All districts ---
-
 def map_districts(pool, task, matrix, *arguments, label):
-    """Take a pool of workers and a task; run the task once per district; return every district's rows together.
-
-    Districts do not depend on each other, so several are fitted at the same time. Progress is logged as
-    each one finishes, and the rows come back in the order the districts finished.
-    """
+    """Take a pool of workers and a task; run the task once per district; return every district's rows together."""
     started = time.perf_counter()
     futures = [pool.submit(task, district_id, values, *arguments) for district_id, values in matrix.iterrows()]
     tables = []
@@ -236,9 +184,6 @@ def forecast_district(district_id, values, chosen):
 
 
 def forecast_all_districts(pool, matrix, chosen):
-    """Take every district's whole record and each model's chosen setting; return the forecast rows, sorted.
-
-    Each model is trained on all the months there are, then forecasts the months after the newest one.
-    """
+    """Take every district's whole record and each model's chosen setting; return the forecast rows, sorted."""
     rows = map_districts(pool, forecast_district, matrix, chosen, label="Final forecast")
     return rows.sort_values(["district_id", "model", "month"], ignore_index=True)

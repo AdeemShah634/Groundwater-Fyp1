@@ -52,10 +52,7 @@ def label_axes(axes, x_label, y_label):
 
 
 def name_points(figure, axes, inputs, named, x_column, y_column):
-    """Take a finished chart and the rows to name; write each name where it covers no other name, point or edge.
-
-    A name with no free side is left out rather than drawn over something: the report's tables carry every value.
-    """
+    """Take a finished chart and the rows to name; write each name where it covers no other name, point or edge."""
     renderer = FigureCanvasAgg(figure).get_renderer()
     figure.draw_without_rendering()  # Positions on the page are only final once the layout has been worked out
     centres = axes.transData.transform(inputs[[x_column, y_column]].to_numpy())
@@ -77,11 +74,7 @@ def name_points(figure, axes, inputs, named, x_column, y_column):
 
 
 def district_scatter(inputs, x_column, title, x_label, statistics, log_x=False):
-    """Take one row per district; return a chart of its groundwater trend against x_column.
-
-    The boundary-mismatch districts differ in colour and in shape, so they can be told apart in black
-    and white. Only the fastest-falling districts and the highest x values are named, to keep it readable.
-    """
+    """Take one row per district; return a chart of its groundwater trend against x_column."""
     figure, axes = new_chart()
     slope = config.VARIABLE_GROUNDWATER
 
@@ -108,12 +101,7 @@ def district_scatter(inputs, x_column, title, x_label, statistics, log_x=False):
 
 
 def horizon_lines(values, title, subtitle, y_label, note):
-    """Take one row per horizon year and one column per model; return a line chart with one line per model.
-
-    The legend names every line and each model has its own marker shape, so the lines can be told apart without
-    relying on colour. Up to CHART_MAX_LINE_NAMES lines are also named at their right-hand ends; more names would
-    crowd each other, so then the legend, below the chart, names them alone.
-    """
+    """Take one row per horizon year and one column per model; return a line chart with one line per model."""
     figure, axes = new_chart()
     for model in values.columns:
         axes.plot(values.index, values[model], color=config.MODEL_COLOURS[model], linewidth=2, markersize=7.5,
@@ -144,10 +132,7 @@ def horizon_lines(values, title, subtitle, y_label, note):
 
 
 def coverage_bars(coverage, model, title, subtitle, note):
-    """Take the share of real values inside one model's band per horizon year (%); return a bar chart.
-
-    A dashed line marks the share the band promises, so each bar can be read against it.
-    """
+    """Take the share of real values inside one model's band per horizon year (%); return a bar chart."""
     figure, axes = new_chart()
     promised = config.FORECAST_INTERVAL_WIDTH * 100
     bars = axes.bar(coverage.index, coverage, width=0.5, color=config.MODEL_COLOURS[model], zorder=3)
@@ -164,10 +149,7 @@ def coverage_bars(coverage, model, title, subtitle, note):
 
 
 def forecast_example(actual, test_forecast, final_forecast, model, title, subtitle, note):
-    """Take a district's real values, one model's past forecast and its new forecast; return them on one time line.
-
-    actual and test_forecast are values indexed by month. final_forecast has yhat_mm, lower_mm and upper_mm.
-    """
+    """Take a district's real values, one model's past forecast and its new forecast; return them on one time line."""
     figure, axes = new_chart()
     colour, name = config.MODEL_COLOURS[model], config.MODEL_LABELS[model]
     band = f"{name}'s {config.FORECAST_INTERVAL_WIDTH * 100:.0f}% band"
@@ -189,18 +171,13 @@ def forecast_example(actual, test_forecast, final_forecast, model, title, subtit
     return figure
 
 
-# --- Maps and the ranking chart (Part 6) ---
-
 def district_shapes(district_rows):
     """Take the rows from clean.build_district_rows; return {district_id: shape}, at full detail."""
     return {row["district_id"]: wkt.loads(row["geometry_wkt"]) for row in district_rows}
 
 
 def label_positions(shapes, labels):
-    """Take {district_id: shape} and {district_id: label}; return rows of (district, x, y) for name_points.
-
-    Each label is pinned to a point that is always inside its district, even for oddly shaped ones.
-    """
+    """Take {district_id: shape} and {district_id: label}; return rows of (district, x, y) for name_points."""
     points = {district_id: shapes[district_id].representative_point() for district_id in labels}
     return pd.DataFrame({"district": list(labels.values()), "x": [point.x for point in points.values()],
                          "y": [point.y for point in points.values()]})
@@ -253,11 +230,7 @@ def frame_map(axes, shapes):
 
 
 def draw_stress(axes, shapes, levels, on_floor, marker_size):
-    """Take a map's axes, {district_id: shape}, {district_id: stress level} and the district_ids on the floor; draw them.
-
-    White gaps separate the districts. Lines over the two worst levels and a triangle on each district on the floor
-    carry the meaning as well as colour does.
-    """
+    """Take a map's axes, the district shapes, their stress levels and the districts on the floor; draw them."""
     for district_id, shape in shapes.items():
         fill = config.STRESS_COLOURS[levels[district_id]]
         axes.add_patch(PathPatch(shape_path(shape), facecolor=fill, edgecolor=config.CHART_SURFACE, linewidth=0.6,
@@ -279,8 +252,7 @@ def stress_legend(level_labels, floor_label):
 
 
 def stress_map(shapes, levels, on_floor, named, title, subtitle, note, level_labels, floor_label):
-    """Take the district shapes, each district's stress level, the districts on the floor and the rows to name
-    (district, x, y); return one map."""
+    """Take the district shapes, stress levels, districts on the floor and rows to name; return one stress map."""
     figure, axes = new_map_figure(config.MAP_SIZE_INCHES)
     frame_map(axes, shapes)
     draw_stress(axes, shapes, levels, on_floor, marker_size=48)
@@ -316,10 +288,7 @@ def stress_map_grid(shapes, panels, title, note, level_labels, floor_label):
 
 
 def risk_map(shapes, scores, named, title, subtitle, note, scale_label):
-    """Take the district shapes, {district_id: composite score} and the rows to name (district, x, y); return the map.
-
-    One blue, light to dark: the darker the district, the more urgent.
-    """
+    """Take the district shapes, {district_id: composite score} and the rows to name; return the risk map."""
     colour_scale = LinearSegmentedColormap.from_list("risk", config.RISK_MAP_RAMP)
     figure, axes = new_map_figure(config.MAP_SIZE_INCHES)
     frame_map(axes, shapes)
@@ -337,8 +306,7 @@ def risk_map(shapes, scores, named, title, subtitle, note, scale_label):
 
 
 def ranking_bars(table, title, subtitle, note):
-    """Take one row per district, most urgent first, with a label and each component's part of the composite score;
-    return horizontal bars with the three parts stacked, so each bar's length is the district's composite score."""
+    """Take one row per district, most urgent first; return horizontal bars of the three stacked score parts."""
     figure = Figure(figsize=config.RANKING_CHART_SIZE_INCHES, layout="constrained", facecolor=config.CHART_SURFACE)
     axes = figure.subplots()
     style_axes(axes)

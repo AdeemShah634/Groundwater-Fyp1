@@ -12,9 +12,8 @@ def test_newest_saved_update_is_the_one_in_use(tmp_path):
     assert config.newest_saved_update(updates) == updates / "2026-09"
 
 
-def test_the_update_saved_in_step_a4_is_in_use():
-    # Step A4 saved the extraction to 2026-09 (decided 21 November 2026); the newest saved update is used,
-    # and the verified v2 files, which end in 2026-05, stay in data/raw/ as the reference
+def test_the_newest_saved_update_is_in_use():
+    # The newest saved update (to 2026-09) is used; the verified v2 files, which end in 2026-05, stay as the reference
     assert config.SATELLITE_DIR == config.SATELLITE_UPDATES_DIR / "2026-09"
     assert config.LAST_MONTH == "2026-09"
     assert config.V2_LAST_MONTH == "2026-05"

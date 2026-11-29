@@ -1,11 +1,4 @@
-"""How the forecasting models compare, and why the model shown was chosen: two forecasting models, ARIMA and Prophet,
-and two yardsticks (simple guesses).
-
-Plain Python. It summarises the backtest results the pipeline already saved, using the accuracy report's own
-calculations in core/evaluate.py, so the website and the report always agree. It fits no model. It lives apart from
-core/evaluate.py because that file's text is part of the forecast fingerprint: a change there forces a refit.
-It also holds the reliable horizon H (step S3), which judges the forecast in blocks of 3 months ahead, and its report.
-"""
+"""How the forecasting models compare and why the model shown was chosen, from saved results; it fits nothing."""
 
 import logging
 
@@ -22,11 +15,7 @@ GROUP_CUTOFFS = {CHOOSING: config.TUNING_ORIGINS, REPORTING: config.REPORTING_OR
 
 
 def group_summary(rows, name):
-    """Take the backtest rows of one group of cut-offs and its name; return (summary dict, errors per district).
-
-    The score is Part 5's: a model's RMSE in each district over every forecast in the group, averaged over the
-    districts, so every district counts the same. A model wins a district when its RMSE there is the lowest.
-    """
+    """Take the backtest rows of one group of cut-offs and its name; return (summary dict, errors per district)."""
     errors = evaluate.district_errors(rows)
     scores = errors.mean()
     wins = evaluate.wins(errors)
@@ -44,12 +33,7 @@ def group_summary(rows, name):
 
 
 def comparison(backtest, accuracy):
-    """Take the stored backtest rows and accuracy rows; return the comparison for the website's model page.
-
-    A dict with: groups (the choosing cut-offs first, then the reporting ones), by_horizon_year (the middle
-    district's RMSE and MAE and the band coverage, reporting cut-offs only), and the two sentences of the accuracy
-    report: verdict (reporting cut-offs) and choice_check (choosing cut-offs).
-    """
+    """Take the stored backtest rows and accuracy rows; return the comparison for the website's model page."""
     choosing, choosing_errors = group_summary(backtest[evaluate.from_tuning_cutoff(backtest)], CHOOSING)
     reported = evaluate.reported_rows(backtest)
     reporting, reporting_errors = group_summary(reported, REPORTING)
@@ -64,8 +48,6 @@ def comparison(backtest, accuracy):
             "verdict": evaluate.accuracy_verdict(reporting_errors),
             "choice_check": evaluate.choice_check(choosing_errors)}
 
-
-# --- Blocks of forecast months (the S3 reliable horizon) ---
 
 def cutoff_group(rows):
     """Take backtest rows; return each row's group of cut-offs: CHOOSING or REPORTING."""
@@ -83,12 +65,7 @@ def with_block_months(table, block_months):
 
 
 def months_until_first_failure(table, column, block_months):
-    """Take a table with one row per group of cut-offs and block, the name of its True-or-False column, and the block
-    size; return how many forecast months there are from month 1 to the end of the last block that is True on both
-    groups, before the first block that is not: 0 when the first block is not, every month when none fails.
-
-    Stops if a block or a group is missing, because a missing row must never count as a pass.
-    """
+    """Take the blocks per group of cut-offs; return the forecast months before the first block that fails."""
     blocks = sorted(table["block"].unique())
     groups = table.groupby("block")["group"].nunique()
     if blocks != list(range(1, len(blocks) + 1)) or (groups != len((CHOOSING, REPORTING))).any():
@@ -99,20 +76,10 @@ def months_until_first_failure(table, column, block_months):
     return int(last_block * block_months)
 
 
-# --- The reliable horizon H (BUILD_PLAN_V3 step S3; the rule is written out in core/config.py) ---
+# The reliable horizon H (the rule is written out in core/config.py)
 
 def reliability_blocks(backtest, model=config.MODEL_SHOWN):
-    """Take the stored backtest rows; return the S3 reliability test: one row per group of cut-offs and block of
-    RELIABLE_BLOCK_MONTHS forecast months, for the model shown unless another model is named.
-
-    In each district, a model's RMSE in a block is taken over every forecast of that group for the block's months.
-    Columns: group, block; beats_<yardstick> (districts where the model's RMSE is lower than that yardstick's, for
-    information); beats_all (districts where it is lower than every yardstick's: the count rule (a) reads; a tie is no
-    win); forecasts (how many forecasts of the model the block holds); coverage_pct (how often the model's 80% band
-    held the real value, all districts, cut-offs and months of the block together, %); score_<model> (Part 5's score
-    in the block: each district's RMSE, averaged over the districts, mm); enough_districts (rule (a) met), band_holds
-    (rule (b) met) and reliable (both met on this group); first_month and last_month (months ahead).
-    """
+    """Take the stored backtest rows; return the reliability test: one row per group of cut-offs and block."""
     models = [model, *config.RELIABLE_YARDSTICKS]
     keys = ["group", "block"]
     rows = backtest[backtest["model"].isin(models)]
@@ -134,8 +101,7 @@ def reliability_blocks(backtest, model=config.MODEL_SHOWN):
 
 
 def reliable_horizon(blocks):
-    """Take the reliability test; return H: how many forecast months, from month 1, lie in blocks that are reliable on
-    both groups of cut-offs, stopping at the first block that is not (0 when months 1 to 3 are not)."""
+    """Take the reliability test; return H, the forecast months in reliable blocks on both groups, from month 1."""
     return months_until_first_failure(blocks, "reliable", config.RELIABLE_BLOCK_MONTHS)
 
 
@@ -145,9 +111,7 @@ def without_flood_months(backtest):
 
 
 def flood_check(backtest):
-    """Take the stored backtest rows; return the reporting cut-offs' reliability test with every month and without the
-    2022 flood months side by side (the columns ending in _without_floods): one row per block. Only the reporting
-    cut-offs reach those months. An explanation only: H always comes from every month."""
+    """Take the stored backtest rows; return the reliability test with and without the 2022 flood months."""
     columns = ["block", "first_month", "last_month", "forecasts", "beats_all", "coverage_pct",
                *(f"score_{model}" for model in (config.MODEL_SHOWN, *config.RELIABLE_YARDSTICKS))]
     tables = [reliability_blocks(rows) for rows in (backtest, without_flood_months(backtest))]
@@ -156,17 +120,7 @@ def flood_check(backtest):
 
 
 def rule_outcome(comparison):
-    """Take the comparison; return what the model rule decides: Part 5's rule, fixed as the A4 rule on 21 November 2026
-    (CLAUDE.md section 9) and applied by BUILD_PLAN_V3 step S2 to ARIMA and Prophet.
-
-    1. Choose: of the forecasting models (config.FORECASTING_MODELS), the lower score on the choosing cut-offs.
-    2. Confirm: the chosen model must also have the lowest score of those models on the reporting cut-offs.
-    3. Seasonal-naive is only a yardstick: if it scores lower than the chosen model on either group, the rule stops.
-    4. A winner other than the model shown is not switched to here: that needs the project owner's approval.
-    The normal year is a yardstick too, so it is never a candidate. Returns a dict: chosen (step 1),
-    best_on_reporting, confirmed, naive_lower_than_chosen (per group), winner (None when the rule stops) and
-    stop_reasons (sentences for the report; empty when the winner may be shown).
-    """
+    """Take the comparison; return what the model rule decides: chosen, confirmed, winner and the reasons it stops."""
     scores = {group["group"]: {row["model"]: row["score_mm"] for row in group["models"]}
               for group in comparison["groups"]}
     candidates = [model for model in scores[CHOOSING] if model in config.FORECASTING_MODELS]
@@ -184,7 +138,7 @@ def rule_outcome(comparison):
             "naive_lower_than_chosen": naive_lower, "winner": None if reasons else chosen, "stop_reasons": reasons}
 
 
-# --- The reliable-horizon report (docs/reports/reliable-horizon.md; the pipeline writes it) ---
+# The reliable-horizon report (docs/reports/reliable-horizon.md), written by the pipeline
 
 def cutoffs_text(group):
     """Take a group of cut-offs; return its name and dates in words, such as 'choosing (2009-05 to 2012-05)'."""
@@ -198,8 +152,7 @@ def span_text(row):
 
 
 def failure_reasons(rows):
-    """Take one block's rows of the reliability test, one per group of cut-offs; return why the block is not reliable,
-    as parts of a sentence (none when it is)."""
+    """Take one block's rows of the reliability test; return why the block is not reliable, as sentence parts."""
     shown = evaluate.label(config.MODEL_SHOWN)
     reasons = []
     for row in rows.itertuples():
@@ -386,11 +339,7 @@ def build_horizon_report(blocks, flood, horizon):
 
 
 def saved_reliability(backtest_csv=config.BACKTEST_CSV):
-    """Take the saved backtest file; return (its rows, the reliability test, H).
-
-    If the rule's H differs from config.RELIABLE_HORIZON_MONTHS, the log and the report say so, and a test fails until
-    H is decided again: H is never changed here.
-    """
+    """Take the saved backtest file; return (its rows, the reliability test, H)."""
     backtest = clean.build_backtest_rows(backtest_csv)
     blocks = reliability_blocks(backtest)
     horizon = reliable_horizon(blocks)
@@ -401,8 +350,7 @@ def saved_reliability(backtest_csv=config.BACKTEST_CSV):
 
 
 def write_horizon_report(backtest_csv=config.BACKTEST_CSV, report_path=config.RELIABLE_HORIZON_REPORT):
-    """Take the saved backtest file and the report's path; write the reliable-horizon report from the saved results
-    and return H."""
+    """Take the saved backtest file and the report's path; write the reliable-horizon report and return H."""
     backtest, blocks, horizon = saved_reliability(backtest_csv)
     report_path.write_text(build_horizon_report(blocks, flood_check(backtest), horizon), encoding="utf-8")
     return horizon

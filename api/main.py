@@ -1,9 +1,4 @@
-"""The read-only web API. It serves the results the pipeline saved, as JSON, and calculates nothing; only what the
-dashboard's four pages need.
-
-Start it from the project root:  .\\.venv\\Scripts\\python.exe -m uvicorn api.main:app --port 8001
-Then open http://127.0.0.1:8001/docs for the automatic documentation (that page loads its look from the internet).
-"""
+"""The read-only web API: it serves the results the pipeline saved, as JSON, for the dashboard's four pages."""
 
 import logging
 import threading
@@ -24,7 +19,7 @@ logger = logging.getLogger(__name__)
 Model = Enum("Model", {model: model for model in config.FORECAST_MODELS}, type=str)
 
 
-# --- Answers that change only when the pipeline runs ---
+# Answers that change only when the pipeline runs
 
 def build_meta(connection):
     """Return the facts, labels and colours the website needs before it shows anything."""
@@ -81,9 +76,7 @@ CACHED = {"meta": build_meta, "districts": db.read_district_list, "boundaries": 
 
 
 class ResultCache:
-    """Keeps the CACHED answers until the run log records a newer successful run, so the website stays fast and
-    still shows new data after an update. A database rebuilt with python -m core.db alone records no run: restart
-    the API after one."""
+    """Keeps the cached answers until the run log records a newer successful run, so new data still shows."""
 
     def __init__(self):
         self.lock = threading.Lock()
@@ -102,8 +95,6 @@ class ResultCache:
                 self.answers[name] = CACHED[name](connection)
             return self.answers[name]
 
-
-# --- Requests ---
 
 def open_connection(request: Request):
     """Give one request a connection from the pool; it goes back to the pool afterwards."""
@@ -197,11 +188,8 @@ def database_unreachable(request: Request, error: OperationalError):
     return JSONResponse(status_code=503, content={"detail": f"The database cannot be reached. {config.DATABASE_HELP}"})
 
 
-# --- The app ---
-
 def warm(app):
-    """Build every cached answer once at start-up, so the first visitor does not wait. A database that cannot be
-    reached is only logged: the API still starts, and answers 503 until the database is back."""
+    """Build every cached answer at start-up; if the database is down, log it and answer 503 until it is back."""
     try:
         with app.state.engine.connect() as connection:
             for name in CACHED:
@@ -221,8 +209,7 @@ async def lifespan(app):
 
 
 def create_app(database_url=None, warm_cache=True):
-    """Take a database address (default: DATABASE_URL from .env) and whether to build the cached answers at
-    start-up; return the web API."""
+    """Take a database address (default: DATABASE_URL from .env) and whether to warm the cache; return the web API."""
     app = FastAPI(title=f"{config.PROJECT_TITLE} — API", version=config.API_VERSION, lifespan=lifespan,
                   description="Read-only access to the results the pipeline saved: districts, monthly groundwater "
                               "and rainfall, forecasts, model accuracy, every district's data at a "

@@ -1,8 +1,4 @@
-"""The website's four pages in a real browser (steps F1 and F2): Overview, Dataset Explorer, Model Comparison &
-Validation and About, and the tabs between them. Playwright drives the installed Microsoft Edge without a window; the
-browser and the website come from tests/conftest.py. Every number the tests look for is read from the API, so the
-tests stay right when the data change.
-"""
+"""The website's four pages in a real browser: Overview, Dataset Explorer, Model Comparison & Validation and About."""
 
 import datetime
 import json
@@ -16,7 +12,7 @@ from playwright.sync_api import expect
 from core import config
 
 LAPTOP = {"width": 1440, "height": 900}
-EXAMPLE_ID = 28  # Quetta, as in the demo guide
+EXAMPLE_ID = 28  # Quetta, the provincial capital
 TABS = ["Overview", "Dataset Explorer", "Model comparison", "About"]
 DATASET_TITLE = "Dataset Explorer"
 MODELS_TITLE = "Model Comparison & Validation"
@@ -41,8 +37,7 @@ def score(group, model):
 
 @pytest.fixture
 def open_page(edge, site):
-    """Return a function that opens an address of the website at laptop size and waits for a page heading; every page
-    it opened is closed afterwards. Console errors are kept in page_errors."""
+    """Return a function that opens a page at laptop size and waits for its heading; errors go to page_errors."""
     pages = []
 
     def opener(address, heading):
@@ -58,8 +53,6 @@ def open_page(edge, site):
     for page in pages:
         page.close()
 
-
-# --- The tabs and the Overview ---
 
 def test_the_start_page_is_the_overview_and_each_tab_opens_its_page_without_errors(open_page, site):
     meta = api(site, "/api/meta")
@@ -84,8 +77,6 @@ def test_the_overview_counts_the_districts_below_their_long_term_average_as_the_
     page.get_by_role("link", name="Dataset Explorer →").click()  # A deliverable opens the page that shows it
     expect(page.get_by_role("heading", name=DATASET_TITLE, exact=True)).to_be_visible()
 
-
-# --- The Dataset Explorer ---
 
 def test_the_dataset_explorer_shows_the_chosen_district_and_every_district_in_its_table(open_page, site):
     data = api(site, "/api/dataset")
@@ -113,8 +104,6 @@ def test_the_download_buttons_give_the_two_csv_files(open_page):
             page.get_by_role("link", name=button).click()
         assert download.value.suggested_filename == name
 
-
-# --- Model Comparison & Validation ---
 
 def test_the_comparison_tables_name_every_method_in_plain_words_with_the_api_scores(open_page, site):
     meta = api(site, "/api/meta")
@@ -158,7 +147,7 @@ def test_the_short_summary_lines_carry_the_api_numbers(open_page, site):
     expect(page.locator(".callout")).to_contain_text(
         f"{shown['label']} has the lowest error in {score(reporting, shown)['district_wins']} of "
         f"{reporting['districts']} districts on the reporting cut-offs")
-    # The details for experts and the cut-off timeline stay in docs/reports, not on the page (step F2)
+    # The details for experts and the cut-off timeline stay in docs/reports, not on the page
     expect(page.get_by_text("Details for experts")).to_have_count(0)
     expect(page.locator(".timeline")).to_have_count(0)
 
@@ -184,8 +173,6 @@ def test_the_district_list_is_in_the_forecast_card_and_changes_its_district(open
     expect(page.get_by_text("Past forecasts against what really happened")).to_have_count(0)
     assert page.page_errors == []
 
-
-# --- About ---
 
 def test_the_about_page_lists_every_source_with_its_links_and_the_limitations(open_page, site):
     meta = api(site, "/api/meta")

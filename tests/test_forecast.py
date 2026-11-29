@@ -1,7 +1,4 @@
-"""Tests for core/forecast.py. No database is needed here.
-
-The expected numbers are worked out by hand, or come from made-up series whose future is known exactly.
-"""
+"""Tests for core/forecast.py, against numbers worked out by hand. No database is needed here."""
 
 import logging
 import math
@@ -58,8 +55,6 @@ def stand_in_models(monkeypatch):
         monkeypatch.setitem(forecast.FORECASTERS, model, last_value_forecast)
 
 
-# --- Arranging the data ---
-
 def test_monthly_values_gives_one_row_per_district_and_one_column_per_month():
     matrix = forecast.monthly_values(groundwater_table({1: [1.0, 2.0, 3.0], 2: [4.0, 5.0, 6.0]}))
     assert matrix.index.tolist() == [1, 2]
@@ -87,8 +82,6 @@ def test_the_real_data_has_every_month_for_every_district():
     assert str(matrix.columns[-1]) == config.LAST_MONTH
 
 
-# --- Settings ---
-
 def test_setting_labels_read_plainly():
     assert forecast.setting_label(config.MODEL_PROPHET, 0.05) == "changepoint_prior_scale=0.05"
     assert forecast.setting_label(config.MODEL_PROPHET, 0.001) == "changepoint_prior_scale=0.001"
@@ -110,8 +103,6 @@ def test_the_candidates_include_prophets_default_setting():
     assert 0.05 in config.PROPHET_CHANGEPOINT_PRIOR_SCALES
 
 
-# --- Seasonal-naive ---
-
 def test_seasonal_naive_repeats_the_last_twelve_values_in_order():
     history = monthly_series(range(30))  # The last year is 18, 19, ..., 29
     table = forecast.seasonal_naive_forecast(history, 26)
@@ -132,8 +123,6 @@ def test_seasonal_naive_has_no_band_and_is_never_marked():
     assert table["clean_fit"].all()
 
 
-# --- One forecast ---
-
 def test_forecast_months_start_right_after_the_history():
     history = monthly_series(range(24), first_month="2003-02")  # Ends in 2005-01
     table = forecast.forecast(config.MODEL_SEASONAL_NAIVE, history, None, horizon=5)
@@ -147,8 +136,6 @@ def test_the_default_horizon_is_sixty_months():
     assert len(table) == 60
     assert table["horizon_month"].tolist() == list(range(1, 61))
 
-
-# --- Prophet ---
 
 def test_prophet_continues_a_known_trend_and_yearly_cycle():
     """The series is an exact straight line plus an exact yearly wave, so the right forecast is known."""
@@ -224,8 +211,6 @@ def test_library_warnings_are_collected_instead_of_printed_and_the_logger_is_lef
     assert len(collected) == 2
 
 
-# --- ARIMA ---
-
 def test_arima_continues_a_yearly_cycle():
     cycle = np.resize(np.array(YEARLY_CYCLE, dtype=float), 144)
     history = monthly_series(500 + cycle[:120] + noise(120, 0.2))
@@ -275,7 +260,7 @@ def test_an_arima_fit_that_stops_early_is_marked_and_does_not_print_a_warning(mo
 
 
 def test_an_arima_fit_that_breaks_down_is_started_the_second_way_and_marked(monkeypatch):
-    """The standard start is made to fail here, as it did for six real fits in the Part 5 trial."""
+    """The standard start is made to fail here, as it did for six real fits in an early trial."""
     real_fit = forecast.fit_arima
     starts = []
 
@@ -304,8 +289,6 @@ def test_the_real_fit_that_broke_down_in_the_trial_gives_a_forecast():
     assert table["yhat_mm"].between(awaran.min() - 50, awaran.max() + 50).all()
 
 
-# --- Normal year (the average year, a yardstick since BUILD_PLAN_V3) ---
-
 def test_the_average_year_gives_each_calendar_months_average_and_its_10th_to_90th_percentile():
     """Three years in which every January is 101, 102 and 103, every February 201, 202 and 203, and so on."""
     months = pd.period_range("2003-01", periods=36, freq="M")
@@ -318,8 +301,6 @@ def test_the_average_year_gives_each_calendar_months_average_and_its_10th_to_90t
     assert table["upper_mm"].tolist() == pytest.approx([100.0 * month + 2.8 for month in calendar])
     assert table["clean_fit"].all()
 
-
-# --- All districts ---
 
 def test_map_districts_runs_the_task_once_per_district_with_its_own_values():
     matrix = forecast.monthly_values(groundwater_table({1: [1.0, 2.0], 2: [3.0, 4.0], 3: [5.0, 6.0]}))

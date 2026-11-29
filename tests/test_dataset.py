@@ -1,7 +1,4 @@
-"""Tests for core/dataset.py (step F2): what the Dataset Explorer and the Overview show for each district. The trend line
-must be the line pymannkendall itself gives, and "below the long-term average" is checked against the same thing worked
-out in another way, on the real data.
-"""
+"""Tests for core/dataset.py: what the Dataset Explorer and the Overview show for each district."""
 
 import numpy as np
 import pandas as pd

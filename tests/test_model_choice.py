@@ -1,4 +1,4 @@
-"""Tests for core/model_choice.py: the website's model comparison must be Part 5's, figure for figure."""
+"""Tests for core/model_choice.py: the website's model comparison must match the accuracy report, figure for figure."""
 
 import json
 
@@ -71,8 +71,6 @@ def test_the_yearly_figures_are_the_middle_districts_from_the_reporting_cut_offs
         assert row["median_mae_mm"] == mae.at[row["horizon_year"], row["model"]]
 
 
-# --- The model rule (CLAUDE.md section 9) ---
-
 def made_up_comparison(choosing, reporting):
     """Take {model: score} for each group of cut-offs; return a comparison holding only what the rule reads."""
     return {"groups": [{"group": group, "models": [{"model": model, "score_mm": score} for model, score in
@@ -86,9 +84,7 @@ def scores(arima, prophet, naive):
 
 
 def test_the_rule_on_the_real_results_is_the_outcome_the_project_owner_decided_on(result):
-    """BUILD_PLAN_V3 step S2 (26 November 2026): of ARIMA and Prophet, the rule chose ARIMA on the choosing cut-offs and
-    confirmed it on the reporting ones, and seasonal-naive scored lower on neither group. If new data change this
-    outcome, the rule must be looked at again before anything else is shown."""
+    """Of ARIMA and Prophet, the rule chose ARIMA on the choosing cut-offs and confirmed it on the reporting ones."""
     outcome = model_choice.rule_outcome(result)
     assert (outcome["chosen"], outcome["best_on_reporting"], outcome["winner"]) == (
         config.MODEL_ARIMA, config.MODEL_ARIMA, config.MODEL_ARIMA)
@@ -114,15 +110,13 @@ def test_the_rule_never_makes_seasonal_naive_the_model_shown():
 
 
 def test_the_rule_never_makes_the_normal_year_the_model_shown():
-    """The normal year is a yardstick (BUILD_PLAN_V3): even with the lowest score on both groups it is no candidate."""
+    """The normal year is a yardstick: even with the lowest score on both groups it is no candidate."""
     choosing = {**scores(9, 8, 10), config.MODEL_AVERAGE_YEAR: 7}
     reporting = {**scores(15, 14, 16), config.MODEL_AVERAGE_YEAR: 13}
     outcome = model_choice.rule_outcome(made_up_comparison(choosing, reporting))
     assert (outcome["chosen"], outcome["best_on_reporting"], outcome["winner"]) == (
         config.MODEL_PROPHET, config.MODEL_PROPHET, config.MODEL_PROPHET)
 
-
-# --- The reliable horizon H (BUILD_PLAN_V3 step S3) ---
 
 MADE_UP_DISTRICTS = 20  # Enough for the rule's 18; 20 districts x 3 months = 60 forecasts per group, so 42 is 70%
 BEATS = [f"beats_{yardstick}" for yardstick in config.RELIABLE_YARDSTICKS]
@@ -134,9 +128,7 @@ def first_day(month):
 
 
 def made_up_backtest(arima_miss_mm, inside_rows=None, naive_miss_mm=2.0, normal_miss_mm=2.0):
-    """Take ARIMA's miss in each made-up district (mm) and how many of ARIMA's forecasts in each group of cut-offs have
-    the real value inside the band (all of them when None); return backtest rows for months 1 to 3 from one choosing
-    and one reporting cut-off. Every real value is 100 mm, and the yardsticks miss it by the amounts given."""
+    """Take ARIMA's miss per made-up district and its band hits per group; return backtest rows for months 1 to 3."""
     rows = []
     for origin in (config.TUNING_ORIGINS[0], config.REPORTING_ORIGINS[0]):
         inside_left = len(arima_miss_mm) * config.RELIABLE_BLOCK_MONTHS if inside_rows is None else inside_rows
@@ -192,15 +184,14 @@ def test_a_block_must_pass_on_both_groups_of_cut_offs():
     assert model_choice.reliable_horizon(blocks) == 0
 
 
-def test_the_score_in_a_block_is_part_5s_score():
+def test_the_score_in_a_block_is_the_backtest_score():
     blocks = model_choice.reliability_blocks(made_up_backtest([1.0] * 10 + [3.0] * 10, naive_miss_mm=2.5))
     assert blocks[f"score_{config.MODEL_ARIMA}"].tolist() == pytest.approx([2.0, 2.0])  # (10 x 1 + 10 x 3) / 20
     assert blocks[f"score_{config.MODEL_SEASONAL_NAIVE}"].tolist() == pytest.approx([2.5, 2.5])
 
 
 def made_up_blocks(reliable_by_block):
-    """Take {block: (reliable on the choosing cut-offs, reliable on the reporting ones)}; return what
-    reliable_horizon reads."""
+    """Take {block: (reliable when choosing, reliable when reporting)}; return what reliable_horizon reads."""
     return pd.DataFrame([{"group": group, "block": block, "reliable": reliable}
                          for block, flags in reliable_by_block.items()
                          for group, reliable in zip((model_choice.CHOOSING, model_choice.REPORTING), flags)])
@@ -254,9 +245,7 @@ def test_the_reliability_test_holds_every_block_and_forecast_of_both_groups(reli
 
 
 def test_the_reliable_horizon_in_config_is_the_rules_result(reliability):
-    """BUILD_PLAN_V3 step S3 (27 November 2026): H = 0, because months 1 to 3 already fail on the choosing cut-offs.
-    H is never set by hand: if new data change the rule's result, H is decided again and config.RELIABLE_HORIZON_MONTHS
-    is updated."""
+    """H = 0, because months 1 to 3 already fail on the choosing cut-offs; it is never set by hand."""
     assert model_choice.reliable_horizon(reliability) == config.RELIABLE_HORIZON_MONTHS
 
 

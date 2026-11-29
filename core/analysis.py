@@ -1,8 +1,4 @@
-"""Trends, the rainfall deficit and the evidence test. Tables go in, tables come out; no database code here.
-
-Run from the project root: python -m core.analysis
-This writes the trend report and its charts. python -m core.db stores the trends and the tests in the database.
-"""
+"""Trends, the rainfall deficit and the evidence test; python -m core.analysis writes the trend report and charts."""
 
 import logging
 import math
@@ -41,27 +37,15 @@ EVIDENCE_CHARTS = (
 )
 
 
-# --- Arranging the data ---
-
 def monthly_matrix(monthly, value_column):
-    """Take a monthly table; return one row per district and one column per month, oldest first.
-
-    The trend test finds calendar months by position, so a month with no value must keep an empty
-    column. Without it, every later value would be compared with the wrong calendar month.
-    """
+    """Take a monthly table; return one row per district and one column per month, oldest first, gaps kept empty."""
     months = pd.to_datetime(monthly["month"]).dt.to_period("M")
     matrix = monthly.assign(month=months).pivot(index="district_id", columns="month", values=value_column)
     return matrix.reindex(columns=pd.period_range(months.min(), months.max(), freq="M"))
 
 
 def twelve_month_totals(rainfall):
-    """Take the rainfall table; return one row per district and one column per 12-month window, oldest first.
-
-    Windows are counted back from the newest month, so each covers the same calendar months every year
-    (June to May while the data ends in May), and each column is named by its last month. The earliest
-    months do not fill a window and are left out: a part-year total cannot be compared with a whole year.
-    A window with an empty month stays empty, so the gap is seen rather than added up as if it were dry.
-    """
+    """Take the rainfall table; return each district's whole 12-month totals, counted back from the newest month."""
     matrix = monthly_matrix(rainfall, "rain_mm")
     months_per_year = config.MONTHS_PER_YEAR
     whole_years = matrix.iloc[:, len(matrix.columns) % months_per_year:]
@@ -70,14 +54,8 @@ def twelve_month_totals(rainfall):
     return whole_years.T.groupby(window_ends).sum(min_count=months_per_year).T
 
 
-# --- Trends ---
-
 def seasonal_test(values):
-    """Take one district's values in month order; return the Seasonal Mann-Kendall result, with its slope per year.
-
-    The library compares each calendar month only with the same month in other years (Septembers with
-    Septembers), so the yearly cycle is not mistaken for a trend.
-    """
+    """Take one district's values in month order; return the Seasonal Mann-Kendall result, with its slope per year."""
     return pymannkendall.seasonal_test(values, period=config.MONTHS_PER_YEAR, alpha=config.SIGNIFICANCE_LEVEL)
 
 
@@ -109,12 +87,7 @@ def build_trend_rows(groundwater, rainfall):
 
 
 def groundwater_checks(groundwater):
-    """Take the groundwater table; return the two extra checks per district, for the report only.
-
-    corrected_p_value allows for neighbouring months being alike, which the plain seasonal test does not.
-    The library's corrected test uses whole years only, so it leaves out the newest part-year. Its slope
-    is the same as the plain test's. slope_without_gap_months leaves out the months between GRACE missions.
-    """
+    """Take the groundwater table; return the two extra trend checks per district, for the report only."""
     without_gap = groundwater.assign(gws_mm=groundwater["gws_mm"].where(groundwater["grace_gap"] == 0))
     matrix = monthly_matrix(groundwater, "gws_mm")
     corrected = [pymannkendall.correlated_seasonal_test(values, period=config.MONTHS_PER_YEAR)
@@ -125,14 +98,8 @@ def groundwater_checks(groundwater):
                          "slope_without_gap_months": gap_free["sen_slope_mm_per_year"]})
 
 
-# --- Rainfall deficit ---
-
 def rainfall_deficit_rows(rainfall):
-    """Take the rainfall table; return per district the latest 12-month total and its percentile in its own history.
-
-    The history is the same 12-month window in every year of the record, including the latest. A low
-    percentile means a dry year for that district. Part 6 turns these into scores.
-    """
+    """Take the rainfall table; return each district's latest 12-month total and its percentile in its own history."""
     totals = twelve_month_totals(rainfall)
     latest = totals.iloc[:, -1]
     if latest.isna().any():
@@ -147,8 +114,6 @@ def rainfall_deficit_rows(rainfall):
                        for district_id in totals.index],
     })
 
-
-# --- Evidence test ---
 
 def district_latitudes(district_rows):
     """Take the rows from clean.build_district_rows; return the latitude of each district's centre, by district_id."""
@@ -173,11 +138,7 @@ def spearman_row(test_name, first, second, excludes_boundary_mismatch=False):
 
 
 def holding_fixed_row(test_name, main_test, first_with_third, second_with_third):
-    """Take the row linking two values and each one's row with a third; return their link with the third held fixed.
-
-    This is the standard partial-correlation formula. It asks whether two values still go together
-    among districts that are alike in the third value.
-    """
+    """Take the row linking two values and each one's row with a third; return their link with the third held fixed."""
     rho_main = main_test["spearman_rho"]
     rho_first = first_with_third["spearman_rho"]
     rho_second = second_with_third["spearman_rho"]
@@ -223,12 +184,7 @@ def is_significant(row):
 
 
 def over_extraction_wording_allowed(evidence):
-    """Take the evidence rows; return True only if the rule in CLAUDE.md allows the over-extraction sentence.
-
-    Test 1 must be significant and test 3 (whole-year rainfall) must not be. Test 1 must also be negative:
-    "losing groundwater faster" means a more negative slope, so a significant positive result would make the
-    sentence false.
-    """
+    """Take the evidence rows; return True only if test 1 is significant and negative and test 3 is not."""
     tubewells = evidence_row(evidence, config.TEST_TUBEWELLS)
     rainfall = evidence_row(evidence, config.TEST_RAINFALL_ANNUAL)
     return is_significant(tubewells) and bool(tubewells["spearman_rho"] < 0) and not is_significant(rainfall)
@@ -261,8 +217,6 @@ def geography_conclusion(evidence):
             "and groundwater trends both follow a north-south pattern, so this test cannot tell a tubewell effect "
             "from any other difference between north and south. It does not show that tubewells have no effect.")
 
-
-# --- Report ---
 
 def format_p(p_value):
     """Take a p-value; return it as report text. Very small values are shown as a limit, never as zero."""
@@ -600,8 +554,6 @@ def save_evidence_charts(inputs, evidence, figures_dir):
                                         chart["log_x"])
         plots.save_chart(figure, Path(figures_dir) / chart["file"])
 
-
-# --- Run everything ---
 
 def run_analysis(combined_csv=config.COMBINED_CSV, demand_csv=config.DEMAND_CSV,
                  districts_geojson=config.DISTRICTS_GEOJSON, report_path=config.TREND_REPORT,

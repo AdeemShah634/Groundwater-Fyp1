@@ -1,12 +1,4 @@
-"""One command to start the dashboard for a demonstration (step A5): the database, the API and the website, then the
-browser. Run from the project root:  .\\.venv\\Scripts\\python.exe -m scripts.start_demo   (or double-click
-start_fyp1.bat). Ctrl+C stops what this command started; anything that was already running is left running. The
-browser tests (tests/conftest.py) use the same functions to build and start the website.
-
---check starts everything, confirms that it answers, and stops again. --no-browser leaves the browser closed.
---stop (or double-click stop_fyp1.bat, step F4) stops the API and the website wherever they were started, then
-removes the database container. Its data volume stays, so the next start is quick.
-"""
+"""One command to start the dashboard: the database, the API and the website, then the browser."""
 
 import argparse
 import logging
@@ -65,8 +57,7 @@ def results_are_current():
 
 
 def ensure_results():
-    """Run the pipeline if the database does not hold the results of the files in use (the first time on a computer,
-    or after a data update); otherwise do nothing."""
+    """Run the pipeline if the database does not hold the results of the files in use; otherwise do nothing."""
     if results_are_current():
         logger.info("The database holds the results for data to %s.", config.LAST_MONTH)
         return
@@ -143,11 +134,7 @@ def stop(processes):
 
 
 def listening_processes(netstat_text, ports):
-    """Take the text of `netstat -ano` and some ports; return the ids of the processes listening on those ports.
-
-    A listening line's foreign address is 0.0.0.0:0 (or [::]:0), so the State column, worded in the computer's own
-    language, is not needed.
-    """
+    """Take the text of `netstat -ano` and some ports; return the ids of the processes listening on those ports."""
     found = set()
     for line in netstat_text.splitlines():
         parts = line.split()
@@ -166,8 +153,7 @@ def program_name(process_id):
 
 
 def stop_servers():
-    """Stop the API and the website wherever they were started (this command, the tests or by hand): the programs
-    listening on API_PORT and WEB_PORT, if they are Python or Node. Return the ids of the processes stopped."""
+    """Stop the Python or Node programs listening on API_PORT and WEB_PORT; return the ids of the processes stopped."""
     netstat = subprocess.run(["netstat", "-ano"], capture_output=True, text=True).stdout
     stopped = []
     for process_id in sorted(listening_processes(netstat, (config.API_PORT, config.WEB_PORT))):

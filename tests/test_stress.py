@@ -1,7 +1,4 @@
-"""Tests for core/stress.py. No database is needed here.
-
-The expected numbers are worked out by hand, or by plain Python that shares no code with core/stress.py.
-"""
+"""Tests for core/stress.py, against numbers worked out by hand. No database is needed here."""
 
 import csv
 import datetime
@@ -36,22 +33,18 @@ def first_day(month):
     return pd.Period(month, "M").to_timestamp().date()
 
 
-# --- The bands ---
-
 @pytest.mark.parametrize("percentile, level", [
     (0, "Severe"), (9.99, "Severe"), (10, "Critical"), (19.99, "Critical"), (20, "Moderate"), (30, "Moderate"),
     (30.01, "Stable"), (100, "Stable")])
-def test_stress_levels_follow_the_bands_in_claude_md_exactly(percentile, level):
+def test_stress_levels_follow_the_fixed_bands_exactly(percentile, level):
     assert stress.stress_levels(pd.Series([percentile])).iloc[0] == level
 
 
-def test_stress_colours_and_order_are_the_ones_in_claude_md():
+def test_stress_colours_and_order_are_the_fixed_ones():
     assert config.STRESS_LEVELS == ("Severe", "Critical", "Moderate", "Stable")
     assert config.STRESS_COLOURS == {"Severe": "#8B4513", "Critical": "#D7301F", "Moderate": "#FEC44F",
                                      "Stable": "#31A354"}
 
-
-# --- Percentiles ---
 
 def test_a_month_is_ranked_only_among_the_same_calendar_month():
     groundwater = groundwater_table(FOUR_YEARS)
@@ -97,10 +90,8 @@ def test_an_empty_groundwater_value_stops_the_run():
         stress.build_stress_rows(groundwater, forecast_rows([("2007-01", 35)]))
 
 
-# --- The floor ---
-
 def test_on_floor_means_within_the_margin_of_the_lowest_real_value_or_under_it():
-    assert config.FLOOR_MARGIN_MM == 0.5  # The margin approved for the flag, 16 November 2026
+    assert config.FLOOR_MARGIN_MM == 0.5  # The margin approved for the flag
     values = pd.Series([100.0, 100.5, 100.51, 99.0])
     flags = stress.on_floor(values, pd.Series([1, 1, 1, 1]), pd.Series({1: 100.0}))
     assert flags.tolist() == [True, True, False, True]
@@ -110,8 +101,6 @@ def test_the_lowest_value_is_taken_per_district():
     groundwater = pd.concat([groundwater_table([5, 3, 9], district_id=1), groundwater_table([7, 8, 6], district_id=2)])
     assert stress.lowest_values(groundwater).to_dict() == {1: 3.0, 2: 6.0}
 
-
-# --- The real data ---
 
 @pytest.fixture(scope="module")
 def real_rows():
@@ -156,8 +145,6 @@ def test_every_forecast_under_the_floor_is_severe_and_flagged_on_the_floor(real_
     assert (rated["stress_level"] == "Severe").all()
     assert rated["on_floor"].all()
 
-
-# --- The report and the maps ---
 
 @pytest.fixture(scope="module")
 def run_folder(tmp_path_factory):
