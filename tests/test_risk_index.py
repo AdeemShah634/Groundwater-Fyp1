@@ -1,5 +1,3 @@
-"""Tests for core/risk_index.py, against numbers worked out by hand. No database is needed here."""
-
 import datetime
 import re
 from fractions import Fraction
@@ -12,7 +10,6 @@ from core import analysis, clean, config, plots, risk_index
 
 
 def scores_table(rows):
-    """Take {district_id: (depletion, rainfall deficit, extraction)}; return risk rows shaped like build_risk_rows'."""
     scores = pd.DataFrame.from_dict(rows, orient="index", columns=list(config.RISK_COMPONENTS)).rename_axis(
         "district_id")
     scores["composite_score"] = risk_index.composite_scores(scores)
@@ -21,7 +18,6 @@ def scores_table(rows):
 
 
 def score_by_hand(values, value):
-    """Plain Python percent rank, in exact fractions: (average rank - 1) / (count - 1) x 100, higher value ranks higher."""
     rank = 1 + sum(other < value for other in values) + Fraction(sum(other == value for other in values) - 1, 2)
     return (rank - 1) / (len(values) - 1) * 100
 
@@ -45,7 +41,7 @@ def test_rank_1_is_the_highest_composite_and_ties_share_the_better_rank():
 
 
 def test_districts_equal_on_paper_share_a_rank_despite_rounding_error():
-    assert 0.1 + 0.2 + 0.3 != 0.3 + 0.2 + 0.1  # Equal on paper, different in the computer's last digit
+    assert 0.1 + 0.2 + 0.3 != 0.3 + 0.2 + 0.1
     rows = scores_table({1: (0.1, 0.2, 0.3), 2: (0.3, 0.2, 0.1)})
     assert rows["rank"].tolist() == [1, 1]
 
@@ -60,8 +56,6 @@ def test_a_district_missing_from_an_input_stops_the_run():
 
 def test_sensitivity_check_reports_who_joins_and_leaves_the_top(monkeypatch):
     monkeypatch.setattr(config, "RISK_TOP_DISTRICTS", 2)
-    # Equal weights: 1 = 33.3, 2 = 30.0, 4 = 23.3, 3 = 20.0, so the top 2 are districts 1 and 2.
-    # Extraction doubled: 2 = 32.5, 4 = 30.0, 1 = 25.0, 3 = 20.0, so district 4 joins, 1 leaves and moves 2 places.
     rows = scores_table({1: (100.0, 0.0, 0.0), 2: (0.0, 50.0, 40.0), 3: (20.0, 20.0, 20.0), 4: (10.0, 10.0, 50.0)})
     check = risk_index.sensitivity_check(rows).set_index("doubled")
     assert check.loc[config.RISK_DEPLETION, "stayed_in_top"] == 2
@@ -73,7 +67,6 @@ def test_sensitivity_check_reports_who_joins_and_leaves_the_top(monkeypatch):
 
 @pytest.fixture(scope="module")
 def inputs():
-    """Return the real trend, rainfall deficit and demand rows, and the newest month."""
     groundwater, rainfall = clean.split_combined()
     return (analysis.build_trend_rows(groundwater, rainfall), analysis.rainfall_deficit_rows(rainfall),
             clean.build_demand_rows(), groundwater["month"].max())
@@ -81,7 +74,6 @@ def inputs():
 
 @pytest.fixture(scope="module")
 def real_rows(inputs):
-    """Return the risk rows made from the project's real files."""
     return risk_index.build_risk_rows(*inputs)
 
 
@@ -92,7 +84,6 @@ def test_one_row_per_district_as_of_the_newest_month(real_rows):
 
 
 def test_real_scores_and_ranks_match_a_calculation_by_hand(inputs, real_rows):
-    """Exact fractions by hand, so ties are exact: a district's rank is 1 + the number of districts scoring higher."""
     trends, deficit, demand_rows, _ = inputs
     slopes = dict(trends.loc[trends["variable"] == "groundwater", ["district_id", "sen_slope_mm_per_year"]].to_numpy())
     rainfall = dict(deficit[["district_id", "percentile"]].to_numpy())
@@ -121,7 +112,6 @@ def test_scores_point_the_right_way(inputs, real_rows):
     fastest_fall = groundwater.loc[groundwater["sen_slope_mm_per_year"] == groundwater["sen_slope_mm_per_year"].min(),
                                    "district_id"]
     driest = deficit.loc[deficit["percentile"] == deficit["percentile"].min(), "district_id"]
-    # The worst district scores 100; districts tied for worst share their average rank (four in the data to 2026-09)
     for worst, component in ((fastest_fall, config.RISK_DEPLETION), (driest, config.RISK_RAINFALL_DEFICIT)):
         expected = 100 * (1 - (len(worst) - 1) / 2 / (len(scores) - 1))
         assert scores.loc[worst, component].tolist() == pytest.approx([expected] * len(worst))
@@ -131,7 +121,6 @@ def test_scores_point_the_right_way(inputs, real_rows):
 
 
 def test_the_ranking_is_the_same_with_another_common_percentile_formula(inputs, real_rows):
-    """percentileofscore(kind="mean") gives other numbers but must give exactly the same order of districts."""
     trends, deficit, demand_rows, _ = inputs
 
     def other_formula(values):
@@ -147,7 +136,6 @@ def test_the_ranking_is_the_same_with_another_common_percentile_formula(inputs, 
 
 @pytest.fixture(scope="module")
 def run_folder(tmp_path_factory):
-    """Write the risk report and charts from the real files into a temporary folder; return that folder."""
     folder = tmp_path_factory.mktemp("risk")
     risk_index.run_risk_index(report_path=folder / "report.md", figures_dir=folder)
     return folder

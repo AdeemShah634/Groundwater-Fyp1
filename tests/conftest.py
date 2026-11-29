@@ -1,5 +1,3 @@
-"""Fixtures for the website's browser tests: Playwright drives the installed Microsoft Edge without a window."""
-
 import pytest
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import sync_playwright
@@ -9,7 +7,6 @@ from scripts import start_demo
 
 @pytest.fixture(scope="session")
 def edge():
-    """Start Microsoft Edge without a window, before anything is built; skip on a computer without Edge."""
     with sync_playwright() as playwright:
         try:
             browser = playwright.chromium.launch(channel="msedge")
@@ -21,7 +18,6 @@ def edge():
 
 @pytest.fixture(scope="session")
 def site():
-    """Build the website and start the API and the website unless they run already; return the website's address."""
     try:
         node = start_demo.program("node", "Install Node.js (LTS) to run the website's tests.")
     except start_demo.DemoError as error:

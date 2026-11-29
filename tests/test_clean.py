@@ -1,5 +1,3 @@
-"""Tests for core/clean.py: small made-up tables prove each check catches its problem, then the real files."""
-
 import datetime
 import json
 
@@ -14,18 +12,15 @@ MONTHS = pd.period_range(config.FIRST_MONTH, config.LAST_MONTH, freq="M").astype
 
 
 def monthly_table(value_column, value=10.0):
-    """Return a correct v2 table for every district and month."""
     index = pd.MultiIndex.from_product([config.DISTRICT_NAMES, MONTHS], names=["district", "month"])
     return index.to_frame(index=False).assign(**{value_column: value})
 
 
 def v3_table(value_column, completeness_column, completeness):
-    """Return a correct v3 table with the given completeness count."""
     return monthly_table(value_column).assign(gaul2_code=1, **{completeness_column: completeness})
 
 
 def write_square_geojson(path, coordinates=None, crs=None, names=config.DISTRICT_NAMES):
-    """Write one small square per district to a GeoJSON file; return its path."""
     ring = coordinates or [[66, 28], [67, 28], [67, 29], [66, 29], [66, 28]]
     geojson = {"type": "FeatureCollection", "features": [
         {"type": "Feature", "properties": {"district": name},
@@ -105,7 +100,6 @@ def test_combined_table_shape_ids_and_gap():
 
 @pytest.fixture
 def raw_folder(tmp_path):
-    """Make a small raw folder with checksums already recorded; return (folder, checksums file)."""
     raw = tmp_path / "raw"
     (raw / "pbs_sources").mkdir(parents=True)
     (raw / "a.csv").write_text("one", encoding="utf-8")
@@ -164,7 +158,6 @@ def test_missing_district_in_map_is_rejected(tmp_path):
 
 @pytest.fixture(scope="module")
 def real_data():
-    """Load the real raw files once; return (groundwater, rainfall, combined)."""
     groundwater = clean.load_monthly(config.GROUNDWATER_CSV)
     rainfall = clean.load_monthly(config.RAINFALL_CSV)
     return groundwater, rainfall, clean.build_combined(groundwater, rainfall)
@@ -172,7 +165,7 @@ def real_data():
 
 def test_real_files_pass_every_check(real_data):
     groundwater, rainfall, _ = real_data
-    version = "v2" if config.SATELLITE_DIR == config.RAW_DIR else "v3"  # A saved update holds v3 files
+    version = "v2" if config.SATELLITE_DIR == config.RAW_DIR else "v3"
     assert clean.validate_monthly(groundwater, "gws_mm", "days_in_data") == version
     assert clean.validate_monthly(rainfall, "rain_mm", "pentads_in_data") == version
     assert clean.validate_boundaries()["geometry_types"] == {"Polygon": 32, "MultiPolygon": 3}
@@ -180,7 +173,6 @@ def test_real_files_pass_every_check(real_data):
 
 
 def test_saved_values_are_the_exact_raw_text():
-    # Read everything as text, so the comparison does not depend on how numbers are parsed.
     saved = pd.read_csv(config.COMBINED_CSV, dtype=str)
     for raw_path, column in ((config.GROUNDWATER_CSV, "gws_mm"), (config.RAINFALL_CSV, "rain_mm")):
         raw = pd.read_csv(raw_path, dtype=str).sort_values(["district", "month"], ignore_index=True)
@@ -190,10 +182,9 @@ def test_saved_values_are_the_exact_raw_text():
 def test_real_combined_counts(real_data):
     _, _, combined = real_data
     rows = len(config.DISTRICT_NAMES) * len(MONTHS)
-    # v2 files cannot prove their newest month is whole, so its 35 rows are "unverified"; v3 files carry the counts
     unverified = len(config.DISTRICT_NAMES) if config.SATELLITE_DIR == config.RAW_DIR else 0
     assert len(combined) == rows
-    assert combined["grace_gap"].sum() == 385  # 35 districts x the 11 months between the two GRACE missions
+    assert combined["grace_gap"].sum() == 385
     assert (combined["gws_flag"] == config.FLAG_UNVERIFIED).sum() == unverified
     assert (combined["gws_flag"] == config.FLAG_OK).sum() == rows - unverified
 
@@ -242,9 +233,9 @@ def test_real_district_rows_are_in_id_order_and_all_multipolygons():
     assert all(load_wkt(row["geometry_wkt"]).geom_type == "MultiPolygon" for row in rows)
     codes = [row["gaul_code"] for row in rows]
     if config.SATELLITE_DIR == config.RAW_DIR:
-        assert codes == [None] * len(rows)  # v2 files hold no codes
+        assert codes == [None] * len(rows)
     else:
-        assert all(codes) and len(set(codes)) == len(rows)  # v3 files: one different code per district
+        assert all(codes) and len(set(codes)) == len(rows)
 
 
 def test_gaul_code_is_kept_when_a_v3_file_has_one(tmp_path):
@@ -268,10 +259,10 @@ def test_saved_updates_have_their_own_checksums(raw_folder):
     update = raw / config.SATELLITE_UPDATES_DIR.name / "2026-08"
     update.mkdir(parents=True)
     (update / "new.csv").write_text("three", encoding="utf-8")
-    assert clean.ensure_checksums(raw, checksums) == 2  # The update is not part of the main fingerprints
+    assert clean.ensure_checksums(raw, checksums) == 2
     with pytest.raises(clean.DataValidationError, match="is missing"):
         clean.ensure_checksums(update, update / "CHECKSUMS.txt", create_if_missing=False)
-    assert clean.ensure_checksums(update, update / "CHECKSUMS.txt") == 1  # Written once, when the update is saved
+    assert clean.ensure_checksums(update, update / "CHECKSUMS.txt") == 1
     assert clean.ensure_checksums(update, update / "CHECKSUMS.txt", create_if_missing=False) == 1
 
 
@@ -286,7 +277,7 @@ def test_months_after_the_v2_files_are_accepted_only_when_expected():
 
 def test_whole_months_pass_the_usable_check():
     combined = clean.build_combined(monthly_table("gws_mm"), monthly_table("rain_mm"))
-    clean.check_usable(combined)  # The v2 newest month is unverified, which does not stop the pipeline
+    clean.check_usable(combined)
 
 
 @pytest.mark.parametrize("flag", config.UNUSABLE_FLAGS)

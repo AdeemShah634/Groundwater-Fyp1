@@ -1,6 +1,4 @@
 @echo off
-rem Starts the FYP-I dashboard (database, API and website), then the browser, using scripts\start_demo.py.
-rem Ctrl+C in this window stops the API and the website; stop_fyp1.bat stops everything, the database too.
 cd /d "%~dp0"
 if not exist ".venv\Scripts\python.exe" (
   echo The Python environment is missing. In this folder, run these two commands once:

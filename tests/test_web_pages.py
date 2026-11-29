@@ -1,5 +1,3 @@
-"""The website's four pages in a real browser: Overview, Dataset Explorer, Model Comparison & Validation and About."""
-
 import datetime
 import json
 import math
@@ -12,7 +10,7 @@ from playwright.sync_api import expect
 from core import config
 
 LAPTOP = {"width": 1440, "height": 900}
-EXAMPLE_ID = 28  # Quetta, the provincial capital
+EXAMPLE_ID = 28
 TABS = ["Overview", "Dataset Explorer", "Model comparison", "About"]
 DATASET_TITLE = "Dataset Explorer"
 MODELS_TITLE = "Model Comparison & Validation"
@@ -20,24 +18,20 @@ ABOUT_TITLE = "About & data sources"
 
 
 def api(site, path):
-    """Take the website's address and an API address; return the API's answer (the website passes /api/ on)."""
     with urllib.request.urlopen(f"{site}{path}", timeout=30) as response:
         return json.load(response)
 
 
 def month_label(month):
-    """Take a month 'YYYY-MM'; return it as the website writes it, 'May 2017'."""
     return datetime.date.fromisoformat(f"{month}-01").strftime("%b %Y")
 
 
 def score(group, model):
-    """Take a group of cut-offs and a model from the API; return the model's score row in that group."""
     return next(item for item in group["models"] if item["model"] == model["model"])
 
 
 @pytest.fixture
 def open_page(edge, site):
-    """Return a function that opens a page at laptop size and waits for its heading; errors go to page_errors."""
     pages = []
 
     def opener(address, heading):
@@ -74,7 +68,7 @@ def test_the_overview_counts_the_districts_below_their_long_term_average_as_the_
     expect(page.locator(".headline-text")).to_contain_text(
         f"{data['below_long_term']} of {len(data['districts'])} districts are below their long-term average")
     expect(page.locator(".study-area path")).to_have_count(len(data["districts"]))
-    page.get_by_role("link", name="Dataset Explorer →").click()  # A deliverable opens the page that shows it
+    page.get_by_role("link", name="Dataset Explorer →").click()
     expect(page.get_by_role("heading", name=DATASET_TITLE, exact=True)).to_be_visible()
 
 
@@ -89,7 +83,7 @@ def test_the_dataset_explorer_shows_the_chosen_district_and_every_district_in_it
     search.fill("kill")
     expect(rows).to_have_count(sum("kill" in row["name"].lower() for row in data["districts"]))
     search.fill("")
-    first = data["districts"][0]  # Choosing a district in the table opens it at the top of the page
+    first = data["districts"][0]
     page.locator(".dataset-table").get_by_role("button", name=first["name"], exact=True).click()
     expect(page.locator(".explorer-name")).to_have_text(first["name"])
     expect(page).to_have_url(re.compile(rf"#/dataset\?district={first['district_id']}$"))
@@ -110,7 +104,7 @@ def test_the_comparison_tables_name_every_method_in_plain_words_with_the_api_sco
     comparison = api(site, "/api/model-accuracy")
     page = open_page("#/models", MODELS_TITLE)
     tables = page.locator(".score-tables table")
-    expect(tables).to_have_count(len(comparison["groups"]))  # One per group of cut-offs, the choosing ones first
+    expect(tables).to_have_count(len(comparison["groups"]))
     for table, group in zip(tables.all(), comparison["groups"]):
         expect(table.locator("caption")).to_contain_text(month_label(group["cutoffs"][0]))
         rows = table.locator("tbody tr")
@@ -131,7 +125,6 @@ def test_the_short_summary_lines_carry_the_api_numbers(open_page, site):
     rival = next(model for model in meta["models"] if not model["is_model_shown"] and not model["is_yardstick"])
 
     def against(group):
-        """The model shown's error against its rival's, in whole per cent, as the page rounds it."""
         mine, theirs = score(group, shown)["score_mm"], score(group, rival)["score_mm"]
         return f"{math.floor(abs(theirs - mine) / theirs * 100 + 0.5)}% {'lower' if mine < theirs else 'higher'}"
 
@@ -147,7 +140,6 @@ def test_the_short_summary_lines_carry_the_api_numbers(open_page, site):
     expect(page.locator(".callout")).to_contain_text(
         f"{shown['label']} has the lowest error in {score(reporting, shown)['district_wins']} of "
         f"{reporting['districts']} districts on the reporting cut-offs")
-    # The details for experts and the cut-off timeline stay in docs/reports, not on the page
     expect(page.get_by_text("Details for experts")).to_have_count(0)
     expect(page.locator(".timeline")).to_have_count(0)
 
@@ -167,7 +159,7 @@ def test_the_district_list_is_in_the_forecast_card_and_changes_its_district(open
     other = next(district for district in api(site, "/api/districts") if district["district_id"] != EXAMPLE_ID)
     page = open_page(f"#/models?district={EXAMPLE_ID}", MODELS_TITLE)
     card = page.locator("section.card", has=page.get_by_role("heading", name=re.compile("forecast for the next")))
-    expect(page.locator("select")).to_have_count(1)  # The page's one district list, inside the forecast card
+    expect(page.locator("select")).to_have_count(1)
     card.locator("select").select_option(str(other["district_id"]))
     expect(card.get_by_role("heading")).to_contain_text(other["name"])
     expect(page.get_by_text("Past forecasts against what really happened")).to_have_count(0)

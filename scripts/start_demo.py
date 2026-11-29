@@ -1,5 +1,3 @@
-"""One command to start the dashboard: the database, the API and the website, then the browser."""
-
 import argparse
 import logging
 import shutil
@@ -19,16 +17,14 @@ WEB_DIR = config.PROJECT_ROOT / "web"
 VITE = WEB_DIR / "node_modules" / "vite" / "bin" / "vite.js"
 API_URL = f"http://127.0.0.1:{config.API_PORT}"
 WEB_URL = f"http://localhost:{config.WEB_PORT}"
-# --stop ends only these programs on the two ports: the API runs in Python, the website in Node
 SERVER_PROGRAMS = ("python.exe", "node.exe")
 
 
 class DemoError(Exception):
-    """Something the demonstration needs is missing; the message says what to do."""
+    pass
 
 
 def program(name, advice):
-    """Take a program's name and what to do if it is missing; return its full path."""
     path = shutil.which(name)
     if path is None:
         raise DemoError(f"{name} was not found. {advice}")
@@ -36,7 +32,6 @@ def program(name, advice):
 
 
 def start_database():
-    """Start the database container and wait until it accepts connections."""
     docker = program("docker", "Install Docker Desktop, open it and wait for 'Engine running'.")
     if subprocess.run([docker, "compose", "up", "-d", "--wait"], cwd=config.PROJECT_ROOT).returncode != 0:
         raise DemoError(f"Docker could not start the database. {config.DATABASE_HELP}")
@@ -44,12 +39,11 @@ def start_database():
 
 
 def results_are_current():
-    """Return True if the database holds a successful pipeline run on the satellite files in use."""
     engine = db.get_engine()
     try:
         with engine.connect() as connection:
             latest = db.read_latest_run(connection)
-    except OperationalError:  # The project's database has not been created yet
+    except OperationalError:
         return False
     finally:
         engine.dispose()
@@ -57,7 +51,6 @@ def results_are_current():
 
 
 def ensure_results():
-    """Run the pipeline if the database does not hold the results of the files in use; otherwise do nothing."""
     if results_are_current():
         logger.info("The database holds the results for data to %s.", config.LAST_MONTH)
         return
@@ -67,7 +60,6 @@ def ensure_results():
 
 
 def build_website(node):
-    """Take node's path; install the website's libraries if they are missing, then build the website into web/dist/."""
     if not VITE.exists():
         npm = program("npm", "Install Node.js (LTS) from https://nodejs.org, then run this again.")
         logger.info("Installing the website's libraries (once per computer)...")
@@ -78,7 +70,6 @@ def build_website(node):
 
 
 def answers(url, timeout=2):
-    """Take an address; return True if a server there answers it successfully."""
     try:
         with urllib.request.urlopen(url, timeout=timeout) as response:
             return response.status == 200
@@ -87,7 +78,6 @@ def answers(url, timeout=2):
 
 
 def wait_until_answers(url, process=None, seconds=config.DEMO_START_TIMEOUT_SECONDS):
-    """Take an address and the process meant to answer it; wait until it answers, or stop with what went wrong."""
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
         if answers(url):
@@ -99,7 +89,6 @@ def wait_until_answers(url, process=None, seconds=config.DEMO_START_TIMEOUT_SECO
 
 
 def start_servers(node):
-    """Start the API and the website unless they already answer; return the processes this command started."""
     started = []
     if answers(f"{API_URL}/api/meta"):
         logger.info("The API is already running on port %s.", config.API_PORT)
@@ -117,12 +106,11 @@ def start_servers(node):
                                 "--logLevel", "warn"], cwd=config.PROJECT_ROOT)
         started.append(web)
         wait_until_answers(WEB_URL, web)
-    wait_until_answers(f"{WEB_URL}/api/meta")  # The website passes /api/... on to the API
+    wait_until_answers(f"{WEB_URL}/api/meta")
     return started
 
 
 def stop(processes):
-    """Stop the processes this command started."""
     for process in processes:
         if process.poll() is None:
             process.terminate()
@@ -134,7 +122,6 @@ def stop(processes):
 
 
 def listening_processes(netstat_text, ports):
-    """Take the text of `netstat -ano` and some ports; return the ids of the processes listening on those ports."""
     found = set()
     for line in netstat_text.splitlines():
         parts = line.split()
@@ -146,14 +133,12 @@ def listening_processes(netstat_text, ports):
 
 
 def program_name(process_id):
-    """Take a process id; return its program's file name in lower case, such as 'node.exe', or '' if it has ended."""
     listing = subprocess.run(["tasklist", "/FI", f"PID eq {process_id}", "/FO", "CSV", "/NH"],
                              capture_output=True, text=True).stdout.strip()
     return listing.split('","')[0].strip('"').lower() if listing.startswith('"') else ""
 
 
 def stop_servers():
-    """Stop the Python or Node programs listening on API_PORT and WEB_PORT; return the ids of the processes stopped."""
     netstat = subprocess.run(["netstat", "-ano"], capture_output=True, text=True).stdout
     stopped = []
     for process_id in sorted(listening_processes(netstat, (config.API_PORT, config.WEB_PORT))):
@@ -168,7 +153,6 @@ def stop_servers():
 
 
 def stop_database():
-    """Remove the database container. Its data volume stays (no -v), so the next start is quick."""
     docker = program("docker", "Install Docker Desktop, open it and wait for 'Engine running'.")
     if subprocess.run([docker, "compose", "down"], cwd=config.PROJECT_ROOT).returncode != 0:
         raise DemoError("Docker could not stop the database: open Docker Desktop, wait for 'Engine running', then "
@@ -176,7 +160,6 @@ def stop_database():
 
 
 def stop_everything():
-    """Stop the API and the website, then remove the database container; its data stays."""
     if not stop_servers():
         logger.info("The API and the website were not running.")
     stop_database()
@@ -184,7 +167,6 @@ def stop_everything():
 
 
 def main(check=False, open_browser=True):
-    """Start everything the demonstration needs; with check, confirm it answers and stop again."""
     started = []
     try:
         start_database()

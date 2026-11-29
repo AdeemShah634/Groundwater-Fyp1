@@ -1,5 +1,3 @@
-// Model Comparison & Validation (FYP-I deliverable: validated ARIMA/Prophet models): every number comes from the API's
-// stored backtest; details: docs/reports/part-05-accuracy.md, reliable-horizon.md and forecast-review.md.
 import { useAnswers } from "../api.js";
 import { bandName, mm, monthLabel } from "../format.js";
 import { CoverageChart, ErrorByYearChart, GroundwaterChart } from "../components/Charts.jsx";
@@ -7,12 +5,10 @@ import DistrictPicker from "../components/DistrictPicker.jsx";
 import { ErrorMessage, Loading } from "../components/Status.jsx";
 import { FORECAST_CONTEXT_MONTHS } from "../settings.js";
 
-/** Take one error and another; return how much lower (or higher) the first is, in whole per cent, in words. */
 function percentAgainst(score, other) {
   return `${Math.round((Math.abs(other - score) / other) * 100)}% ${score < other ? "lower" : "higher"}`;
 }
 
-/** Take a group of cut-offs; return the years of its first and last cut-off, such as '2009-2012'. */
 function yearsOf(group) {
   return `${group.cutoffs[0].slice(0, 4)}-${group.cutoffs.at(-1).slice(0, 4)}`;
 }
@@ -25,7 +21,6 @@ export default function ModelsPage({ meta, districts, districtId, onDistrict }) 
   const [comparison] = answer.data;
   const choosing = comparison.groups.find((group) => group.used_for_tuning);
   const reporting = comparison.groups.find((group) => !group.used_for_tuning);
-  // This page names the methods in plain words; other screens keep their names
   const models = meta.models.map((model) => ({ ...model, label: model.plain_label }));
   const forecasting = models.filter((model) => !model.is_yardstick);
   const yardsticks = models.filter((model) => model.is_yardstick);
@@ -35,18 +30,15 @@ export default function ModelsPage({ meta, districts, districtId, onDistrict }) 
   const lowest = (group) => Math.min(...group.models.map((row) => row.score_mm));
   const band = bandName(meta);
 
-  // Line 1: the contest between the two forecasting models, on both groups of cut-offs
   const contest = [choosing, reporting].map((group) => ({
     shown: scoreOf(group, shown).score_mm,
     rival: scoreOf(group, rival).score_mm,
   }));
   const wonBoth = contest.every((round) => round.shown < round.rival);
 
-  // Under the tables: the districts the model shown won on the reporting cut-offs, against every other method
   const reportingWins = scoreOf(reporting, shown).district_wins;
   const mostWins = models.every((model) => model === shown || scoreOf(reporting, model).district_wins < reportingWins);
 
-  // Line 3: the band's hit rate and the error, by forecast year (reporting cut-offs)
   const years = comparison.by_horizon_year.filter((row) => row.model === shown.model);
   const coverage = years.map((row) => row.coverage_pct);
   const timesInTen = Math.round(coverage.reduce((sum, value) => sum + value, 0) / coverage.length / 10);
@@ -196,7 +188,6 @@ export default function ModelsPage({ meta, districts, districtId, onDistrict }) 
   );
 }
 
-/** One district's forecast from the model shown, after the newest real years. */
 function ShownForecast({ district, model, meta }) {
   const answer = useAnswers([
     `/api/districts/${district.district_id}/monthly`,

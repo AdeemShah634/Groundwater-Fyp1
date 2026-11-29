@@ -1,5 +1,3 @@
-"""The composite risk index: one score per district, ranking districts by how urgently they need attention."""
-
 import logging
 import time
 from pathlib import Path
@@ -13,7 +11,6 @@ logger = logging.getLogger(__name__)
 RISK_COLUMNS = ["district_id", "as_of_month", *config.RISK_COMPONENTS, "composite_score", "rank"]
 RANKING_CHART = "part-06-risk-ranking.png"
 RISK_MAP = "part-06-risk-map.png"
-# Marks in the ranking table, and what each one means
 MARKS = {
     "boundary": ("†", "map and PBS areas differ by more than 20%, so the per-km² figures are approximate"),
     "estimated": ("‡", "the tubewell figure is an estimate (PBS has none)"),
@@ -22,38 +19,31 @@ MARKS = {
 
 
 def percent_rank(values):
-    """Take one value per district, where a higher value is worse; return each district's score from 0 to 100."""
     return (values.rank(method="average") - 1) / (len(values) - 1) * 100
 
 
 def component_scores(trends, deficit, demand_rows):
-    """Take the trend rows, the rainfall deficit rows and the demand rows; return the three scores, one row per district."""
     slope = trends[trends["variable"] == config.VARIABLE_GROUNDWATER].set_index("district_id")["sen_slope_mm_per_year"]
     rainfall_percentile = deficit.set_index("district_id")["percentile"]
     demand = demand_rows.set_index("district_id")
     return pd.DataFrame({
-        # A more negative slope is a faster fall and a lower percentile a drier year: both are worse, hence the minus
         config.RISK_DEPLETION: percent_rank(-slope),
         config.RISK_RAINFALL_DEFICIT: percent_rank(-rainfall_percentile),
-        # The mean of two percent ranks; it is not ranked again.
         config.RISK_EXTRACTION: (percent_rank(demand["tubewells_per_100_km2"])
                                  + percent_rank(demand["pop_density_per_km2"])) / 2,
     }).rename_axis("district_id")
 
 
 def composite_scores(scores, weights=config.RISK_WEIGHTS):
-    """Take the three scores per district and a weight for each; return each district's weighted average, rounded."""
     weighted = sum(scores[component] * weight for component, weight in weights.items()) / sum(weights.values())
     return weighted.round(config.RISK_SCORE_DECIMALS)
 
 
 def ranks(composite):
-    """Take composite scores; return each district's rank, 1 = most urgent. Tied districts share the better rank."""
     return composite.rank(method="min", ascending=False).astype(int)
 
 
 def build_risk_rows(trends, deficit, demand_rows, as_of_month):
-    """Take the trend, rainfall deficit and demand rows and the newest month; return one row per district, sorted."""
     scores = component_scores(trends, deficit, demand_rows)
     if scores.isna().any(axis=None) or len(scores) != len(config.DISTRICT_NAMES):
         raise clean.DataValidationError(f"Risk index: {len(scores)} districts, and every one needs all three inputs")
@@ -64,7 +54,6 @@ def build_risk_rows(trends, deficit, demand_rows, as_of_month):
 
 
 def sensitivity_check(risk_rows):
-    """Take the risk rows; return, for each component weighted double in turn, how much the top districts change."""
     scores = risk_rows.set_index("district_id")
     top = set(scores.index[scores["rank"] <= config.RISK_TOP_DISTRICTS])
     results = []
@@ -78,14 +67,12 @@ def sensitivity_check(risk_rows):
 
 
 def component_parts(risk_rows):
-    """Take the risk rows; return each component's part of the composite score (score x weight / total weight)."""
     total = sum(config.RISK_WEIGHTS.values())
     return pd.DataFrame({component: risk_rows[component] * config.RISK_WEIGHTS[component] / total
                          for component in config.RISK_COMPONENTS})
 
 
 def score_inputs(trends, deficit, demand_rows):
-    """Take the inputs of the index; return the values behind each score, one row per district."""
     slope = trends[trends["variable"] == config.VARIABLE_GROUNDWATER].set_index("district_id")["sen_slope_mm_per_year"]
     values = pd.DataFrame({"slope": slope, "rainfall_percentile": deficit.set_index("district_id")["percentile"]})
     return values.join(demand_rows.set_index("district_id")[[
@@ -93,7 +80,6 @@ def score_inputs(trends, deficit, demand_rows):
 
 
 def district_marks(district_id, inputs):
-    """Take a district_id and the score inputs; return the marks that belong after its name."""
     values = inputs.loc[district_id]
     checks = {"boundary": analysis.DISTRICT_BY_ID[district_id] in config.BOUNDARY_MISMATCH_DISTRICTS,
               "estimated": bool(values["tubewells_estimated"]), "shared": pd.notna(values["shares_pbs_figures_with"])}
@@ -101,12 +87,10 @@ def district_marks(district_id, inputs):
 
 
 def ranked(risk_rows):
-    """Take the risk rows; return them most urgent first, tied districts in alphabetical order."""
     return risk_rows.sort_values(["rank", "district_id"], ignore_index=True)
 
 
 def ranking_table(risk_rows, inputs):
-    """Take the risk rows and the score inputs; return report table rows, most urgent first."""
     lines = []
     for row in ranked(risk_rows).itertuples():
         values = inputs.loc[row.district_id]
@@ -119,7 +103,6 @@ def ranking_table(risk_rows, inputs):
 
 
 def sensitivity_table(check, top_size):
-    """Take the sensitivity check and how many districts are in the top group; return report table rows."""
     lines = []
     for row in check.itertuples():
         weights = " : ".join(str(config.SENSITIVITY_WEIGHT if component == row.doubled else config.RISK_WEIGHTS[component])
@@ -130,13 +113,11 @@ def sensitivity_table(check, top_size):
 
 
 def tie_text(risk_rows):
-    """Take the risk rows; return the districts that share a rank, in words."""
     groups = risk_rows.groupby("rank")["district_id"].apply(list)
     return "; ".join(f"{stress.names(ids)} (rank {rank})" for rank, ids in groups.items() if len(ids) > 1) or "none"
 
 
 def extraction_wording(evidence):
-    """Take the evidence rows; return what the report may say about extraction, under the evidence rule."""
     if analysis.over_extraction_wording_allowed(evidence):
         return ("Where a fast fall comes with a high extraction score, the pattern is consistent with over-extraction. "
                 "The index cannot show what lies behind a fall.")
@@ -146,7 +127,6 @@ def extraction_wording(evidence):
 
 
 def build_report(risk_rows, inputs, deficit, evidence):
-    """Take the risk rows, the score inputs, the rainfall deficit rows and the evidence rows; return the report."""
     order = ranked(risk_rows)
     top = order[order["rank"] <= config.RISK_TOP_DISTRICTS]
     check = sensitivity_check(risk_rows)
@@ -251,7 +231,6 @@ def build_report(risk_rows, inputs, deficit, evidence):
 
 
 def save_charts(risk_rows, inputs, shapes, figures_dir):
-    """Take the risk rows, the score inputs and the district shapes; save the ranking chart and the risk map."""
     order = ranked(risk_rows)
     table = component_parts(order).assign(label=[
         f"{row.rank}  {analysis.DISTRICT_BY_ID[row.district_id]}{district_marks(row.district_id, inputs)}"
@@ -276,7 +255,6 @@ def save_charts(risk_rows, inputs, shapes, figures_dir):
 def run_risk_index(combined_csv=config.COMBINED_CSV, demand_csv=config.DEMAND_CSV,
                    districts_geojson=config.DISTRICTS_GEOJSON, report_path=config.RISK_REPORT,
                    figures_dir=config.FIGURES_DIR):
-    """Work out the risk index from the project's files, then write the report and its charts. Returns the report."""
     groundwater, rainfall = clean.split_combined(combined_csv)
     demand_rows = clean.build_demand_rows(demand_csv)
     district_rows = clean.build_district_rows(districts_geojson)
@@ -289,7 +267,6 @@ def run_risk_index(combined_csv=config.COMBINED_CSV, demand_csv=config.DEMAND_CS
     save_charts(risk_rows, inputs, plots.district_shapes(district_rows), figures_dir)
     report = build_report(risk_rows, inputs, deficit, evidence)
     Path(report_path).parent.mkdir(parents=True, exist_ok=True)
-    # A fixed line ending gives byte-identical output on every computer.
     Path(report_path).write_text(report, encoding="utf-8", newline="\n")
     return report
 

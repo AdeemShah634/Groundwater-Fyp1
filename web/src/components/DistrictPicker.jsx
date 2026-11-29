@@ -1,4 +1,3 @@
-// A list to choose a district from, with the keyboard or the mouse (the Dataset Explorer and the model comparison).
 export default function DistrictPicker({ districts, selectedId, onSelect }) {
   return (
     <label className="picker">

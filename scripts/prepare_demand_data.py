@@ -1,5 +1,3 @@
-"""Build one demand table (population and tubewells) that lines up exactly with the district map."""
-
 import argparse
 import json
 import math
@@ -11,8 +9,6 @@ import pandas as pd
 
 from core import config
 
-# Different sources spell some districts differently: every known spelling maps to ONE standard name (the PBS
-# spelling). Add a line here if the script reports an unmatched name.
 ALIASES = {
     "qilaabdullah": "killaabdullah",
     "qillaabdullah": "killaabdullah",
@@ -39,33 +35,27 @@ ALIASES = {
     "deragbugti": "derabugti",
     "hubchowki": "hub",
     "sorab": "surab",
-    "shaheedsikandarabad": "surab",   # official district name; headquarters Surab (PBS calls it Surab)
+    "shaheedsikandarabad": "surab",
     "sikandarabad": "surab",
 }
 
-# PBS counts these map districts inside one PBS district, so they share its figures (Hub in Lasbela, Lehri in Sibi).
 COMBINED_BLOCKS = {"lasbela": ["lasbela", "hub"], "sibi": ["sibi", "lehri"]}
 
-# Sohbatpur was carved out of Jaffarabad; its missing tubewell figure is
-# estimated from Jaffarabad's density.
 TUBEWELL_PROXY = {"sohbatpur": "jaffarabad"}
 
 NAME_KEYS = ["gaul2_name", "ADM2_NAME", "ADM2_EN", "NAME_2", "district", "District", "name", "NAME"]
 
 
 def norm(name: str) -> str:
-    """Lower-case, drop the word 'district' and anything that is not a letter, apply aliases."""
     key = re.sub(r"district", "", str(name).lower())
     key = re.sub(r"[^a-z]", "", key)
     return ALIASES.get(key, key)
 
 
-# Area from the map polygons (no extra libraries needed)
 EARTH_RADIUS_KM = 6371.0088
 
 
 def ring_area_km2(ring):
-    """Area of one polygon ring on a sphere, in km2 (accurate to well under 1% at district size)."""
     total = 0.0
     n = len(ring)
     for i in range(n):
@@ -76,7 +66,6 @@ def ring_area_km2(ring):
 
 
 def geometry_area_km2(geom):
-    """Outer rings minus holes, for Polygon and MultiPolygon."""
     polys = [geom["coordinates"]] if geom["type"] == "Polygon" else geom["coordinates"]
     area = 0.0
     for poly in polys:
@@ -99,7 +88,7 @@ def load_map(path):
         name = f["properties"][key]
         k = norm(name)
         rows.setdefault(k, {"district": name, "area_km2_map": 0.0})
-        rows[k]["area_km2_map"] += geometry_area_km2(f["geometry"])  # same district split into pieces
+        rows[k]["area_km2_map"] += geometry_area_km2(f["geometry"])
     return pd.DataFrame([{"key": k, **v} for k, v in rows.items()]), key
 
 
@@ -122,7 +111,6 @@ def main():
     tw["key"] = tw["district"].map(norm)
     own["key"] = own["district"].map(norm)
 
-    # Every map district must match a PBS district or a combined PBS block
     block_members = {mem for mems in COMBINED_BLOCKS.values() for mem in mems}
     map_keys = set(m.key)
     pbs_keys = set(pop.key)
@@ -134,7 +122,6 @@ def main():
         print("  In PBS but not on the map:", unmatched_pbs)
         sys.exit(1)
 
-    # PBS block each map district belongs to (Hub -> Lasbela block)
     def block_of(k):
         for block, mems in COMBINED_BLOCKS.items():
             if k in mems:
@@ -144,14 +131,12 @@ def main():
     m["pbs_block"] = m.key.map(block_of)
     block_area = m.groupby("pbs_block").area_km2_map.sum()
 
-    # Only tubewells_total is used: PBS's power-type columns add up to more than the total
     pbs = pop[["key", "district", "area_sq_km", "population_2023"]].rename(
         columns={"district": "pbs_district", "area_sq_km": "area_km2_pbs"})
     pbs = pbs.merge(tw[["key", "tubewells_total"]], on="key", how="left")
     pbs = pbs.merge(own[["key", "pct_individually_owned"]], on="key", how="left")
     pbs["block_area_km2_map"] = pbs.key.map(block_area)
 
-    # Sohbatpur has no PBS tubewell figure: it is estimated from Jaffarabad's density and flagged, never zero
     pbs["tubewells_estimated"] = 0
     for target, parent in TUBEWELL_PROXY.items():
         row = pbs.key == target
@@ -161,12 +146,10 @@ def main():
             pbs.loc[row, "tubewells_total"] = round(density * pbs.loc[row, "block_area_km2_map"].iloc[0])
             pbs.loc[row, "tubewells_estimated"] = 1
 
-    # Densities use the map's areas, one combined area for each shared PBS block
     pbs["pop_density_per_km2"] = pbs.population_2023 / pbs.block_area_km2_map
     pbs["tubewells_per_100_km2"] = pbs.tubewells_total / pbs.block_area_km2_map * 100
     pbs["tubewells_per_10k_people"] = pbs.tubewells_total / pbs.population_2023 * 10000
 
-    # Give every map district the figures of its PBS block
     pbs_idx = pbs.set_index("key")
     res = m.copy()
     for col in ["pbs_district", "area_km2_pbs", "population_2023", "tubewells_total", "tubewells_estimated",
@@ -174,7 +157,6 @@ def main():
                 "pct_individually_owned"]:
         res[col] = res.pbs_block.map(pbs_idx[col])
 
-    # Population (2023) and tubewells (2024) are single snapshots, not a time series
     res["population_year"] = 2023
     res["tubewell_year"] = 2024
     res["shares_pbs_figures_with"] = res.apply(
@@ -197,7 +179,6 @@ def main():
     no_ownership = res.loc[res.pct_individually_owned.isna(), "district"].map(norm)
     assert set(no_ownership) == set(TUBEWELL_PROXY), f"ownership missing for: {sorted(no_ownership)}"
 
-    # The notes file explains every decision
     blocks = res[res.shares_pbs_figures_with != ""]
     res["block_area"] = res.pbs_block.map(block_area)
     big_diff = res[(res.block_area - res.area_km2_pbs).abs() / res.block_area > 0.2]

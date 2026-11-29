@@ -1,5 +1,3 @@
-"""Tests for core/dataset.py: what the Dataset Explorer and the Overview show for each district."""
-
 import numpy as np
 import pandas as pd
 import pytest
@@ -9,7 +7,6 @@ from core import analysis, config, dataset
 
 @pytest.fixture(scope="module")
 def matrix():
-    """Return every district's real groundwater values, one row per district (the processed file the database holds)."""
     return analysis.monthly_matrix(pd.read_csv(config.COMBINED_CSV), "gws_mm")
 
 
@@ -22,21 +19,20 @@ def test_the_trend_line_is_the_line_of_the_seasonal_mann_kendall_test(matrix):
 
 
 def test_the_trend_line_still_matches_the_library_when_months_are_missing():
-    values = np.sin(np.arange(60.0)) + np.arange(60.0) / config.MONTHS_PER_YEAR  # Five years, rising 1 mm a year
+    values = np.sin(np.arange(60.0)) + np.arange(60.0) / config.MONTHS_PER_YEAR
     values[[3, 17, 40]] = np.nan
     result = analysis.seasonal_test(values)
     assert dataset.trend_line(values, result.slope)[0] == pytest.approx(result.intercept)
 
 
 def test_the_newest_year_is_compared_with_every_year_that_ends_in_the_same_month():
-    months = pd.period_range("2000-10", periods=36, freq="M")  # Three whole years, October to September
+    months = pd.period_range("2000-10", periods=36, freq="M")
     latest, long_term = dataset.latest_and_long_term(pd.Series(np.arange(1.0, 37.0), index=months))
-    assert latest == pytest.approx(30.5)  # The newest 12 values, 25 to 36
-    assert long_term == pytest.approx((6.5 + 18.5 + 30.5) / 3)  # The three October-to-September years
+    assert latest == pytest.approx(30.5)
+    assert long_term == pytest.approx((6.5 + 18.5 + 30.5) / 3)
 
 
 def test_below_the_long_term_average_agrees_with_a_calculation_done_another_way(matrix):
-    """Here each month is labelled with its 12-month period, and only whole periods are averaged."""
     newest = matrix.columns[-1]
     periods = (matrix.columns + (config.MONTHS_PER_YEAR - newest.month)).year
     for district_id, values in matrix.iterrows():

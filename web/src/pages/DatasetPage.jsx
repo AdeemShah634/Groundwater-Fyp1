@@ -1,5 +1,3 @@
-// Dataset Explorer (FYP-I deliverable: the cleaned district-wise dataset): one district's months, trend, floor, demand
-// figures and data completeness, then every district in one sortable table and the dataset as CSV, all from the API.
 import { useMemo, useState } from "react";
 import { useAnswers } from "../api.js";
 import { count, mm, monthLabel, monthName, signed } from "../format.js";
@@ -7,10 +5,8 @@ import { RainfallChart, RecordChart } from "../components/Charts.jsx";
 import DistrictPicker from "../components/DistrictPicker.jsx";
 import { ErrorMessage, Loading } from "../components/Status.jsx";
 
-// The trend test's words, as the table writes them
 const TREND_WORDS = { decreasing: "falling", increasing: "rising", "no trend": "no clear trend" };
 
-/** Take a month 'YYYY-MM'; return only its calendar month in full, as 'October'. */
 const calendarMonth = (month) => monthName(month).split(" ")[0];
 
 const COLUMNS = [
@@ -93,7 +89,6 @@ export default function DatasetPage({ meta, districts, districtId, onDistrict })
   );
 }
 
-/** One district's months: groundwater with its trend and floor, then rainfall. */
 function DistrictMonths({ row, meta }) {
   const answer = useAnswers([`/api/districts/${row.district_id}/monthly`]);
   if (answer.loading) return <Loading text={`Loading ${row.name}'s months…`} />;
@@ -180,7 +175,6 @@ function QualityCard({ row, meta, mismatches }) {
   );
 }
 
-/** Every district in one table, sortable by any column and searchable by name. */
 function DistrictTable({ data, meta, chosenId, onDistrict }) {
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState({ key: "name", ascending: true });

@@ -1,5 +1,3 @@
-"""Tests for core/db.py. They use a separate test database, so the real data is never touched."""
-
 import csv
 import datetime
 
@@ -10,33 +8,30 @@ from sqlalchemy.exc import IntegrityError
 
 from core import analysis, clean, config, db, risk_index, stress
 
-EXPECTED_ROWS = len(config.DISTRICT_NAMES) * len(clean.expected_months())  # 9,940 to 2026-09; 9,800 with v2
+EXPECTED_ROWS = len(config.DISTRICT_NAMES) * len(clean.expected_months())
 GRACE_GAP_ROWS = 385
-TREND_ROWS = 105  # 35 districts x 3 measures
-EVIDENCE_TEST_ROWS = 8  # 4 tests + test 1 again without 8 districts + 3 for the geography check
-FORECAST_ROWS = 8_400  # 35 districts x 4 models x 60 months
-BACKTEST_ROWS = 75_600  # 35 districts x 4 models x 9 cut-offs x 60 months
-ACCURACY_ROWS = 1_400  # 35 districts x 4 models x 5 horizon years x 2 kinds of cut-off
-STRESS_FORECAST_ROWS = 2_100  # 35 districts x 60 future months of the model shown
+TREND_ROWS = 105
+EVIDENCE_TEST_ROWS = 8
+FORECAST_ROWS = 8_400
+BACKTEST_ROWS = 75_600
+ACCURACY_ROWS = 1_400
+STRESS_FORECAST_ROWS = 2_100
 STRESS_ROWS = EXPECTED_ROWS + STRESS_FORECAST_ROWS
 RISK_ROWS = 35
 
 
 @pytest.fixture(scope="module")
 def test_url():
-    """Return the test database's address, built from the real one by changing only the database name."""
     return make_url(db.read_database_url()).set(database=config.TEST_DATABASE_NAME)
 
 
 @pytest.fixture(scope="module")
 def summary(test_url):
-    """Load the real project files into the test database; return the load's summary."""
     return db.load_database(test_url)
 
 
 @pytest.fixture
 def connection(test_url, summary):
-    """Give a test a connection to the loaded test database, and undo anything the test writes."""
     engine = db.get_engine(test_url)
     with engine.connect() as open_connection:
         yield open_connection
@@ -92,7 +87,6 @@ def test_gaul_codes_are_filled_from_v3_files_and_empty_with_v2_files(summary):
     (db.rainfall_monthly, "rain_mm", "rain_flag", "rain_mm"),
 ])
 def test_stored_values_exactly_match_the_csv_text(connection, table, value_column, flag_column, raw_column):
-    """Python's csv reader is used on purpose: it shares no code with the path that loaded the data."""
     with open(config.COMBINED_CSV, encoding="utf-8", newline="") as csv_file:
         expected = [(int(row["district_id"]), row["month"], float(row[raw_column]), row[flag_column])
                     for row in csv.DictReader(csv_file)]
@@ -114,7 +108,6 @@ def test_grace_gap_rows(summary):
 
 
 def test_stored_demand_exactly_matches_the_csv_text(connection):
-    """Python's csv reader is used on purpose: it shares no code with the path that loaded the data."""
     ids = clean.district_ids()
     with open(config.DEMAND_CSV, encoding="utf-8", newline="") as csv_file:
         expected = sorted(
@@ -137,7 +130,6 @@ def test_sohbatpur_is_flagged_and_its_ownership_is_null_not_zero(connection, sum
 
 
 def test_either_area_measure_gives_the_same_district_ranking(connection):
-    """The per-km2 figures use the demand script's area; this proves PostGIS's area would rank districts the same."""
     stored = db.read_demand(connection).merge(db.read_districts(connection), on="district_id")
     in_sibi_block = stored["shares_pbs_figures_with"].notna()
     block_area = stored["area_km2"].where(~in_sibi_block, stored.loc[in_sibi_block, "area_km2"].sum())
@@ -214,7 +206,6 @@ def test_database_rejects_a_second_copy_of_an_evidence_test(connection):
 
 def test_failed_load_keeps_the_old_trends_and_tests(test_url, summary, tmp_path):
     short_csv = tmp_path / "short.csv"
-    # The oldest row is left out, so the load reaches the database and is refused there by the row count
     pd.read_csv(config.COMBINED_CSV).iloc[1:].to_csv(short_csv, index=False)
     with pytest.raises(clean.DataValidationError,
                        match=f"groundwater_rows: expected {EXPECTED_ROWS}, found {EXPECTED_ROWS - 1}"):
@@ -229,13 +220,11 @@ def test_failed_load_keeps_the_old_trends_and_tests(test_url, summary, tmp_path)
 
 
 def csv_rows(path):
-    """Read a CSV with Python's csv reader on purpose: it shares no code with the path that loaded the data."""
     with open(path, encoding="utf-8", newline="") as csv_file:
         return list(csv.DictReader(csv_file))
 
 
 def number_or_none(value):
-    """Take a CSV cell or a stored value; return a number, or None if it is empty."""
     if value == "" or value is None or (isinstance(value, float) and pd.isna(value)):
         return None
     return float(value)
@@ -300,12 +289,10 @@ def test_the_model_shown_is_stored_with_its_band_for_every_district_and_month(co
     assert len(shown) == 35 * 60
     assert shown.groupby("district_id")["horizon_month"].apply(list).map(lambda m: m == list(range(1, 61))).all()
     assert (shown["lower_mm"] < shown["yhat_mm"]).all() and (shown["yhat_mm"] < shown["upper_mm"]).all()
-    # The comparison models are still stored beside it, labelled by model
     assert set(forecasts["model"]) == set(config.FORECAST_MODELS)
 
 
 def test_below_floor_flags_agree_with_the_stored_groundwater(connection, summary):
-    """The flag is worked out again here from the stored tables, for every forecast row of every model."""
     lowest = db.read_monthly(connection, db.groundwater_monthly).groupby("district_id")["gws_mm"].min()
     forecasts = db.read_forecasts(connection)
     expected = forecasts["yhat_mm"] < forecasts["district_id"].map(lowest)
@@ -313,7 +300,7 @@ def test_below_floor_flags_agree_with_the_stored_groundwater(connection, summary
     assert summary["forecast_flags_out_of_date"] == 0
     shown_flagged = forecasts[forecasts["below_floor"] & (forecasts["model"] == config.MODEL_SHOWN)]
     assert summary["shown_forecasts_below_floor"] == len(shown_flagged)
-    assert len(shown_flagged) > 0  # They are stored as the model gave them: flagged, never capped at the floor
+    assert len(shown_flagged) > 0
 
 
 def test_accuracy_from_tuning_cutoffs_is_stored_apart_from_the_reported_accuracy(connection):
@@ -324,7 +311,6 @@ def test_accuracy_from_tuning_cutoffs_is_stored_apart_from_the_reported_accuracy
 
 
 def test_forecast_keys_start_with_district_and_month():
-    """Section 7b asks for an index on (district_id, month); the primary key provides it."""
     assert list(db.forecasts.primary_key.columns.keys())[:2] == ["district_id", "month"]
     assert list(db.backtest_results.primary_key.columns.keys())[:2] == ["district_id", "month"]
 
@@ -348,7 +334,6 @@ def test_database_rejects_a_second_accuracy_row_for_the_same_key(connection):
 
 
 def assert_forecast_results_were_kept(test_url):
-    """Check that the test database still holds the forecast results it held before a refused load."""
     engine = db.get_engine(test_url)
     with engine.connect() as open_connection:
         kept = db.database_summary(open_connection)
@@ -520,7 +505,6 @@ def test_empty_value_is_stored_as_null_and_stays_flagged(connection):
 
 def test_failed_load_keeps_the_old_data(test_url, summary, tmp_path):
     short_csv = tmp_path / "short.csv"
-    # The oldest row is left out: without the newest one, the rainfall deficit would stop the run before the check
     pd.read_csv(config.COMBINED_CSV).iloc[1:].to_csv(short_csv, index=False)
     with pytest.raises(clean.DataValidationError,
                        match=f"rainfall_rows: expected {EXPECTED_ROWS}, found {EXPECTED_ROWS - 1}"):
@@ -537,7 +521,6 @@ def test_loading_twice_gives_the_same_result(test_url, summary):
 
 
 def read_runs(test_url):
-    """Return every run recorded in the test database's run log."""
     engine = db.get_engine(test_url)
     with engine.connect() as open_connection:
         runs = db.read_pipeline_runs(open_connection)

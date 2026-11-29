@@ -1,11 +1,9 @@
-"""Tests for the two functions in core/config.py: which satellite files are in use, and reading .env settings."""
-
 from core import config
 
 
 def test_newest_saved_update_is_the_one_in_use(tmp_path):
     updates = tmp_path / "satellite_updates"
-    assert config.newest_saved_update(updates) is None  # No updates folder yet: the v2 files are used
+    assert config.newest_saved_update(updates) is None
     for name in ("2026-07", "2026-09", "2026-08", "notes", "2026-10-partial"):
         (updates / name).mkdir(parents=True)
     (updates / "2027-01").write_text("a file, not a folder", encoding="utf-8")
@@ -13,7 +11,6 @@ def test_newest_saved_update_is_the_one_in_use(tmp_path):
 
 
 def test_the_newest_saved_update_is_in_use():
-    # The newest saved update (to 2026-09) is used; the verified v2 files, which end in 2026-05, stay as the reference
     assert config.SATELLITE_DIR == config.SATELLITE_UPDATES_DIR / "2026-09"
     assert config.LAST_MONTH == "2026-09"
     assert config.V2_LAST_MONTH == "2026-05"

@@ -1,5 +1,3 @@
-"""Stress levels: how low each month's groundwater is against the same district's own record."""
-
 import logging
 import time
 from pathlib import Path
@@ -15,7 +13,6 @@ logger = logging.getLogger(__name__)
 STRESS_COLUMNS = ["district_id", "month", "value_mm", "percentile", "stress_level", "is_forecast", "on_floor"]
 LATEST_MAP = "part-06-stress-map-latest.png"
 FORECAST_MAPS = "part-06-stress-maps-forecast.png"
-# Each level's percentile range in words, made from the limits in core/config.py
 BAND_TEXT = {
     config.STRESS_SEVERE: f"below {config.STRESS_SEVERE_BELOW}",
     config.STRESS_CRITICAL: f"{config.STRESS_SEVERE_BELOW} to below {config.STRESS_CRITICAL_BELOW}",
@@ -26,26 +23,21 @@ FLOOR_LABEL = f"On the floor: within {config.FLOOR_MARGIN_MM} mm of the\ndistric
 
 
 def lowest_values(groundwater):
-    """Take the groundwater table; return each district's lowest real value (mm), by district_id."""
     return groundwater.groupby("district_id")["gws_mm"].min()
 
 
 def on_floor(values, district_ids, lowest):
-    """Take values, their district_ids and each district's lowest real value; return True for values on the floor."""
     return values - district_ids.map(lowest) <= config.FLOOR_MARGIN_MM
 
 
 def calendar_month(months):
-    """Take a column of dates; return each one's calendar month, 1 to 12."""
     return pd.to_datetime(months).dt.month.rename("calendar_month")
 
 
 def percentiles_in_own_history(values, district_ids, months, groundwater):
-    """Take values with their district and month, and the real groundwater table; return each value's percentile."""
     real = groundwater["gws_mm"].groupby([groundwater["district_id"], calendar_month(groundwater["month"])])
     histories = {key: history.to_numpy() for key, history in real}
     percentiles = pd.Series(np.nan, index=values.index)
-    # One call per district and calendar month (35 x 12), each rating all of that group's values at once
     for key, group in values.groupby([district_ids, calendar_month(months)]):
         percentiles.loc[group.index] = stats.percentileofscore(histories[key], group.to_numpy(),
                                                                kind=config.STRESS_PERCENTILE_KIND)
@@ -53,7 +45,6 @@ def percentiles_in_own_history(values, district_ids, months, groundwater):
 
 
 def stress_levels(percentiles):
-    """Take percentiles; return each one's stress level, using the bands in core/config.py."""
     bands = [percentiles < config.STRESS_SEVERE_BELOW, percentiles < config.STRESS_CRITICAL_BELOW,
              percentiles <= config.STRESS_MODERATE_UP_TO]
     levels = np.select(bands, [config.STRESS_SEVERE, config.STRESS_CRITICAL, config.STRESS_MODERATE],
@@ -62,7 +53,6 @@ def stress_levels(percentiles):
 
 
 def build_stress_rows(groundwater, forecasts):
-    """Take the groundwater table and the forecast rows; return one stress row per district and month, sorted."""
     if groundwater["gws_mm"].isna().any():
         raise clean.DataValidationError("A groundwater value is empty, so no stress level can be worked out for it. "
                                         "How such months are handled is decided in Part 7 (see PROGRESS.md).")
@@ -80,7 +70,6 @@ def build_stress_rows(groundwater, forecasts):
 
 
 def band_crossing(forecasts, groundwater):
-    """Take the forecast rows and the real groundwater table; mark forecast months whose 80% band spans two levels."""
     shown = forecasts[forecasts["model"] == config.MODEL_SHOWN]
     lower, upper = (stress_levels(percentiles_in_own_history(shown[end], shown["district_id"], shown["month"],
                                                              groundwater)) for end in ("lower_mm", "upper_mm"))
@@ -88,17 +77,14 @@ def band_crossing(forecasts, groundwater):
 
 
 def level_shares(rows):
-    """Take stress rows; return the share of them in each stress level (%), worst level first."""
     return rows["stress_level"].value_counts(normalize=True).reindex(config.STRESS_LEVELS, fill_value=0) * 100
 
 
 def month_name(month):
-    """Take a date; return its month in words, such as 'May 2026'."""
     return f"{month:%B %Y}"
 
 
 def names(district_ids):
-    """Take district_ids; return their names in words, such as 'Chagai, Kharan and Nushki'."""
     words = sorted(analysis.DISTRICT_BY_ID[district_id] for district_id in district_ids)
     if len(words) <= 1:
         return "".join(words) or "none"
@@ -106,19 +92,16 @@ def names(district_ids):
 
 
 def share_range(shares):
-    """Take one share per district (%); return their range in words, or a single figure if they all agree."""
     low, high = f"{shares.min():.1f}%", f"{shares.max():.1f}%"
     return low if low == high else f"{low} to {high}"
 
 
 def counts_text(rows):
-    """Take stress rows; return how many are in each level, in words, worst level first."""
     counts = rows["stress_level"].value_counts().reindex(config.STRESS_LEVELS, fill_value=0)
     return ", ".join(f"{count} {level}" for level, count in counts.items())
 
 
 def position_lines(real):
-    """Take the real stress rows; return lines saying which places in a district's ranking fall in each level."""
     sizes = real.groupby(["district_id", calendar_month(real["month"])]).size()
     lines = []
     for count in sorted(set(sizes)):
@@ -132,14 +115,12 @@ def position_lines(real):
 
 
 def latest_table(latest):
-    """Take the stress rows of the newest real month; return report table rows, lowest percentile first."""
     return [f"| {analysis.DISTRICT_BY_ID[row.district_id]} | {row.value_mm:.1f} | {row.percentile:.1f} | "
             f"{row.stress_level} | {'yes' if row.on_floor else ''} |"
             for row in latest.sort_values(["percentile", "district_id"]).itertuples()]
 
 
 def forecast_year_table(rated):
-    """Take the forecast stress rows with their band check and horizon year; return one report table row per year."""
     lines = []
     for year, rows in rated.groupby("horizon_year"):
         shares = level_shares(rows)
@@ -151,14 +132,12 @@ def forecast_year_table(rated):
 
 
 def floor_table(floor):
-    """Take the real stress rows on the floor; return report table rows: how many fell in each level."""
     shares = level_shares(floor)
     counts = floor["stress_level"].value_counts().reindex(config.STRESS_LEVELS, fill_value=0)
     return [f"| {level} | {counts[level]:,} | {shares[level]:.1f} |" for level in config.STRESS_LEVELS]
 
 
 def build_report(stress_rows, rated, below_floor_rows):
-    """Take every stress row, the checked forecast rows and the forecasts under the floor; return the stress report."""
     real = stress_rows[~stress_rows["is_forecast"]]
     newest = real["month"].max()
     latest = real[real["month"] == newest]
@@ -297,7 +276,6 @@ def build_report(stress_rows, rated, below_floor_rows):
 
 
 def save_maps(stress_rows, shapes, figures_dir):
-    """Take every stress row and the district shapes; save the newest month's map and the forecast maps."""
     model = config.MODEL_LABELS[config.MODEL_SHOWN]
     labels = {level: f"{level}: percentile {BAND_TEXT[level]}" for level in config.STRESS_LEVELS}
     newest = stress_rows.loc[~stress_rows["is_forecast"], "month"].max()
@@ -329,9 +307,6 @@ def save_maps(stress_rows, shapes, figures_dir):
 def run_stress(combined_csv=config.COMBINED_CSV, forecast_csv=config.FORECAST_CSV, run_file=config.FORECAST_RUN_FILE,
                districts_geojson=config.DISTRICTS_GEOJSON, report_path=config.STRESS_REPORT,
                figures_dir=config.FIGURES_DIR):
-    """Work out the stress levels from the project's files, then write the stress report and maps. Returns the report."""
-    # The rule for horizon years lives with the backtest, which loads Prophet. Only the report needs it, so it
-    # is loaded here rather than at the top, where it would slow down every database rebuild.
     from core import evaluate
 
     groundwater, _ = clean.split_combined(combined_csv)
@@ -345,7 +320,6 @@ def run_stress(combined_csv=config.COMBINED_CSV, forecast_csv=config.FORECAST_CS
     save_maps(stress_rows, plots.district_shapes(clean.build_district_rows(districts_geojson)), figures_dir)
     report = build_report(stress_rows, rated, below)
     Path(report_path).parent.mkdir(parents=True, exist_ok=True)
-    # A fixed line ending gives byte-identical output on every computer.
     Path(report_path).write_text(report, encoding="utf-8", newline="\n")
     return report
 

@@ -1,5 +1,3 @@
-"""Download newer satellite months from Google Earth Engine as a complete new copy, then run the pipeline."""
-
 import argparse
 import json
 import logging
@@ -22,7 +20,6 @@ logger = logging.getLogger(__name__)
 
 GROUNDWATER = "groundwater"
 RAINFALL = "rainfall"
-# Where each measure comes from and what its columns are called, as in extract_balochistan_gee_v3_latest.js
 SOURCES = {
     GROUNDWATER: {"collection": config.EE_GROUNDWATER_COLLECTION, "band": config.EE_GROUNDWATER_BAND,
                   "scale": config.EE_GROUNDWATER_SCALE_M, "value": "gws_mm", "count": "days_in_data",
@@ -34,23 +31,19 @@ SOURCES = {
 
 
 class UpdateError(Exception):
-    """The update cannot go on. Nothing in the project has been changed."""
+    pass
 
-
-# Asking Earth Engine: these need the internet and a sign-in, so the tests replace them.
 
 def connect(project):
-    """Take the Google Cloud project's name; open a session with Earth Engine, or stop saying what to do."""
     try:
         ee.Initialize(project=project)
-    except Exception as error:  # The library raises several kinds; each means the same to the person running this
+    except Exception as error:
         raise UpdateError("Earth Engine refused the connection. Sign in once with: .\\.venv\\Scripts\\earthengine.exe "
                           "authenticate --auth_mode localhost, and check EE_PROJECT in .env. "
                           f"Earth Engine said: {error}") from error
 
 
 def newest_dates():
-    """Return the dates of the newest daily groundwater image and the newest rainfall pentad, as 'YYYY-MM-DD'."""
     def newest(kind):
         images = ee.ImageCollection(SOURCES[kind]["collection"])
         return ee.Date(images.aggregate_max("system:time_start")).format("YYYY-MM-dd")
@@ -58,13 +51,11 @@ def newest_dates():
 
 
 def districts_on_server():
-    """Return the 35 districts as Earth Engine features, made as in extract_balochistan_gee_v3_latest.js."""
     raw = (ee.FeatureCollection(config.EE_DISTRICTS_COLLECTION)
            .filter(ee.Filter.eq("gaul0_name", config.EE_COUNTRY))
            .filter(ee.Filter.inList("gaul1_name", list(config.EE_PROVINCE_NAMES))))
 
     def one_district(name):
-        # A district stored as several pieces becomes one feature
         parts = raw.filter(ee.Filter.eq("gaul2_name", name))
         return ee.Feature(parts.geometry().dissolve(ee.ErrorMargin(config.EE_DISSOLVE_ERROR_MARGIN_M)),
                           {"district": name, "gaul2_code": parts.first().get("gaul2_code")})
@@ -73,7 +64,6 @@ def districts_on_server():
 
 
 def monthly_on_server(kind, first_month, month_count, districts):
-    """Take a measure, a first month and a number of months; return one feature per district and month."""
     source = SOURCES[kind]
     images = ee.ImageCollection(source["collection"]).select(source["band"])
     start = ee.Date(first_month + "-01")
@@ -93,7 +83,6 @@ def monthly_on_server(kind, first_month, month_count, districts):
 
 
 def fetch_monthly(kind, last_month):
-    """Take a measure and the newest month; download every month from FIRST_MONTH as one dict per district and month."""
     districts = districts_on_server()
 
     def download(chunk):
@@ -107,12 +96,10 @@ def fetch_monthly(kind, last_month):
 
 
 def fetch_boundaries():
-    """Download the 35 district boundaries; return them as GeoJSON features."""
     return districts_on_server().getInfo()["features"]
 
 
 def newest_complete_month(newest_daily_image, newest_pentad):
-    """Take the newest groundwater and rainfall dates; return the newest month that both datasets cover completely."""
     daily = pd.Timestamp(newest_daily_image)
     groundwater_month = daily.to_period("M") - (0 if daily.is_month_end else 1)
     pentad = pd.Timestamp(newest_pentad)
@@ -121,20 +108,17 @@ def newest_complete_month(newest_daily_image, newest_pentad):
 
 
 def month_chunks(first_month, last_month, size):
-    """Take a month range and the months per request; return (first month, number of months) for each request."""
     months = pd.period_range(first_month, last_month, freq="M")
     return [(str(months[start]), len(months[start:start + size])) for start in range(0, len(months), size)]
 
 
 def monthly_table(rows, kind):
-    """Take downloaded rows; return a v3 table in the project's column order, sorted by district and month."""
     source = SOURCES[kind]
     columns = ["district", "gaul2_code", "month", source["value"], source["count"]]
     return pd.DataFrame(rows, columns=columns).sort_values(["district", "month"], ignore_index=True)
 
 
 def boundaries_geojson(features):
-    """Take downloaded district features; return a GeoJSON collection keeping only district, gaul2_code and shape."""
     kept = []
     for feature in sorted(features, key=lambda feature: feature["properties"]["district"]):
         name, geometry = feature["properties"]["district"], feature["geometry"]
@@ -147,7 +131,6 @@ def boundaries_geojson(features):
 
 
 def write_set(folder, groundwater, rainfall, boundaries):
-    """Write the three files of one extraction into a new folder, in the formats the cleaning step reads."""
     folder.mkdir(parents=True)
     groundwater.to_csv(folder / SOURCES[GROUNDWATER]["file"], index=False, lineterminator="\n")
     rainfall.to_csv(folder / SOURCES[RAINFALL]["file"], index=False, lineterminator="\n")
@@ -155,7 +138,6 @@ def write_set(folder, groundwater, rainfall, boundaries):
 
 
 def check_set(folder, last_month):
-    """Take a folder holding one downloaded extraction and its newest month; stop unless the files pass the checks."""
     groundwater = clean.load_monthly(folder / SOURCES[GROUNDWATER]["file"])
     rainfall = clean.load_monthly(folder / SOURCES[RAINFALL]["file"])
     versions = [clean.validate_monthly(groundwater, SOURCES[GROUNDWATER]["value"], SOURCES[GROUNDWATER]["count"],
@@ -168,7 +150,6 @@ def check_set(folder, last_month):
 
 
 def compare_monthly(new, current, value_column):
-    """Take the new and the current table of one measure; return how much the months they share differ."""
     shared = new.merge(current, on=["district", "month"], suffixes=("_new", "_current"))
     difference = (shared[f"{value_column}_new"] - shared[f"{value_column}_current"]).abs()
     largest = shared.loc[difference.idxmax()] if len(shared) else None
@@ -179,7 +160,6 @@ def compare_monthly(new, current, value_column):
 
 
 def compare_boundaries(new_geojson, current_geojson):
-    """Take the new and the current GeoJSON files; return the district whose shape changed most, and by how much."""
     def shapes(path):
         return {feature["properties"]["district"]: shape(feature["geometry"])
                 for feature in json.loads(Path(path).read_text(encoding="utf-8"))["features"]}
@@ -191,7 +171,6 @@ def compare_boundaries(new_geojson, current_geojson):
 
 
 def compare_set(folder):
-    """Take a folder holding a downloaded extraction; return how it differs from the satellite files in use."""
     return {
         kind: compare_monthly(clean.load_monthly(folder / source["file"]), clean.load_monthly(current_file),
                               source["value"])
@@ -200,7 +179,6 @@ def compare_set(folder):
 
 
 def extraction_record(last_month, newest_daily_image, newest_pentad, comparison):
-    """Return what is saved beside an update: when and how it was made, and how it compares with the copy in use."""
     return {
         "made_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "made_by": "scripts/update_satellite_data.py, with the method of earthengine/extract_balochistan_gee_v3_latest.js",
@@ -221,12 +199,10 @@ def extraction_record(last_month, newest_daily_image, newest_pentad, comparison)
 
 
 def difference_text(value):
-    """Take a difference in mm (or None); return it for the report."""
     return "none shared" if value is None else f"{value:.6f}"
 
 
 def build_report(record, outcome):
-    """Take the extraction record and what was done with the download; return the update report as Markdown."""
     comparison = record["comparison"]
     rows = [f"| {kind.capitalize()} | {comparison[kind]['shared_rows']:,} | {comparison[kind]['new_rows']:,} | "
             f"{difference_text(comparison[kind]['largest_difference_mm'])} | "
@@ -275,7 +251,6 @@ def build_report(record, outcome):
 
 
 def save_update(staging, record):
-    """Copy a checked extraction into its own folder beside any earlier ones; return the new folder."""
     target = config.SATELLITE_UPDATES_DIR / record["last_month"]
     if target.exists():
         raise UpdateError(f"{target} already exists, and a saved update is never changed")
@@ -287,12 +262,10 @@ def save_update(staging, record):
 
 
 def run_pipeline_process():
-    """Run the pipeline in a new process. It reads core/config.py afresh, so it uses the newly saved copy."""
     subprocess.run([sys.executable, "-m", "scripts.run_pipeline"], check=True, cwd=config.PROJECT_ROOT)
 
 
 def update(check_only=False):
-    """Download, check and compare the newest complete months; unless check_only, save them and run the pipeline."""
     project = config.env_setting(config.EE_PROJECT_SETTING)
     if not project:
         raise UpdateError(f"{config.EE_PROJECT_SETTING} is not set in .env. Add the Google Cloud project registered "

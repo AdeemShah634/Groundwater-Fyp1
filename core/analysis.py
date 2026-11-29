@@ -1,5 +1,3 @@
-"""Trends, the rainfall deficit and the evidence test; python -m core.analysis writes the trend report and charts."""
-
 import logging
 import math
 import time
@@ -18,7 +16,6 @@ TREND_COLUMNS = ["district_id", "variable", "sen_slope_mm_per_year", "mk_p_value
 EVIDENCE_COLUMNS = ["test_name", "n_districts", "spearman_rho", "p_value", "excludes_boundary_mismatch"]
 DISTRICT_BY_ID = {district_id: name for name, district_id in clean.district_ids().items()}
 
-# One chart per test: which value goes along the bottom, and how to name it
 EVIDENCE_CHARTS = (
     {"test": config.TEST_TUBEWELLS, "x": "tubewells_per_100_km2", "file": "part-04-tubewells.png", "log_x": True,
      "title": "Groundwater trend against tubewell density", "x_label": "Tubewells per 100 km² (log scale)"},
@@ -38,14 +35,12 @@ EVIDENCE_CHARTS = (
 
 
 def monthly_matrix(monthly, value_column):
-    """Take a monthly table; return one row per district and one column per month, oldest first, gaps kept empty."""
     months = pd.to_datetime(monthly["month"]).dt.to_period("M")
     matrix = monthly.assign(month=months).pivot(index="district_id", columns="month", values=value_column)
     return matrix.reindex(columns=pd.period_range(months.min(), months.max(), freq="M"))
 
 
 def twelve_month_totals(rainfall):
-    """Take the rainfall table; return each district's whole 12-month totals, counted back from the newest month."""
     matrix = monthly_matrix(rainfall, "rain_mm")
     months_per_year = config.MONTHS_PER_YEAR
     whole_years = matrix.iloc[:, len(matrix.columns) % months_per_year:]
@@ -55,17 +50,14 @@ def twelve_month_totals(rainfall):
 
 
 def seasonal_test(values):
-    """Take one district's values in month order; return the Seasonal Mann-Kendall result, with its slope per year."""
     return pymannkendall.seasonal_test(values, period=config.MONTHS_PER_YEAR, alpha=config.SIGNIFICANCE_LEVEL)
 
 
 def annual_test(values):
-    """Take one district's 12-month totals in order; return the Mann-Kendall result, with its slope per year."""
     return pymannkendall.original_test(values, alpha=config.SIGNIFICANCE_LEVEL)
 
 
 def trend_rows(matrix, variable, test):
-    """Take one row of values per district and a trend test; return one trend row per district."""
     results = [test(values) for values in matrix.to_numpy()]
     return pd.DataFrame({
         "district_id": matrix.index,
@@ -77,7 +69,6 @@ def trend_rows(matrix, variable, test):
 
 
 def build_trend_rows(groundwater, rainfall):
-    """Take the two monthly tables; return one row per district per measure, sorted, ready for the database."""
     rows = pd.concat([
         trend_rows(monthly_matrix(groundwater, "gws_mm"), config.VARIABLE_GROUNDWATER, seasonal_test),
         trend_rows(twelve_month_totals(rainfall), config.VARIABLE_RAINFALL_ANNUAL, annual_test),
@@ -87,7 +78,6 @@ def build_trend_rows(groundwater, rainfall):
 
 
 def groundwater_checks(groundwater):
-    """Take the groundwater table; return the two extra trend checks per district, for the report only."""
     without_gap = groundwater.assign(gws_mm=groundwater["gws_mm"].where(groundwater["grace_gap"] == 0))
     matrix = monthly_matrix(groundwater, "gws_mm")
     corrected = [pymannkendall.correlated_seasonal_test(values, period=config.MONTHS_PER_YEAR)
@@ -99,7 +89,6 @@ def groundwater_checks(groundwater):
 
 
 def rainfall_deficit_rows(rainfall):
-    """Take the rainfall table; return each district's latest 12-month total and its percentile in its own history."""
     totals = twelve_month_totals(rainfall)
     latest = totals.iloc[:, -1]
     if latest.isna().any():
@@ -116,12 +105,10 @@ def rainfall_deficit_rows(rainfall):
 
 
 def district_latitudes(district_rows):
-    """Take the rows from clean.build_district_rows; return the latitude of each district's centre, by district_id."""
     return pd.Series({row["district_id"]: wkt.loads(row["geometry_wkt"]).centroid.y for row in district_rows})
 
 
 def evidence_inputs(trends, demand_rows, latitudes):
-    """Take the trend rows, demand rows and latitudes; return one row per district with the values the tests compare."""
     inputs = trends.pivot(index="district_id", columns="variable", values="sen_slope_mm_per_year")
     inputs = inputs.join(demand_rows.set_index("district_id")[["tubewells_per_100_km2", "pop_density_per_km2"]])
     inputs["latitude"] = latitudes
@@ -131,26 +118,23 @@ def evidence_inputs(trends, demand_rows, latitudes):
 
 
 def spearman_row(test_name, first, second, excludes_boundary_mismatch=False):
-    """Take a test's name and two lists of district values; return that test's row for the database."""
     result = stats.spearmanr(first, second)
     return {"test_name": test_name, "n_districts": len(first), "spearman_rho": float(result.statistic),
             "p_value": float(result.pvalue), "excludes_boundary_mismatch": excludes_boundary_mismatch}
 
 
 def holding_fixed_row(test_name, main_test, first_with_third, second_with_third):
-    """Take the row linking two values and each one's row with a third; return their link with the third held fixed."""
     rho_main = main_test["spearman_rho"]
     rho_first = first_with_third["spearman_rho"]
     rho_second = second_with_third["spearman_rho"]
     rho = (rho_main - rho_first * rho_second) / math.sqrt((1 - rho_first ** 2) * (1 - rho_second ** 2))
-    degrees_of_freedom = main_test["n_districts"] - 3  # One fewer than a plain correlation, for the value held fixed
+    degrees_of_freedom = main_test["n_districts"] - 3
     t_value = rho * math.sqrt(degrees_of_freedom / (1 - rho ** 2))
     return {"test_name": test_name, "n_districts": main_test["n_districts"], "spearman_rho": rho,
             "p_value": float(2 * stats.t.sf(abs(t_value), degrees_of_freedom)), "excludes_boundary_mismatch": False}
 
 
 def build_evidence_rows(trends, demand_rows, latitudes):
-    """Take the trend rows, demand rows and latitudes; return one row per test, sorted, ready for the database."""
     inputs = evidence_inputs(trends, demand_rows, latitudes)
     slope = inputs[config.VARIABLE_GROUNDWATER]
     tubewells = inputs["tubewells_per_100_km2"]
@@ -173,25 +157,21 @@ def build_evidence_rows(trends, demand_rows, latitudes):
 
 
 def evidence_row(evidence, test_name, excludes_boundary_mismatch=False):
-    """Take the evidence rows; return one test's row."""
     return evidence[(evidence["test_name"] == test_name)
                     & (evidence["excludes_boundary_mismatch"] == excludes_boundary_mismatch)].iloc[0]
 
 
 def is_significant(row):
-    """Take a test's row; return True if its p-value is below the significance level."""
     return bool(row["p_value"] < config.SIGNIFICANCE_LEVEL)
 
 
 def over_extraction_wording_allowed(evidence):
-    """Take the evidence rows; return True only if test 1 is significant and negative and test 3 is not."""
     tubewells = evidence_row(evidence, config.TEST_TUBEWELLS)
     rainfall = evidence_row(evidence, config.TEST_RAINFALL_ANNUAL)
     return is_significant(tubewells) and bool(tubewells["spearman_rho"] < 0) and not is_significant(rainfall)
 
 
 def evidence_conclusion(evidence):
-    """Take the evidence rows; return the one conclusion the numbers allow."""
     tubewells = evidence_row(evidence, config.TEST_TUBEWELLS)
     if over_extraction_wording_allowed(evidence):
         return config.OVER_EXTRACTION_SENTENCE
@@ -208,7 +188,6 @@ def evidence_conclusion(evidence):
 
 
 def geography_conclusion(evidence):
-    """Take the evidence rows; return what the geography check means for test 1."""
     if not is_significant(evidence_row(evidence, config.TEST_TUBEWELLS)):
         return "Test 1 is not significant, so there is no tubewell link for geography to explain."
     if is_significant(evidence_row(evidence, config.TEST_TUBEWELLS_HOLDING_LATITUDE)):
@@ -219,26 +198,22 @@ def geography_conclusion(evidence):
 
 
 def format_p(p_value):
-    """Take a p-value; return it as report text. Very small values are shown as a limit, never as zero."""
     return "<0.001" if p_value < 0.001 else f"{p_value:.3f}"
 
 
 def correlation_size(rho):
-    """Take a correlation; return its size word, whichever its sign."""
     if abs(rho) >= config.STRONG_CORRELATION:
         return "Strong"
     return "Moderate" if abs(rho) >= config.MODERATE_CORRELATION else "Weak"
 
 
 def describe_test(row):
-    """Take a test's row; return its size, direction and significance in words."""
     direction = "negative" if row["spearman_rho"] < 0 else "positive"
     significance = "significant" if is_significant(row) else "not significant"
     return f"{correlation_size(row['spearman_rho'])} {direction}, {significance}"
 
 
 def chart_statistics(row):
-    """Take a test's row; return its numbers as one line of text, for a chart's subtitle."""
     shown_p = format_p(row["p_value"])
     p_text = f"p {shown_p[0]} {shown_p[1:]}" if shown_p.startswith("<") else f"p = {shown_p}"
     return (f"Spearman rho = {row['spearman_rho']:+.2f}, {p_text}, n = {row['n_districts']}: "
@@ -246,13 +221,11 @@ def chart_statistics(row):
 
 
 def evidence_table_row(label, row):
-    """Take a label and a test's row; return one row of a report table."""
     return (f"| {label} | {row['spearman_rho']:+.3f} | {format_p(row['p_value'])} | {row['n_districts']} | "
             f"{describe_test(row)} |")
 
 
 def plain_reading(row, measure):
-    """Take a test's row and the name of what it compares; return one plain sentence on what the test shows."""
     if not is_significant(row):
         return f"No significant link between {measure} and groundwater trends."
     direction = "more negative" if row["spearman_rho"] < 0 else "less negative"
@@ -260,13 +233,11 @@ def plain_reading(row, measure):
 
 
 def count_trends(trends, variable):
-    """Take the trend rows and a variable; return how many districts fall, rise and show neither."""
     counts = trends.loc[trends["variable"] == variable, "trend"].value_counts()
     return {label: int(counts.get(label, 0)) for label in ("decreasing", "increasing", "no trend")}
 
 
 def report_facts(groundwater, rainfall):
-    """Take the two monthly tables; return the context figures the report quotes."""
     pairs = monthly_matrix(groundwater, "gws_mm").T.corr().stack()
     different_districts = pairs.index.get_level_values(0) != pairs.index.get_level_values(1)
     calendar_month = pd.to_datetime(rainfall["month"]).dt.month.rename("calendar_month")
@@ -288,7 +259,6 @@ def report_facts(groundwater, rainfall):
 
 
 def newest_month_line(facts):
-    """Take the report facts; return the limitation line on the newest month, whose completeness v2 files cannot prove."""
     if facts["newest_month_flag"] == config.FLAG_OK:
         return f"- **Newest month.** {facts['newest_month']} is complete by its counts of daily images and pentads."
     return (f"- **Newest month.** {facts['newest_month']} is flagged `{facts['newest_month_flag']}` and is included. "
@@ -297,7 +267,6 @@ def newest_month_line(facts):
 
 
 def groundwater_summary(trends, checks, groundwater, facts):
-    """Take the groundwater results; return the plain summary lines for the report."""
     rows = trends[trends["variable"] == config.VARIABLE_GROUNDWATER].merge(checks, on="district_id")
     counts = count_trends(trends, config.VARIABLE_GROUNDWATER)
     still_significant = rows[rows["corrected_p_value"] < config.SIGNIFICANCE_LEVEL]
@@ -323,7 +292,6 @@ def groundwater_summary(trends, checks, groundwater, facts):
 
 
 def rainfall_summary(trends, deficit, facts):
-    """Take the rainfall results; return the plain summary lines for the report."""
     annual = count_trends(trends, config.VARIABLE_RAINFALL_ANNUAL)
     monthly = count_trends(trends, config.VARIABLE_RAINFALL_MONTHLY)
     driest = deficit.nsmallest(1, "percentile").iloc[0]
@@ -342,7 +310,6 @@ def rainfall_summary(trends, deficit, facts):
 
 
 def groundwater_table(trends, checks):
-    """Take the groundwater results; return report table rows, fastest fall first."""
     rows = trends[trends["variable"] == config.VARIABLE_GROUNDWATER].merge(checks, on="district_id")
     lines = []
     for row in rows.sort_values("sen_slope_mm_per_year").itertuples():
@@ -354,7 +321,6 @@ def groundwater_table(trends, checks):
 
 
 def rainfall_table(trends):
-    """Take the trend rows; return report table rows for both rainfall measures, lowest whole-year slope first."""
     annual = trends[trends["variable"] == config.VARIABLE_RAINFALL_ANNUAL]
     monthly = trends[trends["variable"] == config.VARIABLE_RAINFALL_MONTHLY]
     rows = annual.merge(monthly, on="district_id", suffixes=("_annual", "_monthly"))
@@ -365,13 +331,11 @@ def rainfall_table(trends):
 
 
 def deficit_table(deficit):
-    """Take the rainfall deficit rows; return report table rows, driest first."""
     return [f"| {DISTRICT_BY_ID[row.district_id]} | {row.latest_12_month_mm:.1f} | {row.average_12_month_mm:.1f} | "
             f"{row.percentile:.1f} |" for row in deficit.sort_values("percentile").itertuples()]
 
 
 def build_report(trends, checks, deficit, evidence, facts, groundwater_lines, rainfall_lines):
-    """Take every result; return the trend report as Markdown text."""
     tubewells = evidence_row(evidence, config.TEST_TUBEWELLS)
     population = evidence_row(evidence, config.TEST_POPULATION)
     rainfall_annual = evidence_row(evidence, config.TEST_RAINFALL_ANNUAL)
@@ -544,7 +508,6 @@ def build_report(trends, checks, deficit, evidence, facts, groundwater_lines, ra
 
 
 def save_evidence_charts(inputs, evidence, figures_dir):
-    """Take the district values and the test results; save one chart per test into figures_dir."""
     for chart in EVIDENCE_CHARTS:
         statistics = chart_statistics(evidence_row(evidence, chart["test"]))
         if chart["test"] == config.TEST_TUBEWELLS:
@@ -558,7 +521,6 @@ def save_evidence_charts(inputs, evidence, figures_dir):
 def run_analysis(combined_csv=config.COMBINED_CSV, demand_csv=config.DEMAND_CSV,
                  districts_geojson=config.DISTRICTS_GEOJSON, report_path=config.TREND_REPORT,
                  figures_dir=config.FIGURES_DIR):
-    """Calculate everything from the project's files, then write the trend report and charts. Returns the report."""
     groundwater, rainfall = clean.split_combined(combined_csv)
     demand_rows = clean.build_demand_rows(demand_csv)
     latitudes = district_latitudes(clean.build_district_rows(districts_geojson))
@@ -574,7 +536,6 @@ def run_analysis(combined_csv=config.COMBINED_CSV, demand_csv=config.DEMAND_CSV,
                           groundwater_summary(trends, checks, groundwater, facts),
                           rainfall_summary(trends, deficit, facts))
     Path(report_path).parent.mkdir(parents=True, exist_ok=True)
-    # A fixed line ending gives byte-identical output on every computer.
     Path(report_path).write_text(report, encoding="utf-8", newline="\n")
     return report
 

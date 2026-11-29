@@ -1,5 +1,3 @@
-"""The only database code in the project: table definitions, loading, checks and reads."""
-
 import logging
 import time
 from datetime import datetime, timezone
@@ -13,7 +11,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.exc import OperationalError
 
 from core import analysis, clean, config, stress
-from core import risk_index as risk  # A short name, because risk_index is also the name of a table below
+from core import risk_index as risk
 
 logger = logging.getLogger(__name__)
 
@@ -23,20 +21,17 @@ districts = Table(
     "districts", metadata,
     Column("district_id", SmallInteger, primary_key=True, autoincrement=False),
     Column("name", Text, nullable=False, unique=True),
-    Column("gaul_code", Text),  # Empty with v2 files, which contain no codes
+    Column("gaul_code", Text),
     Column("area_km2", Double),
-    # GeoAlchemy2 adds the GIST index (a map-shape index) to geom automatically
     Column("geom", Geometry("MULTIPOLYGON", srid=config.MAP_SRID), nullable=False),
-    # The lighter copy for the website; geom stays at full detail for area calculations
     Column("geom_simplified", Geometry("MULTIPOLYGON", srid=config.MAP_SRID, spatial_index=False)),
 )
 
-# The primary key (district_id, month) is also the table's index on those two columns.
 groundwater_monthly = Table(
     "groundwater_monthly", metadata,
     Column("district_id", SmallInteger, ForeignKey("districts.district_id"), primary_key=True),
     Column("month", Date, primary_key=True),
-    Column("gws_mm", Double),  # May be empty: cleaning keeps such rows and flags them "missing"
+    Column("gws_mm", Double),
     Column("grace_gap", SmallInteger, nullable=False),
     Column("quality_flag", Text, nullable=False),
 )
@@ -49,7 +44,6 @@ rainfall_monthly = Table(
     Column("quality_flag", Text, nullable=False),
 )
 
-# Fixed snapshots (population 2023, tubewells 2024), not a time series, so one row per district.
 demand = Table(
     "demand", metadata,
     Column("district_id", SmallInteger, ForeignKey("districts.district_id"), primary_key=True, autoincrement=False),
@@ -58,11 +52,10 @@ demand = Table(
     Column("pop_density_per_km2", Double, nullable=False),
     Column("tubewells_per_100_km2", Double, nullable=False),
     Column("tubewells_estimated", SmallInteger, nullable=False),
-    Column("shares_pbs_figures_with", Text),  # Empty unless PBS counts this district inside another
-    Column("pct_individually_owned", Double),  # Empty where PBS has no figure (Sohbatpur); never zero
+    Column("shares_pbs_figures_with", Text),
+    Column("pct_individually_owned", Double),
 )
 
-# variable names the measure: config.VARIABLE_GROUNDWATER, _RAINFALL_ANNUAL or _RAINFALL_MONTHLY
 trends = Table(
     "trends", metadata,
     Column("district_id", SmallInteger, ForeignKey("districts.district_id"), primary_key=True, autoincrement=False),
@@ -72,7 +65,6 @@ trends = Table(
     Column("trend", Text, nullable=False),
 )
 
-# One test can appear twice: on all districts, and again without the boundary-mismatch ones
 evidence_tests = Table(
     "evidence_tests", metadata,
     Column("test_name", Text, primary_key=True),
@@ -82,26 +74,21 @@ evidence_tests = Table(
     Column("excludes_boundary_mismatch", Boolean, primary_key=True),
 )
 
-# One row per future month and model; the forecast shown is config.MODEL_SHOWN's, the others are kept for comparison.
-# The key starts with (district_id, month), so it also serves as the index on those columns.
 forecasts = Table(
     "forecasts", metadata,
     Column("district_id", SmallInteger, ForeignKey("districts.district_id"), nullable=False),
     Column("model", Text, nullable=False),
     Column("month", Date, nullable=False),
-    Column("horizon_month", SmallInteger, nullable=False),  # 1 to 60: months after trained_until
+    Column("horizon_month", SmallInteger, nullable=False),
     Column("yhat_mm", Double, nullable=False),
-    Column("lower_mm", Double),  # The 80% band; empty for seasonal-naive, which has none
+    Column("lower_mm", Double),
     Column("upper_mm", Double),
-    # True when the forecast is under the district's lowest real value. The forecast itself is never changed.
     Column("below_floor", Boolean, nullable=False),
     Column("trained_until", Date, nullable=False),
     Column("run_at", DateTime(timezone=True), nullable=False),
     PrimaryKeyConstraint("district_id", "month", "model"),
 )
 
-# Every forecast the backtest made, beside what really happened. origin is the cut-off: the last month the model
-# was allowed to see. The band is kept so the coverage in model_accuracy can be checked from these rows.
 backtest_results = Table(
     "backtest_results", metadata,
     Column("district_id", SmallInteger, ForeignKey("districts.district_id"), nullable=False),
@@ -116,35 +103,29 @@ backtest_results = Table(
     PrimaryKeyConstraint("district_id", "month", "model", "origin"),
 )
 
-# used_for_tuning is part of the key: accuracy on the cut-offs that chose the settings is stored apart from the
-# accuracy that is reported, and must never be shown as if it were a fair measure.
 model_accuracy = Table(
     "model_accuracy", metadata,
     Column("district_id", SmallInteger, ForeignKey("districts.district_id"), nullable=False),
     Column("model", Text, nullable=False),
-    Column("horizon_year", SmallInteger, nullable=False),  # 1 to 5
+    Column("horizon_year", SmallInteger, nullable=False),
     Column("rmse_mm", Double, nullable=False),
     Column("mae_mm", Double, nullable=False),
-    Column("coverage_pct", Double),  # Empty for seasonal-naive, which has no band
+    Column("coverage_pct", Double),
     Column("used_for_tuning", Boolean, nullable=False),
     PrimaryKeyConstraint("district_id", "model", "horizon_year", "used_for_tuning"),
 )
 
-# Every real month and every future month of the model shown (config.MODEL_SHOWN). The primary key
-# (district_id, month) is also the table's index.
 stress_monthly = Table(
     "stress_monthly", metadata,
     Column("district_id", SmallInteger, ForeignKey("districts.district_id"), primary_key=True),
     Column("month", Date, primary_key=True),
     Column("value_mm", Double, nullable=False),
-    Column("percentile", Double, nullable=False),  # Among the district's real values for the same calendar month
+    Column("percentile", Double, nullable=False),
     Column("stress_level", Text, nullable=False),
     Column("is_forecast", Boolean, nullable=False),
-    # True within FLOOR_MARGIN_MM of the district's lowest real value, or under it; the level is never changed
     Column("on_floor", Boolean, nullable=False),
 )
 
-# One row per district for each newest data month (as_of_month). A rebuild stores the current one only.
 risk_index = Table(
     "risk_index", metadata,
     Column("district_id", SmallInteger, ForeignKey("districts.district_id"), primary_key=True, autoincrement=False),
@@ -153,11 +134,9 @@ risk_index = Table(
     Column("rainfall_deficit_score", Double, nullable=False),
     Column("extraction_score", Double, nullable=False),
     Column("composite_score", Double, nullable=False),
-    Column("rank", SmallInteger, nullable=False),  # 1 = most urgent; tied districts share the better rank
+    Column("rank", SmallInteger, nullable=False),
 )
 
-# The run log has its own MetaData, so a rebuild (which drops and recreates every table above) keeps it: it records
-# when the pipeline ran and how it ended, which cannot be worked out again from the raw files.
 run_log = MetaData()
 
 pipeline_runs = Table(
@@ -165,22 +144,21 @@ pipeline_runs = Table(
     Column("run_id", Integer, primary_key=True, autoincrement=True),
     Column("started_at", DateTime(timezone=True), nullable=False),
     Column("finished_at", DateTime(timezone=True), nullable=False),
-    Column("data_last_month", Date),  # Empty if the run failed before the data was loaded
-    Column("status", Text, nullable=False),  # config.RUN_SUCCESS or config.RUN_FAILED
-    Column("notes", Text),  # Step times, or the error that stopped the run
+    Column("data_last_month", Date),
+    Column("status", Text, nullable=False),
+    Column("notes", Text),
 )
 
 
 class DatabaseSettingsError(Exception):
-    """DATABASE_URL could not be found, so the program cannot connect."""
+    pass
 
 
 class DatabaseUnavailableError(Exception):
-    """The database server cannot be reached, so the pipeline stops before doing any work."""
+    pass
 
 
 def read_database_url(env_file=config.ENV_FILE):
-    """Take the .env path; return DATABASE_URL. A real environment variable wins over the file."""
     database_url = config.env_setting("DATABASE_URL", env_file)
     if not database_url:
         raise DatabaseSettingsError(f"DATABASE_URL not found. Create {env_file} from .env.example.")
@@ -188,18 +166,15 @@ def read_database_url(env_file=config.ENV_FILE):
 
 
 def new_engine(database_url, **options):
-    """Take a database address; return an engine whose connection attempts give up after the configured time limit."""
     return create_engine(database_url, connect_args={"connect_timeout": config.DATABASE_CONNECT_TIMEOUT_SECONDS},
                          **options)
 
 
 def get_engine(database_url=None):
-    """Take a database address (default: DATABASE_URL); return an engine, which holds a pool of connections."""
     return new_engine(database_url or read_database_url(), pool_pre_ping=True)
 
 
 def check_connection(database_url=None):
-    """Take a database address (default: DATABASE_URL); stop with what to do if its server cannot be reached."""
     url = make_url(database_url or read_database_url())
     engine = new_engine(url.set(database=config.MAINTENANCE_DATABASE))
     try:
@@ -213,9 +188,7 @@ def check_connection(database_url=None):
 
 
 def create_database_if_missing(database_url):
-    """Take a database address; create that database and switch on PostGIS if they are not there yet."""
     url = make_url(database_url)
-    # CREATE DATABASE cannot run inside a transaction, hence AUTOCOMMIT
     admin = new_engine(url.set(database=config.MAINTENANCE_DATABASE), isolation_level="AUTOCOMMIT")
     with admin.connect() as connection:
         exists = connection.execute(text("SELECT 1 FROM pg_database WHERE datname = :name"),
@@ -232,13 +205,11 @@ def create_database_if_missing(database_url):
 
 
 def insert_rows(connection, table, frame):
-    """Take a table and a pandas table of its rows; insert them. Empty values become database NULLs."""
     rows = frame.astype(object).where(frame.notna(), None).to_dict("records")
     connection.execute(table.insert(), rows)
 
 
 def insert_districts(connection, district_rows):
-    """Take the rows from clean.build_district_rows; insert them with their full-detail shapes."""
     connection.execute(districts.insert(), [
         {"district_id": row["district_id"], "name": row["name"], "gaul_code": row["gaul_code"],
          "geom": WKTElement(row["geometry_wkt"], srid=config.MAP_SRID)}
@@ -246,13 +217,11 @@ def insert_districts(connection, district_rows):
 
 
 def insert_run(connection, run):
-    """Take a run record; add it to the run log, creating the log if this database has none yet."""
     run_log.create_all(connection)
     connection.execute(pipeline_runs.insert(), [run])
 
 
 def record_run(run, database_url=None):
-    """Take a run record; add it to the run log in its own transaction. Used for runs that failed before the load."""
     database_url = database_url or read_database_url()
     create_database_if_missing(database_url)
     engine = get_engine(database_url)
@@ -264,7 +233,6 @@ def record_run(run, database_url=None):
 
 
 def compute_area_and_simplified_shapes(connection):
-    """Fill area_km2 from the full shapes (measured on the curved Earth) and store the simplified shapes once."""
     connection.execute(text("""
         UPDATE districts
         SET area_km2 = ST_Area(geom::geography) / :square_metres,
@@ -273,49 +241,41 @@ def compute_area_and_simplified_shapes(connection):
 
 
 def read_districts(connection):
-    """Return one row per district: id, name, GAUL code and area, in district_id order. No shapes."""
     rows = connection.execute(select(districts.c.district_id, districts.c.name, districts.c.gaul_code,
                                      districts.c.area_km2).order_by(districts.c.district_id)).mappings().all()
     return pd.DataFrame(rows)
 
 
 def read_monthly(connection, table):
-    """Take groundwater_monthly or rainfall_monthly; return all its rows, sorted by district and month."""
     rows = connection.execute(select(table).order_by(table.c.district_id, table.c.month)).mappings().all()
     return pd.DataFrame(rows)
 
 
 def read_demand(connection):
-    """Return one row of demand figures per district, in district_id order."""
     rows = connection.execute(select(demand).order_by(demand.c.district_id)).mappings().all()
     return pd.DataFrame(rows)
 
 
 def read_trends(connection):
-    """Return one row per district per measure, sorted by district and measure."""
     rows = connection.execute(select(trends).order_by(trends.c.district_id, trends.c.variable)).mappings().all()
     return pd.DataFrame(rows)
 
 
 def read_evidence_tests(connection):
-    """Return one row per evidence test, sorted by test name, with the all-districts version first."""
     rows = connection.execute(select(evidence_tests).order_by(
         evidence_tests.c.test_name, evidence_tests.c.excludes_boundary_mismatch)).mappings().all()
     return pd.DataFrame(rows)
 
 
 def read_forecasts(connection):
-    """Return every forecast row, sorted by district, model and month."""
     rows = connection.execute(select(forecasts).order_by(
         forecasts.c.district_id, forecasts.c.model, forecasts.c.month)).mappings().all()
     stored = pd.DataFrame(rows)
-    # The database gives a time back in its own time-zone setting; UTC is the same on every computer
     stored["run_at"] = stored["run_at"].dt.tz_convert("UTC")
     return stored
 
 
 def read_backtest_results(connection):
-    """Return every backtest row, sorted by district, model, cut-off and month."""
     rows = connection.execute(select(backtest_results).order_by(
         backtest_results.c.district_id, backtest_results.c.model, backtest_results.c.origin,
         backtest_results.c.month)).mappings().all()
@@ -323,7 +283,6 @@ def read_backtest_results(connection):
 
 
 def read_model_accuracy(connection):
-    """Return every accuracy row, sorted by district, model and horizon year, with the reported cut-offs first."""
     rows = connection.execute(select(model_accuracy).order_by(
         model_accuracy.c.district_id, model_accuracy.c.model, model_accuracy.c.horizon_year,
         model_accuracy.c.used_for_tuning)).mappings().all()
@@ -331,31 +290,23 @@ def read_model_accuracy(connection):
 
 
 def read_stress_monthly(connection):
-    """Return every stress row, sorted by district and month."""
     rows = connection.execute(select(stress_monthly).order_by(
         stress_monthly.c.district_id, stress_monthly.c.month)).mappings().all()
     return pd.DataFrame(rows)
 
 
 def read_risk_index(connection):
-    """Return every risk-index row, sorted by district and newest data month."""
     rows = connection.execute(select(risk_index).order_by(
         risk_index.c.district_id, risk_index.c.as_of_month)).mappings().all()
     return pd.DataFrame(rows)
 
 
 def read_pipeline_runs(connection):
-    """Return every recorded run of the pipeline, oldest first."""
     rows = connection.execute(select(pipeline_runs).order_by(pipeline_runs.c.run_id)).mappings().all()
     return pd.DataFrame(rows, columns=list(pipeline_runs.c.keys()))
 
 
-# Reading for the web API: only the rows and columns each answer needs
-# Months leave the database as 'YYYY-MM' text, and one district's months as lists in month order, so the API only
-# passes the answers on.
-
 def read_latest_run(connection):
-    """Return the newest successful pipeline run as a dict, or None if there is none or no run log."""
     if not inspect(connection).has_table(pipeline_runs.name):
         return None
     row = connection.execute(text("""
@@ -366,7 +317,6 @@ def read_latest_run(connection):
 
 
 def read_coverage(connection):
-    """Return the first and last real month and the first and last forecast month stored, as 'YYYY-MM'."""
     return dict(connection.execute(text("""
         SELECT to_char(MIN(month) FILTER (WHERE NOT is_forecast), 'YYYY-MM') AS first_month,
                to_char(MAX(month) FILTER (WHERE NOT is_forecast), 'YYYY-MM') AS last_month,
@@ -377,7 +327,6 @@ def read_coverage(connection):
 
 
 def read_district_list(connection):
-    """Return one dict per district in district_id order: id, name, GAUL code, area and boundary_mismatch."""
     rows = connection.execute(select(
         districts.c.district_id, districts.c.name, districts.c.gaul_code, districts.c.area_km2,
         districts.c.name.in_(config.BOUNDARY_MISMATCH_DISTRICTS).label("boundary_mismatch"),
@@ -386,7 +335,6 @@ def read_district_list(connection):
 
 
 def read_boundaries_geojson(connection):
-    """Return the simplified district shapes as one GeoJSON FeatureCollection (text), built inside the database."""
     return connection.execute(text("""
         SELECT json_build_object(
                    'type', 'FeatureCollection',
@@ -400,7 +348,6 @@ def read_boundaries_geojson(connection):
 
 
 def read_district_monthly(connection, district_id):
-    """Take a district_id; return its real months as a dict of lists, oldest first, or None if it does not exist."""
     row = connection.execute(text("""
         SELECT array_agg(to_char(g.month, 'YYYY-MM') ORDER BY g.month) AS months,
                array_agg(g.gws_mm ORDER BY g.month) AS gws_mm,
@@ -418,7 +365,6 @@ def read_district_monthly(connection, district_id):
 
 
 def read_district_forecast(connection, district_id, model):
-    """Take a district_id and a model; return its future months as a dict of lists, or None if there are none."""
     row = connection.execute(text("""
         SELECT array_agg(to_char(f.month, 'YYYY-MM') ORDER BY f.month) AS months,
                array_agg(f.horizon_month ORDER BY f.month) AS horizon_month,
@@ -438,7 +384,6 @@ def read_district_forecast(connection, district_id, model):
 
 
 def stored_rows(connection):
-    """Return {table name: every row now stored}, for the tables a load fills from pandas tables."""
     return {
         "groundwater_monthly": read_monthly(connection, groundwater_monthly),
         "rainfall_monthly": read_monthly(connection, rainfall_monthly),
@@ -454,7 +399,6 @@ def stored_rows(connection):
 
 
 def database_summary(connection):
-    """Return the key facts about what is stored, as a dict, for the load check, tests and the run log."""
     shapes = connection.execute(text("""
         SELECT COUNT(*) AS districts,
                COUNT(*) FILTER (WHERE ST_IsValid(geom)) AS valid_shapes,
@@ -483,7 +427,6 @@ def database_summary(connection):
     """)).mappings().one()
     trend_rows = connection.execute(text("SELECT COUNT(*) FROM trends")).scalar()
     evidence_test_rows = connection.execute(text("SELECT COUNT(*) FROM evidence_tests")).scalar()
-    # A backtest row is out of date if the real value it was scored against is no longer the stored one
     forecasting = connection.execute(text("""
         SELECT (SELECT COUNT(*) FROM forecasts) AS forecast_rows,
                (SELECT COUNT(*) FROM forecasts WHERE below_floor AND model = :shown) AS shown_forecasts_below_floor,
@@ -513,7 +456,6 @@ def database_summary(connection):
 
 
 def load_problems(connection, loaded):
-    """Take {table name: the rows that were loaded}; return a list of what is wrong with the result (empty = good)."""
     summary = database_summary(connection)
     district_count = len(config.DISTRICT_NAMES)
     expected_rows = district_count * len(clean.expected_months())
@@ -538,7 +480,6 @@ def load_problems(connection, loaded):
     problems += [f"stored {name} rows differ from the rows that were loaded"
                  for name, rows in loaded.items() if not stored[name].equals(rows)]
 
-    # Forecast results are made by a separate, slow step, so they could belong to older data than the rest
     newest_month = loaded["groundwater_monthly"]["month"].max()
     trained_until = set(loaded["forecasts"]["trained_until"])
     if trained_until != {newest_month}:
@@ -556,21 +497,16 @@ def load_problems(connection, loaded):
 def load_database(database_url=None, districts_geojson=config.DISTRICTS_GEOJSON, combined_csv=config.COMBINED_CSV,
                   demand_csv=config.DEMAND_CSV, forecast_csv=config.FORECAST_CSV, backtest_csv=config.BACKTEST_CSV,
                   accuracy_csv=config.ACCURACY_CSV, forecast_run_file=config.FORECAST_RUN_FILE, run=None):
-    """Rebuild every table in one transaction; return database_summary, or stop and keep the old data."""
     database_url = database_url or read_database_url()
     clean.validate_boundaries(districts_geojson)
     district_rows = clean.build_district_rows(districts_geojson)
     groundwater, rainfall = clean.split_combined(combined_csv)
     demand_rows = clean.build_demand_rows(demand_csv)
-    # A rebuild drops every table, so the results worked out from these rows are stored again with them
     trend_rows = analysis.build_trend_rows(groundwater, rainfall)
     evidence_rows = analysis.build_evidence_rows(trend_rows, demand_rows, analysis.district_latitudes(district_rows))
-    # The forecast results take minutes to make, so they are read from the files python -m core.evaluate wrote
-    # instead of being worked out again here. Stress levels and the risk index take a second, so they are.
     forecast_rows = clean.build_forecast_rows(forecast_csv, forecast_run_file)
     risk_rows = risk.build_risk_rows(trend_rows, analysis.rainfall_deficit_rows(rainfall), demand_rows,
                                      groundwater["month"].max())
-    # Table name -> its rows, in the order they are inserted
     loaded = {
         "groundwater_monthly": groundwater,
         "rainfall_monthly": rainfall,

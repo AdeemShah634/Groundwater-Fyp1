@@ -1,12 +1,9 @@
-// The start page: what the project is, what the data cover, the headline finding, the study area, and the
-// FYP-I deliverables beside the FYP-II scope from the approved proposal. Every number comes from the API.
 import { useAnswers } from "../api.js";
 import { dateLabel, monthLabel, monthName } from "../format.js";
 import { routeHash } from "../route.js";
 import StudyAreaMap from "../components/StudyAreaMap.jsx";
 import { ErrorMessage, Loading } from "../components/Status.jsx";
 
-// The approved proposal's deliverables (section 4C). Each FYP-I deliverable opens the page that shows it.
 const FYP1_DELIVERABLES = [
   { text: "Approved proposal, literature review and dataset discovery", page: "about", link: "Data sources" },
   { text: "Cleaned district-wise GRACE, rainfall and demand dataset", page: "dataset", link: "Dataset Explorer" },

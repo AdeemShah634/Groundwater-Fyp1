@@ -1,5 +1,3 @@
-"""How the forecasting models compare and why the model shown was chosen, from saved results; it fits nothing."""
-
 import logging
 
 import pandas as pd
@@ -8,14 +6,13 @@ from core import clean, config, evaluate
 
 logger = logging.getLogger(__name__)
 
-MODELS = evaluate.MODELS  # The model shown first, then the others kept for comparison
-CHOOSING = "choosing"  # The cut-offs that chose each model's setting (config.TUNING_ORIGINS)
-REPORTING = "reporting"  # The cut-offs whose accuracy is reported (config.REPORTING_ORIGINS)
+MODELS = evaluate.MODELS
+CHOOSING = "choosing"
+REPORTING = "reporting"
 GROUP_CUTOFFS = {CHOOSING: config.TUNING_ORIGINS, REPORTING: config.REPORTING_ORIGINS}
 
 
 def group_summary(rows, name):
-    """Take the backtest rows of one group of cut-offs and its name; return (summary dict, errors per district)."""
     errors = evaluate.district_errors(rows)
     scores = errors.mean()
     wins = evaluate.wins(errors)
@@ -33,7 +30,6 @@ def group_summary(rows, name):
 
 
 def comparison(backtest, accuracy):
-    """Take the stored backtest rows and accuracy rows; return the comparison for the website's model page."""
     choosing, choosing_errors = group_summary(backtest[evaluate.from_tuning_cutoff(backtest)], CHOOSING)
     reported = evaluate.reported_rows(backtest)
     reporting, reporting_errors = group_summary(reported, REPORTING)
@@ -50,22 +46,18 @@ def comparison(backtest, accuracy):
 
 
 def cutoff_group(rows):
-    """Take backtest rows; return each row's group of cut-offs: CHOOSING or REPORTING."""
     return evaluate.from_tuning_cutoff(rows).map({True: CHOOSING, False: REPORTING})
 
 
 def block_number(horizon_month, block_months):
-    """Take months ahead (1 = the first forecast month) and a block size; return each month's block, counting from 1."""
     return (horizon_month - 1) // block_months + 1
 
 
 def with_block_months(table, block_months):
-    """Take a table with a block column and the block size; return it with each block's first and last month ahead."""
     return table.assign(first_month=(table["block"] - 1) * block_months + 1, last_month=table["block"] * block_months)
 
 
 def months_until_first_failure(table, column, block_months):
-    """Take the blocks per group of cut-offs; return the forecast months before the first block that fails."""
     blocks = sorted(table["block"].unique())
     groups = table.groupby("block")["group"].nunique()
     if blocks != list(range(1, len(blocks) + 1)) or (groups != len((CHOOSING, REPORTING))).any():
@@ -76,10 +68,7 @@ def months_until_first_failure(table, column, block_months):
     return int(last_block * block_months)
 
 
-# The reliable horizon H (the rule is written out in core/config.py)
-
 def reliability_blocks(backtest, model=config.MODEL_SHOWN):
-    """Take the stored backtest rows; return the reliability test: one row per group of cut-offs and block."""
     models = [model, *config.RELIABLE_YARDSTICKS]
     keys = ["group", "block"]
     rows = backtest[backtest["model"].isin(models)]
@@ -94,24 +83,20 @@ def reliability_blocks(backtest, model=config.MODEL_SHOWN):
     table["coverage_pct"] = evaluate.error_summary(shown, keys).set_index(keys)["coverage_pct"]
     table = table.join(errors[models].groupby(level=keys).mean().add_prefix("score_"))
     table["enough_districts"] = table["beats_all"] >= config.RELIABLE_MIN_DISTRICTS
-    # Rounded so that the last digit of a division cannot decide a share of exactly RELIABLE_MIN_COVERAGE_PCT
     table["band_holds"] = table["coverage_pct"].round(9) >= config.RELIABLE_MIN_COVERAGE_PCT
     table["reliable"] = table["enough_districts"] & table["band_holds"]
     return with_block_months(table.reset_index(), config.RELIABLE_BLOCK_MONTHS)
 
 
 def reliable_horizon(blocks):
-    """Take the reliability test; return H, the forecast months in reliable blocks on both groups, from month 1."""
     return months_until_first_failure(blocks, "reliable", config.RELIABLE_BLOCK_MONTHS)
 
 
 def without_flood_months(backtest):
-    """Take backtest rows; return them without the forecast months from config.FLOOD_FIRST_MONTH on (the 2022 floods)."""
     return backtest[backtest["month"].astype(str).str[:7] < config.FLOOD_FIRST_MONTH]
 
 
 def flood_check(backtest):
-    """Take the stored backtest rows; return the reliability test with and without the 2022 flood months."""
     columns = ["block", "first_month", "last_month", "forecasts", "beats_all", "coverage_pct",
                *(f"score_{model}" for model in (config.MODEL_SHOWN, *config.RELIABLE_YARDSTICKS))]
     tables = [reliability_blocks(rows) for rows in (backtest, without_flood_months(backtest))]
@@ -120,7 +105,6 @@ def flood_check(backtest):
 
 
 def rule_outcome(comparison):
-    """Take the comparison; return what the model rule decides: chosen, confirmed, winner and the reasons it stops."""
     scores = {group["group"]: {row["model"]: row["score_mm"] for row in group["models"]}
               for group in comparison["groups"]}
     candidates = [model for model in scores[CHOOSING] if model in config.FORECASTING_MODELS]
@@ -138,21 +122,16 @@ def rule_outcome(comparison):
             "naive_lower_than_chosen": naive_lower, "winner": None if reasons else chosen, "stop_reasons": reasons}
 
 
-# The reliable-horizon report (docs/reports/reliable-horizon.md), written by the pipeline
-
 def cutoffs_text(group):
-    """Take a group of cut-offs; return its name and dates in words, such as 'choosing (2009-05 to 2012-05)'."""
     origins = GROUP_CUTOFFS[group]
     return f"{group} ({origins[0]} to {origins[-1]})"
 
 
 def span_text(row):
-    """Take a row with first_month and last_month; return the months ahead it covers, such as '1–3'."""
     return f"{row.first_month}–{row.last_month}"
 
 
 def failure_reasons(rows):
-    """Take one block's rows of the reliability test; return why the block is not reliable, as sentence parts."""
     shown = evaluate.label(config.MODEL_SHOWN)
     reasons = []
     for row in rows.itertuples():
@@ -169,7 +148,6 @@ def failure_reasons(rows):
 
 
 def horizon_sentences(blocks, horizon):
-    """Take the reliability test and H; return, in plain sentences, what decided H and how each group of cut-offs did."""
     total = blocks["block"].nunique()
     if horizon == config.FORECAST_HORIZON_MONTHS:
         decided = f"Every block was reliable on both groups of cut-offs, so all {horizon} months count."
@@ -191,7 +169,6 @@ def horizon_sentences(blocks, horizon):
 
 
 def rule_table(blocks, horizon):
-    """Take the reliability test and H; return the rule's result per block as the lines of a Markdown table."""
     shown = evaluate.label(config.MODEL_SHOWN)
     districts = len(config.DISTRICT_NAMES)
     lines = [f"| Months ahead | Choosing: districts where {shown} beat both (of {districts}) | Choosing: band held | "
@@ -211,7 +188,6 @@ def rule_table(blocks, horizon):
 
 
 def error_table(blocks, group):
-    """Take the reliability test and a group of cut-offs; return that group's errors per block as Markdown lines."""
     shown = evaluate.label(config.MODEL_SHOWN)
     models = [config.MODEL_SHOWN, *config.RELIABLE_YARDSTICKS]
     headings = [*(f"{evaluate.label(model)} (mm)" for model in models),
@@ -227,7 +203,6 @@ def error_table(blocks, group):
 
 
 def flood_sentences(flood, horizon):
-    """Take the flood check and H; return what leaving out the flood months shows, in plain sentences."""
     changed = flood[flood["forecasts"] != flood["forecasts_without_floods"]]
     if changed.empty:
         return ["No reporting forecast reaches the flood months, so nothing changes."]
@@ -262,7 +237,6 @@ def flood_sentences(flood, horizon):
 
 
 def flood_table(flood):
-    """Take the flood check; return it as Markdown lines, each cell 'every month / without the flood months'."""
     shown = evaluate.label(config.MODEL_SHOWN)
     columns = [("Forecasts", "forecasts", "{:.0f}"),
                *((f"{evaluate.label(model)} (mm)", f"score_{model}", "{:.2f}")
@@ -279,7 +253,6 @@ def flood_table(flood):
 
 
 def build_horizon_report(blocks, flood, horizon):
-    """Take the reliability test, the flood check and H; return the reliable-horizon report as Markdown text."""
     shown = evaluate.label(config.MODEL_SHOWN)
     yardsticks = evaluate.in_words([evaluate.label(yardstick) for yardstick in config.RELIABLE_YARDSTICKS])
     forecasts_each = {group: len(origins) * config.RELIABLE_BLOCK_MONTHS for group, origins in GROUP_CUTOFFS.items()}
@@ -339,7 +312,6 @@ def build_horizon_report(blocks, flood, horizon):
 
 
 def saved_reliability(backtest_csv=config.BACKTEST_CSV):
-    """Take the saved backtest file; return (its rows, the reliability test, H)."""
     backtest = clean.build_backtest_rows(backtest_csv)
     blocks = reliability_blocks(backtest)
     horizon = reliable_horizon(blocks)
@@ -350,7 +322,6 @@ def saved_reliability(backtest_csv=config.BACKTEST_CSV):
 
 
 def write_horizon_report(backtest_csv=config.BACKTEST_CSV, report_path=config.RELIABLE_HORIZON_REPORT):
-    """Take the saved backtest file and the report's path; write the reliable-horizon report and return H."""
     backtest, blocks, horizon = saved_reliability(backtest_csv)
     report_path.write_text(build_horizon_report(blocks, flood_check(backtest), horizon), encoding="utf-8")
     return horizon

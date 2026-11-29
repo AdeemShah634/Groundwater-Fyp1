@@ -1,5 +1,3 @@
-"""Static charts for reports and PDFs, saved as PNG files. Drawing only: the numbers are calculated elsewhere."""
-
 import math
 from pathlib import Path
 
@@ -20,7 +18,6 @@ from core import config
 
 
 def style_axes(axes):
-    """Take a chart's axes; make the grid and axis lines quiet, so the points stand out."""
     axes.set_facecolor(config.CHART_SURFACE)
     axes.grid(True, color=config.CHART_GRID, linewidth=0.6)
     axes.set_axisbelow(True)
@@ -30,7 +27,6 @@ def style_axes(axes):
 
 
 def new_chart():
-    """Return an empty chart, as (figure, axes), in the project's style."""
     figure = Figure(figsize=config.CHART_SIZE_INCHES, layout="constrained", facecolor=config.CHART_SURFACE)
     axes = figure.subplots()
     style_axes(axes)
@@ -38,7 +34,6 @@ def new_chart():
 
 
 def add_titles(figure, axes, title, subtitle, note):
-    """Take a chart; add its title, the line under the title, and the source line with a note at the foot."""
     axes.set_title(subtitle, loc="left", fontsize=9.5, color=config.CHART_TEXT_SECONDARY)
     figure.suptitle(title, x=0.01, ha="left", fontsize=13, fontweight="bold", color=config.CHART_TEXT)
     figure.supxlabel(f"{config.SOURCE_LINE}. {note}", x=0.01, ha="left", fontsize=7.5,
@@ -46,15 +41,13 @@ def add_titles(figure, axes, title, subtitle, note):
 
 
 def label_axes(axes, x_label, y_label):
-    """Take a chart's axes; name both, with units."""
     axes.set_xlabel(x_label, color=config.CHART_TEXT_SECONDARY, fontsize=10)
     axes.set_ylabel(y_label, color=config.CHART_TEXT_SECONDARY, fontsize=10)
 
 
 def name_points(figure, axes, inputs, named, x_column, y_column):
-    """Take a finished chart and the rows to name; write each name where it covers no other name, point or edge."""
     renderer = FigureCanvasAgg(figure).get_renderer()
-    figure.draw_without_rendering()  # Positions on the page are only final once the layout has been worked out
+    figure.draw_without_rendering()
     centres = axes.transData.transform(inputs[[x_column, y_column]].to_numpy())
     clearance = config.CHART_POINT_CLEARANCE_PIXELS
     taken = [Bbox.from_extents(x - clearance, y - clearance, x + clearance, y + clearance) for x, y in centres]
@@ -74,7 +67,6 @@ def name_points(figure, axes, inputs, named, x_column, y_column):
 
 
 def district_scatter(inputs, x_column, title, x_label, statistics, log_x=False):
-    """Take one row per district; return a chart of its groundwater trend against x_column."""
     figure, axes = new_chart()
     slope = config.VARIABLE_GROUNDWATER
 
@@ -101,7 +93,6 @@ def district_scatter(inputs, x_column, title, x_label, statistics, log_x=False):
 
 
 def horizon_lines(values, title, subtitle, y_label, note):
-    """Take one row per horizon year and one column per model; return a line chart with one line per model."""
     figure, axes = new_chart()
     for model in values.columns:
         axes.plot(values.index, values[model], color=config.MODEL_COLOURS[model], linewidth=2, markersize=7.5,
@@ -109,7 +100,6 @@ def horizon_lines(values, title, subtitle, y_label, note):
                   label=config.MODEL_LABELS[model], zorder=3)
     axes.set_xticks(values.index, [f"Year {year}" for year in values.index])
     names_at_ends = len(values.columns) <= config.CHART_MAX_LINE_NAMES
-    # Room on the right for the names at the ends of the lines
     axes.set_xlim(values.index[0] - 0.3, values.index[-1] + (1.45 if names_at_ends else 0.3))
     axes.set_ylim(0, values.to_numpy().max() * 1.15)
     label_axes(axes, "How far ahead the forecast looks", y_label)
@@ -119,7 +109,6 @@ def horizon_lines(values, title, subtitle, y_label, note):
         add_titles(figure, axes, title, subtitle, note)
         return figure
 
-    # Names are placed lowest first; one that would touch the name below it is moved up just enough to clear it
     gap = (axes.get_ylim()[1] - axes.get_ylim()[0]) * config.CHART_LABEL_GAP
     height = -gap
     for model, value in values.iloc[-1].sort_values().items():
@@ -132,7 +121,6 @@ def horizon_lines(values, title, subtitle, y_label, note):
 
 
 def coverage_bars(coverage, model, title, subtitle, note):
-    """Take the share of real values inside one model's band per horizon year (%); return a bar chart."""
     figure, axes = new_chart()
     promised = config.FORECAST_INTERVAL_WIDTH * 100
     bars = axes.bar(coverage.index, coverage, width=0.5, color=config.MODEL_COLOURS[model], zorder=3)
@@ -149,7 +137,6 @@ def coverage_bars(coverage, model, title, subtitle, note):
 
 
 def forecast_example(actual, test_forecast, final_forecast, model, title, subtitle, note):
-    """Take a district's real values, one model's past forecast and its new forecast; return them on one time line."""
     figure, axes = new_chart()
     colour, name = config.MODEL_COLOURS[model], config.MODEL_LABELS[model]
     band = f"{name}'s {config.FORECAST_INTERVAL_WIDTH * 100:.0f}% band"
@@ -164,7 +151,7 @@ def forecast_example(actual, test_forecast, final_forecast, model, title, subtit
     axes.annotate("Lowest value in the record", (actual.index[0], actual.min()), xytext=(0, -4),
                   textcoords="offset points", va="top", fontsize=8, color=config.CHART_TEXT_SECONDARY)
     low, high = axes.get_ylim()
-    axes.set_ylim(low - (high - low) * 0.06, high + (high - low) * 0.22)  # Room for the legend and the floor's name
+    axes.set_ylim(low - (high - low) * 0.06, high + (high - low) * 0.22)
     label_axes(axes, "Month", "Groundwater storage (mm of stored water)")
     axes.legend(frameon=False, fontsize=8.5, labelcolor=config.CHART_TEXT_SECONDARY, loc="upper left", ncols=2)
     add_titles(figure, axes, title, subtitle, note)
@@ -172,19 +159,16 @@ def forecast_example(actual, test_forecast, final_forecast, model, title, subtit
 
 
 def district_shapes(district_rows):
-    """Take the rows from clean.build_district_rows; return {district_id: shape}, at full detail."""
     return {row["district_id"]: wkt.loads(row["geometry_wkt"]) for row in district_rows}
 
 
 def label_positions(shapes, labels):
-    """Take {district_id: shape} and {district_id: label}; return rows of (district, x, y) for name_points."""
     points = {district_id: shapes[district_id].representative_point() for district_id in labels}
     return pd.DataFrame({"district": list(labels.values()), "x": [point.x for point in points.values()],
                          "y": [point.y for point in points.values()]})
 
 
 def shape_path(shape):
-    """Take a district's shape; return it as a drawable path, with any holes."""
     vertices, codes = [], []
     for polygon in shapely.get_parts(shape):
         for ring in (polygon.exterior, *polygon.interiors):
@@ -195,7 +179,6 @@ def shape_path(shape):
 
 
 def contrast(first, second):
-    """Take two colours; return their contrast ratio (WCAG 2), from 1 (none) to 21 (black on white)."""
     def luminance(colour):
         channels = [value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4 for value in to_rgb(colour)]
         return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
@@ -205,32 +188,27 @@ def contrast(first, second):
 
 
 def ink_on(fill):
-    """Take a fill colour; return the dark or light ink that stands out more on it, for lines drawn over the fill."""
     return max((config.CHART_TEXT, config.CHART_SURFACE), key=lambda ink: contrast(fill, ink))
 
 
 def new_map_figure(size):
-    """Return an empty figure and its map axes, in the project's style."""
     figure = Figure(figsize=size, layout="constrained", facecolor=config.CHART_SURFACE)
     return figure, figure.subplots()
 
 
 def frame_map(axes, shapes):
-    """Take a map's axes and {district_id: shape}; fit the view to the province, keep true proportions, draw its edge."""
     style_axes(axes)
     axes.grid(False)
     province = shapely.union_all(list(shapes.values()))
     west, south, east, north = province.bounds
     axes.set_xlim(west - config.MAP_MARGIN_DEGREES, east + config.MAP_MARGIN_DEGREES)
     axes.set_ylim(south - config.MAP_MARGIN_DEGREES, north + config.MAP_MARGIN_DEGREES)
-    # A degree of longitude is shorter than a degree of latitude away from the equator; this keeps shapes true
     axes.set_aspect(1 / math.cos(math.radians((south + north) / 2)))
     axes.add_patch(PathPatch(shape_path(province), facecolor="none", edgecolor=config.CHART_TEXT_SECONDARY,
                              linewidth=0.8, zorder=3))
 
 
 def draw_stress(axes, shapes, levels, on_floor, marker_size):
-    """Take a map's axes, the district shapes, their stress levels and the districts on the floor; draw them."""
     for district_id, shape in shapes.items():
         fill = config.STRESS_COLOURS[levels[district_id]]
         axes.add_patch(PathPatch(shape_path(shape), facecolor=fill, edgecolor=config.CHART_SURFACE, linewidth=0.6,
@@ -242,7 +220,6 @@ def draw_stress(axes, shapes, levels, on_floor, marker_size):
 
 
 def stress_legend(level_labels, floor_label):
-    """Take a label per stress level and one for the floor; return the legend entries of a stress map."""
     handles = [Patch(facecolor=config.STRESS_COLOURS[level], edgecolor=config.CHART_SURFACE,
                      hatch=config.STRESS_HATCHES[level], hatchcolor=ink_on(config.STRESS_COLOURS[level]),
                      label=label) for level, label in level_labels.items()]
@@ -252,12 +229,10 @@ def stress_legend(level_labels, floor_label):
 
 
 def stress_map(shapes, levels, on_floor, named, title, subtitle, note, level_labels, floor_label):
-    """Take the district shapes, stress levels, districts on the floor and rows to name; return one stress map."""
     figure, axes = new_map_figure(config.MAP_SIZE_INCHES)
     frame_map(axes, shapes)
     draw_stress(axes, shapes, levels, on_floor, marker_size=48)
     label_axes(axes, "Longitude (degrees east)", "Latitude (degrees north)")
-    # The north-west corner of the frame lies outside the province, so the legend covers no district there
     axes.legend(handles=stress_legend(level_labels, floor_label), loc="upper left", frameon=False, fontsize=8.5,
                 labelcolor=config.CHART_TEXT_SECONDARY)
     add_titles(figure, axes, title, subtitle, note)
@@ -266,9 +241,7 @@ def stress_map(shapes, levels, on_floor, named, title, subtitle, note, level_lab
 
 
 def stress_map_grid(shapes, panels, title, note, level_labels, floor_label):
-    """Take the district shapes and six (panel title, levels, district_ids on the floor) panels; return small maps."""
     figure = Figure(figsize=config.MAP_GRID_SIZE_INCHES, layout="constrained", facecolor=config.CHART_SURFACE)
-    # A thin strip on top holds the title and the legend, so neither can push the maps out of shape
     header, body = figure.subfigures(2, 1, height_ratios=(1, 9))
     grid = body.subplots(2, 3, sharex=True, sharey=True)
     for axes, (panel_title, levels, on_floor) in zip(grid.flat, panels):
@@ -288,7 +261,6 @@ def stress_map_grid(shapes, panels, title, note, level_labels, floor_label):
 
 
 def risk_map(shapes, scores, named, title, subtitle, note, scale_label):
-    """Take the district shapes, {district_id: composite score} and the rows to name; return the risk map."""
     colour_scale = LinearSegmentedColormap.from_list("risk", config.RISK_MAP_RAMP)
     figure, axes = new_map_figure(config.MAP_SIZE_INCHES)
     frame_map(axes, shapes)
@@ -306,12 +278,11 @@ def risk_map(shapes, scores, named, title, subtitle, note, scale_label):
 
 
 def ranking_bars(table, title, subtitle, note):
-    """Take one row per district, most urgent first; return horizontal bars of the three stacked score parts."""
     figure = Figure(figsize=config.RANKING_CHART_SIZE_INCHES, layout="constrained", facecolor=config.CHART_SURFACE)
     axes = figure.subplots()
     style_axes(axes)
     axes.grid(False, axis="y")
-    positions = list(range(len(table)))[::-1]  # The most urgent district at the top
+    positions = list(range(len(table)))[::-1]
     left = pd.Series(0.0, index=table.index)
     for component in config.RISK_COMPONENTS:
         axes.barh(positions, table[component], left=left, height=0.72, color=config.RISK_COMPONENT_COLOURS[component],
@@ -330,6 +301,5 @@ def ranking_bars(table, title, subtitle, note):
 
 
 def save_chart(figure, path):
-    """Take a chart and a file path; save the chart there as a PNG, creating the folder if needed."""
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     figure.savefig(path, dpi=config.CHART_DPI)

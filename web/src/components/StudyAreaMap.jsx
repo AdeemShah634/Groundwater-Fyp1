@@ -1,9 +1,7 @@
-// The study area as a plain drawing of the district outlines (Overview): no background map, nothing to click.
 import { useMemo } from "react";
 
-const WIDTH = 1000; // The drawing's own width; the page scales it to fit
+const WIDTH = 1000;
 
-/** Take the district shapes (GeoJSON from /api/boundaries); return each one's SVG path and the drawing's height. */
 function drawing(boundaries) {
   const points = boundaries.features.flatMap((feature) => feature.geometry.coordinates.flat(2));
   const longitudes = points.map(([longitude]) => longitude);

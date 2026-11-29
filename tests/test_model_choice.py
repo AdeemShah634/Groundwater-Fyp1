@@ -1,5 +1,3 @@
-"""Tests for core/model_choice.py: the website's model comparison must match the accuracy report, figure for figure."""
-
 import json
 
 import pandas as pd
@@ -12,7 +10,6 @@ HORIZON_YEARS = range(1, config.FORECAST_HORIZON_MONTHS // config.MONTHS_PER_YEA
 
 @pytest.fixture(scope="module")
 def rows():
-    """Return the saved backtest and accuracy rows, read the way the database load reads them."""
     return clean.build_backtest_rows(config.BACKTEST_CSV), clean.build_accuracy_rows(config.ACCURACY_CSV)
 
 
@@ -27,7 +24,7 @@ def test_the_choosing_cut_offs_come_first_and_never_overlap_the_reporting_ones(r
     assert (reporting["group"], reporting["used_for_tuning"]) == (model_choice.REPORTING, False)
     assert choosing["cutoffs"] == list(config.TUNING_ORIGINS)
     assert reporting["cutoffs"] == list(config.REPORTING_ORIGINS)
-    assert choosing["last_forecast_month"] < reporting["first_forecast_month"]  # The strict split
+    assert choosing["last_forecast_month"] < reporting["first_forecast_month"]
 
 
 def test_choosing_scores_are_the_scores_that_chose_each_setting(result):
@@ -72,7 +69,6 @@ def test_the_yearly_figures_are_the_middle_districts_from_the_reporting_cut_offs
 
 
 def made_up_comparison(choosing, reporting):
-    """Take {model: score} for each group of cut-offs; return a comparison holding only what the rule reads."""
     return {"groups": [{"group": group, "models": [{"model": model, "score_mm": score} for model, score in
                                                     group_scores.items()]}
                        for group, group_scores in ((model_choice.CHOOSING, choosing),
@@ -84,7 +80,6 @@ def scores(arima, prophet, naive):
 
 
 def test_the_rule_on_the_real_results_is_the_outcome_the_project_owner_decided_on(result):
-    """Of ARIMA and Prophet, the rule chose ARIMA on the choosing cut-offs and confirmed it on the reporting ones."""
     outcome = model_choice.rule_outcome(result)
     assert (outcome["chosen"], outcome["best_on_reporting"], outcome["winner"]) == (
         config.MODEL_ARIMA, config.MODEL_ARIMA, config.MODEL_ARIMA)
@@ -110,7 +105,6 @@ def test_the_rule_never_makes_seasonal_naive_the_model_shown():
 
 
 def test_the_rule_never_makes_the_normal_year_the_model_shown():
-    """The normal year is a yardstick: even with the lowest score on both groups it is no candidate."""
     choosing = {**scores(9, 8, 10), config.MODEL_AVERAGE_YEAR: 7}
     reporting = {**scores(15, 14, 16), config.MODEL_AVERAGE_YEAR: 13}
     outcome = model_choice.rule_outcome(made_up_comparison(choosing, reporting))
@@ -118,17 +112,15 @@ def test_the_rule_never_makes_the_normal_year_the_model_shown():
         config.MODEL_PROPHET, config.MODEL_PROPHET, config.MODEL_PROPHET)
 
 
-MADE_UP_DISTRICTS = 20  # Enough for the rule's 18; 20 districts x 3 months = 60 forecasts per group, so 42 is 70%
+MADE_UP_DISTRICTS = 20
 BEATS = [f"beats_{yardstick}" for yardstick in config.RELIABLE_YARDSTICKS]
 
 
 def first_day(month):
-    """Take a month ('YYYY-MM' text or a period); return its first day, the way the backtest stores months."""
     return pd.Period(month, freq="M").to_timestamp().date()
 
 
 def made_up_backtest(arima_miss_mm, inside_rows=None, naive_miss_mm=2.0, normal_miss_mm=2.0):
-    """Take ARIMA's miss per made-up district and its band hits per group; return backtest rows for months 1 to 3."""
     rows = []
     for origin in (config.TUNING_ORIGINS[0], config.REPORTING_ORIGINS[0]):
         inside_left = len(arima_miss_mm) * config.RELIABLE_BLOCK_MONTHS if inside_rows is None else inside_rows
@@ -159,7 +151,6 @@ def test_a_block_needs_18_districts_where_the_model_shown_beats_both_yardsticks(
 
 
 def test_beating_one_yardstick_is_not_enough_and_a_tie_is_no_win():
-    # ARIMA misses by 1 mm: less than seasonal-naive (2 mm), the same as the normal year (1 mm)
     blocks = model_choice.reliability_blocks(made_up_backtest([1.0] * MADE_UP_DISTRICTS, normal_miss_mm=1.0))
     assert blocks[[*BEATS, "beats_all"]].to_numpy().tolist() == [[MADE_UP_DISTRICTS, 0, 0]] * 2
     assert not blocks["reliable"].any()
@@ -186,29 +177,28 @@ def test_a_block_must_pass_on_both_groups_of_cut_offs():
 
 def test_the_score_in_a_block_is_the_backtest_score():
     blocks = model_choice.reliability_blocks(made_up_backtest([1.0] * 10 + [3.0] * 10, naive_miss_mm=2.5))
-    assert blocks[f"score_{config.MODEL_ARIMA}"].tolist() == pytest.approx([2.0, 2.0])  # (10 x 1 + 10 x 3) / 20
+    assert blocks[f"score_{config.MODEL_ARIMA}"].tolist() == pytest.approx([2.0, 2.0])
     assert blocks[f"score_{config.MODEL_SEASONAL_NAIVE}"].tolist() == pytest.approx([2.5, 2.5])
 
 
 def made_up_blocks(reliable_by_block):
-    """Take {block: (reliable when choosing, reliable when reporting)}; return what reliable_horizon reads."""
     return pd.DataFrame([{"group": group, "block": block, "reliable": reliable}
                          for block, flags in reliable_by_block.items()
                          for group, reliable in zip((model_choice.CHOOSING, model_choice.REPORTING), flags)])
 
 
 @pytest.mark.parametrize("reliable_by_block, months", [
-    ({1: (True, False), 2: (True, True)}, 0),  # Months 1 to 3 fail on one group: H can be 0
-    ({1: (True, True), 2: (True, True), 3: (False, True), 4: (True, True)}, 6),  # A pass after a failure is no use
-    ({block: (True, True) for block in range(1, 21)}, 60),  # Every block passes: all 60 months
+    ({1: (True, False), 2: (True, True)}, 0),
+    ({1: (True, True), 2: (True, True), 3: (False, True), 4: (True, True)}, 6),
+    ({block: (True, True) for block in range(1, 21)}, 60),
 ])
 def test_h_ends_with_the_last_reliable_block_before_the_first_that_is_not(reliable_by_block, months):
     assert config.RELIABLE_BLOCK_MONTHS == 3
     assert model_choice.reliable_horizon(made_up_blocks(reliable_by_block)) == months
 
 
-@pytest.mark.parametrize("table", [made_up_blocks({1: (True, True)}).iloc[:1],  # Block 1 lacks the reporting group
-                                   made_up_blocks({2: (True, True)})])  # Block 1 is missing
+@pytest.mark.parametrize("table", [made_up_blocks({1: (True, True)}).iloc[:1],
+                                   made_up_blocks({2: (True, True)})])
 def test_a_missing_block_or_group_never_counts_as_a_pass(table):
     with pytest.raises(ValueError, match="both groups"):
         model_choice.reliable_horizon(table)
@@ -239,13 +229,12 @@ def test_the_reliability_test_holds_every_block_and_forecast_of_both_groups(reli
     blocks = list(range(1, config.FORECAST_HORIZON_MONTHS // config.RELIABLE_BLOCK_MONTHS + 1))
     assert reliability.groupby("group")["block"].apply(list).to_dict() == {model_choice.CHOOSING: blocks,
                                                                            model_choice.REPORTING: blocks}
-    for group, origins in model_choice.GROUP_CUTOFFS.items():  # 35 districts x the group's cut-offs x 3 months
+    for group, origins in model_choice.GROUP_CUTOFFS.items():
         forecasts = len(config.DISTRICT_NAMES) * len(origins) * config.RELIABLE_BLOCK_MONTHS
         assert (reliability.loc[reliability["group"] == group, "forecasts"] == forecasts).all()
 
 
 def test_the_reliable_horizon_in_config_is_the_rules_result(reliability):
-    """H = 0, because months 1 to 3 already fail on the choosing cut-offs; it is never set by hand."""
     assert model_choice.reliable_horizon(reliability) == config.RELIABLE_HORIZON_MONTHS
 
 

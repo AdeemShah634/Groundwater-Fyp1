@@ -1,5 +1,3 @@
-"""Tests for core/stress.py, against numbers worked out by hand. No database is needed here."""
-
 import csv
 import datetime
 import re
@@ -10,26 +8,22 @@ import pytest
 
 from core import clean, config, plots, stress
 
-# Four years from January 2003: the Januaries hold 10, 20, 30 and 40 mm and every other month 25 mm
 FOUR_YEARS = [value for year in range(1, 5) for value in [10 * year] + [25] * 11]
 
 
 def groundwater_table(values, first_month="2003-01", district_id=1):
-    """Make a one-district groundwater table, shaped like the one clean.split_combined returns."""
     months = pd.period_range(first_month, periods=len(values), freq="M")
     return pd.DataFrame({"district_id": district_id, "month": [month.to_timestamp().date() for month in months],
                          "gws_mm": [float(value) for value in values]})
 
 
 def forecast_rows(months_and_values, model=config.MODEL_SHOWN, district_id=1):
-    """Make one district's forecast rows from ('YYYY-MM', value) pairs, shaped like clean.build_forecast_rows."""
     return pd.DataFrame({"district_id": district_id, "model": model,
                          "month": [pd.Period(month, "M").to_timestamp().date() for month, _ in months_and_values],
                          "yhat_mm": [float(value) for _, value in months_and_values]})
 
 
 def first_day(month):
-    """Take 'YYYY-MM'; return the date the project stores for that month."""
     return pd.Period(month, "M").to_timestamp().date()
 
 
@@ -50,20 +44,16 @@ def test_a_month_is_ranked_only_among_the_same_calendar_month():
     groundwater = groundwater_table(FOUR_YEARS)
     percentiles = stress.percentiles_in_own_history(groundwater["gws_mm"], groundwater["district_id"],
                                                     groundwater["month"], groundwater)
-    # January 2005 holds 30: two Januaries lie below it and three at or below it, so (2/4 + 3/4) / 2 = 62.5%.
-    # Had the 25s of the other months been counted, the answer would differ.
     assert percentiles.iloc[24] == 62.5
-    # The four Februaries are all 25: none below, all four at or below, so (0 + 4/4) / 2 = 50%
     assert percentiles.iloc[1] == 50
 
 
 def test_forecast_months_are_compared_with_the_real_record_only():
     rows = stress.build_stress_rows(groundwater_table(FOUR_YEARS), forecast_rows([("2007-01", 35), ("2008-01", 5)]))
     rows = rows.set_index("month")
-    # 35 lies above three of the four real Januaries: 75%. Counting the other forecast (5) as history would give 80%.
     assert rows.loc[first_day("2007-01"), "percentile"] == 75
     assert rows.loc[first_day("2008-01"), "percentile"] == 0
-    assert rows.loc[first_day("2005-01"), "percentile"] == 62.5  # Real months are not moved by the forecasts
+    assert rows.loc[first_day("2005-01"), "percentile"] == 62.5
 
 
 def test_a_forecast_under_every_real_value_is_severe_and_on_the_floor():
@@ -91,7 +81,7 @@ def test_an_empty_groundwater_value_stops_the_run():
 
 
 def test_on_floor_means_within_the_margin_of_the_lowest_real_value_or_under_it():
-    assert config.FLOOR_MARGIN_MM == 0.5  # The margin approved for the flag
+    assert config.FLOOR_MARGIN_MM == 0.5
     values = pd.Series([100.0, 100.5, 100.51, 99.0])
     flags = stress.on_floor(values, pd.Series([1, 1, 1, 1]), pd.Series({1: 100.0}))
     assert flags.tolist() == [True, True, False, True]
@@ -104,7 +94,6 @@ def test_the_lowest_value_is_taken_per_district():
 
 @pytest.fixture(scope="module")
 def real_rows():
-    """Return the stress rows made from the project's real files."""
     groundwater, _ = clean.split_combined()
     return stress.build_stress_rows(groundwater, clean.build_forecast_rows())
 
@@ -148,7 +137,6 @@ def test_every_forecast_under_the_floor_is_severe_and_flagged_on_the_floor(real_
 
 @pytest.fixture(scope="module")
 def run_folder(tmp_path_factory):
-    """Write the stress report and maps from the real files into a temporary folder; return that folder."""
     folder = tmp_path_factory.mktemp("stress")
     stress.run_stress(report_path=folder / "report.md", figures_dir=folder)
     return folder

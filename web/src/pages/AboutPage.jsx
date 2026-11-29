@@ -1,7 +1,3 @@
-// About & data sources: where the data come from, the steps from satellite to forecast, how the system is
-// built, and what the results cannot tell. The sources and the limitations' wording come from the API (core/config.py).
-
-// The steps of the pipeline; the last one belongs to the second part of the project
 const STEPS = [
   {
     name: "Ingest",

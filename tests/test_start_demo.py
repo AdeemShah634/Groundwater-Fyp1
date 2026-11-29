@@ -1,5 +1,3 @@
-"""Tests for scripts/start_demo.py, with stand-ins for Docker, the pipeline and the servers. Nothing is started."""
-
 import contextlib
 import re
 import subprocess
@@ -11,7 +9,6 @@ from scripts import start_demo
 
 
 def test_the_website_passes_api_requests_to_the_api_port_in_config():
-    # vite.config.js (JavaScript) cannot read core/config.py, so this test keeps the two equal
     settings = (config.PROJECT_ROOT / "web" / "vite.config.js").read_text(encoding="utf-8")
     assert f'"/api": "http://127.0.0.1:{config.API_PORT}"' in settings
     assert re.search(rf"preview: \{{ port: {config.WEB_PORT},", settings)
@@ -31,9 +28,9 @@ def test_docker_that_cannot_start_the_database_is_reported_with_what_to_do(monke
 
 
 @pytest.mark.parametrize("latest, runs_pipeline", [
-    ({"data_last_month": config.LAST_MONTH}, False),  # The database holds the files in use: start at once
-    ({"data_last_month": "2001-01"}, True),  # Older data: rebuild first
-    (None, True),  # No run recorded: build first
+    ({"data_last_month": config.LAST_MONTH}, False),
+    ({"data_last_month": "2001-01"}, True),
+    (None, True),
 ])
 def test_the_pipeline_runs_only_when_the_database_lacks_the_files_in_use(monkeypatch, latest, runs_pipeline):
     class StandInEngine:
@@ -80,8 +77,6 @@ def test_servers_that_already_answer_are_reused_and_never_stopped(monkeypatch):
 START_FILE, STOP_FILE = "start_fyp1.bat", "stop_fyp1.bat"
 
 
-# Stopping: python -m scripts.start_demo --stop, behind the stop file
-
 NETSTAT = """
 Active Connections
 
@@ -96,7 +91,6 @@ Active Connections
 
 
 def test_only_the_processes_listening_on_the_two_ports_are_found():
-    # A listening line is told by its foreign address, not by the State word, which is in the computer's language
     assert start_demo.listening_processes(NETSTAT, (config.API_PORT, config.WEB_PORT)) == {2200, 4400}
 
 
@@ -105,7 +99,7 @@ def test_the_program_name_is_read_from_tasklist(monkeypatch):
     monkeypatch.setattr(start_demo.subprocess, "run",
                         lambda command, **_options: subprocess.CompletedProcess(command, 0, stdout=next(answers)))
     assert start_demo.program_name(4400) == "node.exe"
-    assert start_demo.program_name(4400) == ""  # The process has ended
+    assert start_demo.program_name(4400) == ""
 
 
 def test_stop_ends_only_python_and_node_listening_on_the_two_ports(monkeypatch):
@@ -119,7 +113,7 @@ def test_stop_ends_only_python_and_node_listening_on_the_two_ports(monkeypatch):
     monkeypatch.setattr(start_demo.subprocess, "run", stand_in_run)
     monkeypatch.setattr(start_demo, "program_name", {2200: "python.exe", 4400: "other.exe"}.get)
     assert start_demo.stop_servers() == [2200]
-    assert killed == [2200]  # The unknown program on the website's port is left running
+    assert killed == [2200]
 
 
 def test_stopping_removes_the_container_but_keeps_its_data(monkeypatch):
@@ -128,7 +122,7 @@ def test_stopping_removes_the_container_but_keeps_its_data(monkeypatch):
     monkeypatch.setattr(start_demo.subprocess, "run",
                         lambda command, **_options: calls.append(command) or subprocess.CompletedProcess(command, 0))
     start_demo.stop_database()
-    assert calls == [["docker", "compose", "down"]]  # Without -v, so the data volume stays
+    assert calls == [["docker", "compose", "down"]]
 
 
 def test_docker_that_cannot_stop_the_database_is_reported_with_what_to_do(monkeypatch):
@@ -142,14 +136,13 @@ def test_the_double_click_files_run_the_start_and_stop_commands_from_their_own_f
     start = (config.PROJECT_ROOT / START_FILE).read_text(encoding="utf-8")
     stop = (config.PROJECT_ROOT / STOP_FILE).read_text(encoding="utf-8")
     for text in (start, stop):
-        assert 'cd /d "%~dp0"' in text  # Wherever it is double-clicked from
-        assert 'if not exist ".venv\\Scripts\\python.exe"' in text  # A missing Python setup is explained
+        assert 'cd /d "%~dp0"' in text
+        assert 'if not exist ".venv\\Scripts\\python.exe"' in text
     assert '".venv\\Scripts\\python.exe" -m scripts.start_demo %*' in start
     assert '".venv\\Scripts\\python.exe" -m scripts.start_demo --stop' in stop
 
 
 def test_the_fyp1_database_has_its_own_project_container_port_and_volume():
-    # Never the complete project's: groundwater-db on port 5432 with the volume myproject_water_db_data
     compose = (config.PROJECT_ROOT / "docker-compose.yml").read_text(encoding="utf-8")
     assert "name: gw-fyp1" in compose and "container_name: gw-fyp1-db" in compose
     assert '"127.0.0.1:5433:5432"' in compose

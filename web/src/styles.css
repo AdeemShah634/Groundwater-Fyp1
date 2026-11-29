@@ -1,6 +1,3 @@
-/* The dashboard's layout, defined once. Result colours (the models') come from the API. The page's own colours,
-   corners and spacing are named settings ("tokens") below: a navy top bar, flat white panels, thin grey lines. */
-
 :root {
   --bg: #edf0f3;
   --surface: #ffffff;
@@ -31,13 +28,12 @@
   --topbar-sub: #b9c6d8;
   --topbar-border: #0c2340;
   --brand-mark: #8ab8ff;
-  /* The graphs' own colours (Chart.js reads them once, when the graphs first load) */
   --chart-text: #344054;
   --chart-grid: #e3e8ed;
   --chart-real: #12304f;
   --chart-rain: #3f7fd9;
   --chart-muted: #667085;
-  --chart-trend: #b4237e; /* The trend line: a magenta that stands apart from the navy real line */
+  --chart-trend: #b4237e;
   --chart-shade-gap: rgba(74, 85, 103, 0.13);
   --chart-shade-forecast: rgba(29, 79, 208, 0.05);
   --radius: 6px;
@@ -48,7 +44,6 @@
   --card-padding: 14px;
   --gap: 10px;
   --gutter: 20px;
-  /* Small labels above numbers, graphs and tables: small capital letters */
   --label-case: uppercase;
   --label-spacing: 0.06em;
   --label-size: 11.5px;
@@ -178,7 +173,6 @@ a {
   color: #fff;
 }
 
-/* On the dark top bar the pages form one segmented control */
 .topbar .tabs {
   background: rgba(255, 255, 255, 0.07);
   border-color: rgba(255, 255, 255, 0.16);
@@ -251,8 +245,6 @@ button.tab:not(.tab-active):hover {
   text-transform: var(--label-case);
 }
 
-/* Every grid column may shrink below its content's width (minmax(0, ...)), so a wide table scrolls inside its own
-   box instead of widening the whole page on a phone */
 .stack {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -301,7 +293,6 @@ button.tab:not(.tab-active):hover {
   color: var(--real);
 }
 
-/* A quiet label, such as the boundary warning in a table */
 .badge-quiet {
   background: var(--surface-2);
   border: 1px solid var(--border);
@@ -380,7 +371,6 @@ button.tab:not(.tab-active):hover {
   text-transform: var(--label-case);
 }
 
-/* A badge inside a label keeps its own words as written */
 .card-label .badge {
   letter-spacing: normal;
   text-transform: none;
@@ -546,7 +536,6 @@ tbody tr:hover {
   background: var(--row-hover);
 }
 
-/* The model shown keeps its own colour, even under the mouse */
 tbody tr.row-shown {
   background: var(--row-shown);
 }
@@ -668,7 +657,6 @@ tbody tr.row-shown {
   margin: 0;
 }
 
-/* On a wide screen the three lines stand side by side */
 @media (min-width: 1101px) {
   .findings {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -713,13 +701,11 @@ tbody tr.row-shown {
   font-size: 12px;
 }
 
-/* One plain line of text inside a card, such as the test dates */
 .plain-line {
   margin: 0;
   color: var(--text-2);
 }
 
-/* One table per group of cut-offs: side by side on a laptop, one under the other on a phone */
 .score-tables {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -754,11 +740,10 @@ tbody tr.row-shown {
   margin: 0 0 8px;
 }
 
-/* A card whose parts stand one under the other with even space between them */
 .card-stack {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  align-content: start; /* A card stretched to its neighbour's height keeps its parts at the top */
+  align-content: start;
   gap: 12px;
 }
 
@@ -922,7 +907,6 @@ tbody tr.row-shown {
   border-bottom: 0;
 }
 
-/* The steps from satellite to forecast, joined by arrows: across on a laptop, downwards on a phone */
 .pipeline,
 .tiers {
   display: grid;
@@ -1070,7 +1054,6 @@ tbody tr.row-shown {
     text-align: center;
   }
 
-  /* The tabs may not fit side by side on a phone: they keep their words and scroll sideways */
   .topbar .tabs {
     overflow-x: auto;
     scrollbar-width: none;
@@ -1131,7 +1114,6 @@ tbody tr.row-shown {
     font-size: 15px;
   }
 
-  /* The comparison table fits a phone: long method names wrap, and each method's label goes under its name */
   .scores th[scope="row"] {
     white-space: normal;
   }
@@ -1151,7 +1133,6 @@ tbody tr.row-shown {
     white-space: normal;
   }
 
-  /* The districts table fits a phone too: long names wrap, and the trend's word goes under its number */
   .dataset-table td:first-child {
     white-space: normal;
   }

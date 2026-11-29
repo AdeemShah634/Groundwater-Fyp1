@@ -10,7 +10,6 @@ const TABS = [
 
 export default function Header({ title, districtCount, page }) {
   const tabs = useRef(null);
-  // On a phone the tabs scroll sideways: the page open is brought into view
   useEffect(() => {
     tabs.current.querySelector(".tab-active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [page]);

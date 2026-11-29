@@ -1,5 +1,3 @@
-"""The shape of every answer the API gives; FastAPI checks each answer against these and lists them on /docs."""
-
 from datetime import datetime
 
 from pydantic import BaseModel, Field
@@ -67,7 +65,6 @@ class District(BaseModel):
 
 
 class MonthlySeries(BaseModel):
-    """One district's real months; every list is in the order of months."""
     district_id: int
     months: list[str]
     gws_mm: list[float | None]
@@ -80,7 +77,6 @@ class MonthlySeries(BaseModel):
 
 
 class ForecastSeries(BaseModel):
-    """One district's forecast from one model; every list is in the order of months."""
     district_id: int
     model: str
     is_model_shown: bool

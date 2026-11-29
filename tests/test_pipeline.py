@@ -1,5 +1,3 @@
-"""Tests for scripts/run_pipeline.py: the order of the steps, their times, and what is recorded when one fails."""
-
 import logging
 import re
 
@@ -11,7 +9,6 @@ from scripts import run_pipeline
 
 @pytest.fixture
 def recorded(monkeypatch):
-    """Leave the database out: the connection check passes, and runs recorded as failed are collected here."""
     runs = []
     monkeypatch.setattr(db, "check_connection", lambda database_url=None: None)
     monkeypatch.setattr(db, "record_run", lambda run, database_url=None: runs.append(run))
@@ -25,7 +22,7 @@ def test_steps_run_in_order_and_are_timed(recorded):
     assert order == [1, 2]
     assert [(description, note) for description, _, note in finished] == [("first", None), ("second", "a note")]
     assert all(seconds >= 0 for _, seconds, _ in finished)
-    assert recorded == []  # A successful run is recorded by the database step itself
+    assert recorded == []
 
 
 def test_a_failed_step_stops_the_run_and_is_recorded(recorded):

@@ -1,5 +1,3 @@
-// What the visitor sees while an answer is on its way, or when it could not be had.
-
 export function Loading({ text }) {
   return (
     <div className="status" role="status">

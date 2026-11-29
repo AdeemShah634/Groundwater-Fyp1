@@ -1,5 +1,3 @@
-"""Tests for scripts/prepare_demand_data.py and clean.build_demand_rows. No database is needed here."""
-
 import sys
 
 import pandas as pd
@@ -8,14 +6,12 @@ import pytest
 from core import clean, config
 from scripts import prepare_demand_data
 
-SIBI_BLOCK_AREA_KM2 = 3290.10 + 4972.42  # Lehri + Sibi map areas
-# Table 8.11 and Table 8.12 each add up to this; the PBS printed total is 147,477 because of rounding
+SIBI_BLOCK_AREA_KM2 = 3290.10 + 4972.42
 PBS_TUBEWELLS_SUM = 147_476
-SOHBATPUR_ESTIMATE = 45  # Jaffarabad 98 tubewells / 1,703.72 km2 x Sohbatpur 788.21 km2 = 45.3
+SOHBATPUR_ESTIMATE = 45
 
 
 def run_script(outdir, **arguments):
-    """Run the script's main() with the given command-line arguments, writing into outdir."""
     argv = ["prepare_demand_data", "--outdir", str(outdir)]
     for name, value in arguments.items():
         argv += [f"--{name}", str(value)]
@@ -26,7 +22,6 @@ def run_script(outdir, **arguments):
 
 @pytest.fixture(scope="module")
 def output_folder(tmp_path_factory):
-    """Run the script once on the real files, into a temporary folder; return that folder."""
     folder = tmp_path_factory.mktemp("demand")
     run_script(folder)
     return folder
@@ -34,7 +29,6 @@ def output_folder(tmp_path_factory):
 
 @pytest.fixture(scope="module")
 def demand(output_folder):
-    """Return the script's output table, indexed by district name."""
     return pd.read_csv(output_folder / "demand_by_district.csv").set_index("district")
 
 
@@ -52,7 +46,6 @@ def test_population_counted_once_per_pbs_district_gives_the_pbs_total(demand):
 
 
 def test_ownership_table_adds_no_tubewells(demand):
-    """Table 8.12 holds the same tubewells as Table 8.11; only Sohbatpur's estimate may add to the PBS sum."""
     tubewells = demand.drop_duplicates("pbs_district")["tubewells_total"].sum()
     assert tubewells == PBS_TUBEWELLS_SUM + SOHBATPUR_ESTIMATE
 

@@ -1,30 +1,24 @@
-"""What the Dataset Explorer and the Overview show for each district, worked out from the stored tables only."""
-
 import numpy as np
 import pandas as pd
 
 from core import analysis, config, stress
 
-# The columns of the two downloads, in order: the cleaned monthly dataset and the demand figures
 MONTHLY_COLUMNS = ["district_id", "district", "month", "gws_mm", "rain_mm", "grace_gap", "gws_flag", "rain_flag"]
 DEMAND_COLUMNS = ["district_id", "district", "population_2023", "tubewells_total", "pop_density_per_km2",
                   "tubewells_per_100_km2", "tubewells_estimated", "shares_pbs_figures_with", "pct_individually_owned"]
 
 
 def number_or_none(value):
-    """Take a number that may be empty (NaN); return it as a float, or None if it is empty."""
     return None if pd.isna(value) else float(value)
 
 
 def trend_line(values, slope_per_year):
-    """Take one district's values in month order and its Sen's slope; return the trend line's first and last values."""
     present = np.flatnonzero(~np.isnan(values))
     start = np.nanmedian(values) - np.median(present) / config.MONTHS_PER_YEAR * slope_per_year
     return start, start + slope_per_year * (len(values) - 1) / config.MONTHS_PER_YEAR
 
 
 def demand_notes(row):
-    """Take one district's demand row (with its name); return what its figures mean, in words: none for most."""
     notes = []
     if row["name"] in config.DISTRICT_DATA_NOTES:
         notes.append(config.DISTRICT_DATA_NOTES[row["name"]])
@@ -39,18 +33,15 @@ def demand_notes(row):
 
 
 def past_years(values, year_end_month):
-    """Take a district's real values and a calendar month; return the average of each whole year that ends in it."""
     means = values.rolling(config.MONTHS_PER_YEAR).mean()
     return means[(means.index.month == year_end_month) & means.notna().to_numpy()].to_numpy()
 
 
 def latest_and_long_term(values):
-    """Take a district's real values by month; return its newest 12-month average and its long-term average."""
     return values.iloc[-config.MONTHS_PER_YEAR:].mean(), past_years(values, values.index[-1].month).mean()
 
 
 def district_rows(groundwater, rainfall, trends, demand, districts):
-    """Take the stored tables and the district list; return the Dataset Explorer's answer, one dict per district."""
     matrix = analysis.monthly_matrix(groundwater, "gws_mm")
     newest = matrix.columns[-1]
     lowest = stress.lowest_values(groundwater)
@@ -59,7 +50,6 @@ def district_rows(groundwater, rainfall, trends, demand, districts):
     missing_groundwater = groundwater["gws_mm"].isna().groupby(by_district).sum()
     missing_rainfall = rainfall["rain_mm"].isna().groupby(rainfall["district_id"]).sum()
     grace_gap_months = (groundwater["grace_gap"] == 1).groupby(by_district).sum()
-    # A month counts as flagged when the cleaning step flagged its groundwater or its rainfall
     flagged = ((groundwater.set_index(["district_id", "month"])["quality_flag"] != config.FLAG_OK)
                | (rainfall.set_index(["district_id", "month"])["quality_flag"] != config.FLAG_OK))
     flagged_months = flagged.groupby(level="district_id").sum()
@@ -113,7 +103,6 @@ def district_rows(groundwater, rainfall, trends, demand, districts):
 
 
 def monthly_csv(groundwater, rainfall, districts):
-    """Take the two stored monthly tables and the district list; return the cleaned monthly dataset as CSV text."""
     names = pd.DataFrame(districts)[["district_id", "name"]].rename(columns={"name": "district"})
     table = (groundwater.rename(columns={"quality_flag": "gws_flag"})
              .merge(rainfall.rename(columns={"quality_flag": "rain_flag"}), on=["district_id", "month"])
@@ -124,7 +113,6 @@ def monthly_csv(groundwater, rainfall, districts):
 
 
 def demand_csv(demand, districts):
-    """Take the stored demand table and the district list; return the demand figures as CSV text."""
     names = pd.DataFrame(districts)[["district_id", "name"]].rename(columns={"name": "district"})
     table = demand.merge(names, on="district_id").sort_values("district_id")
     return table[DEMAND_COLUMNS].to_csv(index=False, lineterminator="\n")

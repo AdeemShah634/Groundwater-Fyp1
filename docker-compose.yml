@@ -1,9 +1,6 @@
-# The FYP-I version's database: PostgreSQL with PostGIS. Docker reads the ${...} values from .env.
-# It has its own project name, container, port and data volume, so it never touches another database on this laptop.
 name: gw-fyp1
 services:
   db:
-    # A fixed version, so every computer runs exactly the same database
     image: postgis/postgis:17-3.5
     container_name: gw-fyp1-db
     restart: unless-stopped
@@ -11,11 +8,8 @@ services:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
-    # 127.0.0.1 means only this laptop can connect, not other computers on the network. Port 5433 on the laptop
-    # leads to the database's own port 5432 inside the container.
     ports:
       - "127.0.0.1:5433:5432"
-    # The data lives in a named volume (gw-fyp1_db_data), so it survives stopping or replacing the container
     volumes:
       - db_data:/var/lib/postgresql/data
     healthcheck:

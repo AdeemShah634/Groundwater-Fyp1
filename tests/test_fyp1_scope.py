@@ -1,5 +1,3 @@
-"""The FYP-I version holds the four pages only: no stress map, risk ranking or long-term outlook, which are FYP-II."""
-
 import json
 import re
 

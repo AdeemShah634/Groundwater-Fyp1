@@ -1,5 +1,3 @@
-"""Load, validate and clean the raw data, then write combined_monthly.csv and the data quality report."""
-
 import hashlib
 import json
 import logging
@@ -18,36 +16,32 @@ DEMAND_COLUMNS = ["district_id", "population_2023", "tubewells_total", "pop_dens
                   "tubewells_estimated", "shares_pbs_figures_with", "pct_individually_owned"]
 FORECAST_FILE_COLUMNS = ["district_id", "model", "month", "horizon_month", "yhat_mm", "lower_mm", "upper_mm",
                          "below_floor", "trained_until"]
-FORECAST_COLUMNS = FORECAST_FILE_COLUMNS + ["run_at"]  # The time of the run is kept in the run record
+FORECAST_COLUMNS = FORECAST_FILE_COLUMNS + ["run_at"]
 BACKTEST_COLUMNS = ["district_id", "model", "origin", "month", "horizon_month", "predicted_mm", "lower_mm",
                     "upper_mm", "actual_mm"]
 ACCURACY_COLUMNS = ["district_id", "model", "horizon_year", "rmse_mm", "mae_mm", "coverage_pct", "used_for_tuning"]
 
 
 class DataValidationError(Exception):
-    """A raw file differs from what the project expects, so the run must stop rather than guess."""
+    pass
 
 
 def sha256_of_file(path):
-    """Take a file path; return its SHA-256 fingerprint as text."""
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
 def raw_data_files(raw_dir, checksums_file):
-    """Take a raw folder; return every data file in it, sorted, without checksums files or saved updates."""
     updates = Path(raw_dir) / config.SATELLITE_UPDATES_DIR.name
     return sorted(path for path in Path(raw_dir).rglob("*")
                   if path.is_file() and path != Path(checksums_file) and updates not in path.parents)
 
 
 def compute_checksums(raw_dir, checksums_file):
-    """Take the raw folder; return {relative path: fingerprint} for every data file."""
     return {path.relative_to(raw_dir).as_posix(): sha256_of_file(path)
             for path in raw_data_files(raw_dir, checksums_file)}
 
 
 def ensure_checksums(raw_dir=config.RAW_DIR, checksums_file=config.CHECKSUMS_FILE, create_if_missing=True):
-    """Create the checksums file on the first run, or check the raw files against it; return the number of files."""
     current = compute_checksums(raw_dir, checksums_file)
     if not Path(checksums_file).exists():
         if not create_if_missing:
@@ -67,17 +61,14 @@ def ensure_checksums(raw_dir=config.RAW_DIR, checksums_file=config.CHECKSUMS_FIL
 
 
 def load_monthly(path):
-    """Take a CSV path; return its rows."""
     return pd.read_csv(path, dtype={"district": str, "month": str})
 
 
 def expected_months(last_month=None):
-    """Take the newest month (default: the files in use); return every month from FIRST_MONTH to it as 'YYYY-MM'."""
     return pd.period_range(config.FIRST_MONTH, last_month or config.LAST_MONTH, freq="M").astype(str)
 
 
 def validate_monthly(monthly, value_column, completeness_column, last_month=None):
-    """Take a monthly table and its expected newest month; return 'v2' or 'v3', or stop listing every problem."""
     columns = set(monthly.columns)
     version_columns = {
         "v2": {"district", "month", value_column},
@@ -106,14 +97,12 @@ def validate_monthly(monthly, value_column, completeness_column, last_month=None
 
 
 def check_same_version(versions):
-    """Take the version of each satellite file; return the shared version, or stop if they are mixed."""
     if len(set(versions)) != 1:
         raise DataValidationError("v2 and v3 files must not be mixed: use all three from the same extraction")
     return versions[0]
 
 
 def build_flags(monthly, value_column, completeness_column, minimum_complete):
-    """Take one monthly table; return one quality flag per row, its most serious problem; values are never changed."""
     flags = pd.Series(config.FLAG_OK, index=monthly.index, dtype=object)
     if completeness_column in monthly.columns:
         flags = flags.mask(~(monthly[completeness_column] >= minimum_complete), config.FLAG_INCOMPLETE)
@@ -124,12 +113,10 @@ def build_flags(monthly, value_column, completeness_column, minimum_complete):
 
 
 def district_ids():
-    """Return {district name: district_id}, numbered alphabetically from 1."""
     return {name: position for position, name in enumerate(config.DISTRICT_NAMES, start=1)}
 
 
 def build_combined(groundwater, rainfall):
-    """Take validated groundwater and rainfall tables; return the 8-column combined table, sorted."""
     groundwater = groundwater.assign(gws_flag=build_flags(
         groundwater, "gws_mm", "days_in_data", config.MIN_DAILY_IMAGES_PER_MONTH))
     rainfall = rainfall.assign(rain_flag=build_flags(
@@ -144,7 +131,6 @@ def build_combined(groundwater, rainfall):
 
 
 def check_usable(combined):
-    """Take the combined table; stop, naming the months, if a value is empty, negative or from an incomplete month."""
     flags = combined[["gws_flag", "rain_flag"]]
     unusable = combined[flags.isin(config.UNUSABLE_FLAGS).any(axis=1)]
     if len(unusable):
@@ -156,12 +142,10 @@ def check_usable(combined):
 
 
 def validate_boundaries(path=config.DISTRICTS_GEOJSON):
-    """Take the GeoJSON path; return {version, features, geometry_types}, or stop listing every problem."""
     geojson = json.loads(Path(path).read_text(encoding="utf-8"))
     features = geojson["features"]
     problems = []
 
-    # A GeoJSON file with no "crs" entry is longitude/latitude by the format's own standard.
     stated_crs = json.dumps(geojson.get("crs", "CRS84"))
     if "CRS84" not in stated_crs and "4326" not in stated_crs:
         problems.append(f"unexpected coordinate system: {stated_crs}")
@@ -186,12 +170,10 @@ def validate_boundaries(path=config.DISTRICTS_GEOJSON):
 
 
 def to_multipolygon(geometry):
-    """Take a Polygon or MultiPolygon; return a MultiPolygon, so every district has the same shape type."""
     return MultiPolygon([geometry]) if isinstance(geometry, Polygon) else geometry
 
 
 def build_district_rows(path=config.DISTRICTS_GEOJSON):
-    """Take the GeoJSON path; return one dict per district, in district_id order, ready for the database."""
     features = json.loads(Path(path).read_text(encoding="utf-8"))["features"]
     ids = district_ids()
     rows = []
@@ -208,12 +190,10 @@ def build_district_rows(path=config.DISTRICTS_GEOJSON):
 
 
 def first_day_of_month(months):
-    """Take a column of 'YYYY-MM' text; return dates. The database stores each month as its first day."""
     return pd.to_datetime(months + "-01").dt.date
 
 
 def split_combined(path=config.COMBINED_CSV):
-    """Take the combined CSV path; return (groundwater, rainfall) tables shaped for the database."""
     combined = pd.read_csv(path)
     combined["month"] = first_day_of_month(combined["month"])
     groundwater = combined[["district_id", "month", "gws_mm", "grace_gap", "gws_flag"]].rename(
@@ -223,11 +203,8 @@ def split_combined(path=config.COMBINED_CSV):
     return groundwater, rainfall
 
 
-# PBS demand files: checked here, prepared by scripts/prepare_demand_data.py
-
 def check_demand_files(population_csv=config.POPULATION_CSV, tubewells_csv=config.TUBEWELLS_CSV,
                        ownership_csv=config.OWNERSHIP_CSV):
-    """Take the three PBS CSV paths; return their key totals, or stop listing every difference."""
     population = pd.read_csv(population_csv)
     tubewells = pd.read_csv(tubewells_csv)
     ownership = pd.read_csv(ownership_csv)
@@ -254,7 +231,6 @@ def check_demand_files(population_csv=config.POPULATION_CSV, tubewells_csv=confi
 
 
 def build_demand_rows(path=config.DEMAND_CSV):
-    """Take the demand CSV path; return one row per district, in district_id order, ready for the database."""
     if not Path(path).exists():
         raise DataValidationError(f"{path} not found. Create it with: python -m scripts.prepare_demand_data")
     demand = pd.read_csv(path)
@@ -285,17 +261,13 @@ def build_demand_rows(path=config.DEMAND_CSV):
     return demand.sort_values("district_id")[DEMAND_COLUMNS].reset_index(drop=True)
 
 
-# Forecast results: checked here, made by python -m core.evaluate
-
 def read_forecast_run(run_file=config.FORECAST_RUN_FILE):
-    """Take the path of the run record; return it: when the forecasts were made and how the settings were chosen."""
     if not Path(run_file).exists():
         raise DataValidationError(f"{run_file} not found. Create it with: python -m core.evaluate")
     return json.loads(Path(run_file).read_text(encoding="utf-8"))
 
 
 def read_result_file(path, name, must_be_filled, rows_per_district_and_model):
-    """Take a result file and what it must hold; return its rows, or stop listing every difference."""
     if not Path(path).exists():
         raise DataValidationError(f"{path} not found. Create it with: python -m core.evaluate")
     rows = pd.read_csv(path)
@@ -315,18 +287,15 @@ def read_result_file(path, name, must_be_filled, rows_per_district_and_model):
 
 
 def build_forecast_rows(forecast_csv=config.FORECAST_CSV, run_file=config.FORECAST_RUN_FILE):
-    """Take the forecast file and its run record; return one row per district, model and future month."""
     forecasts = read_result_file(forecast_csv, "Forecast file", ["yhat_mm", "below_floor", "trained_until"],
                                  config.FORECAST_HORIZON_MONTHS)
     forecasts["month"] = first_day_of_month(forecasts["month"])
     forecasts["trained_until"] = first_day_of_month(forecasts["trained_until"])
-    # UTC and whole microseconds: exactly the form in which the database gives a time back
     forecasts["run_at"] = pd.Timestamp(read_forecast_run(run_file)["run_at"]).tz_convert("UTC").as_unit("us")
     return forecasts[FORECAST_COLUMNS]
 
 
 def build_backtest_rows(backtest_csv=config.BACKTEST_CSV):
-    """Take the backtest file; return one row per district, model, cut-off and forecast month."""
     origins = len(config.TUNING_ORIGINS) + len(config.REPORTING_ORIGINS)
     backtest = read_result_file(backtest_csv, "Backtest file", ["predicted_mm", "actual_mm"],
                                 origins * config.FORECAST_HORIZON_MONTHS)
@@ -336,22 +305,19 @@ def build_backtest_rows(backtest_csv=config.BACKTEST_CSV):
 
 
 def build_accuracy_rows(accuracy_csv=config.ACCURACY_CSV):
-    """Take the accuracy file; return one row per district, model and horizon year, for each kind of cut-off."""
     horizon_years = config.FORECAST_HORIZON_MONTHS // config.MONTHS_PER_YEAR
-    kinds_of_cutoff = 2  # Tuning cut-offs and reporting cut-offs are kept apart
+    kinds_of_cutoff = 2
     accuracy = read_result_file(accuracy_csv, "Accuracy file", ["rmse_mm", "mae_mm"], horizon_years * kinds_of_cutoff)
     return accuracy[ACCURACY_COLUMNS]
 
 
 def largest_groundwater_jumps(combined):
-    """Take the combined table; return the largest month-to-month groundwater changes, for reporting only."""
     change = combined.groupby("district_id")["gws_mm"].diff()
     jumps = combined.assign(change_mm=change, size_mm=change.abs())
     return jumps.nlargest(config.LARGEST_JUMPS_TO_REPORT, "size_mm")[["district", "month", "gws_mm", "change_mm"]]
 
 
 def flag_rows(combined):
-    """Take the combined table; return report table rows counting each flag in each flag column."""
     rows = []
     for column in ("gws_flag", "rain_flag"):
         counts = combined[column].value_counts()
@@ -360,7 +326,6 @@ def flag_rows(combined):
 
 
 def completeness_lines(version):
-    """Take the extraction version; return the report's explanation of how a month's completeness is known."""
     if version == "v3":
         return [f"The v3 files count what went into each month, so completeness is proven: a month with fewer than "
                 f"{config.MIN_DAILY_IMAGES_PER_MONTH} daily groundwater images or {config.PENTADS_PER_MONTH} rainfall "
@@ -372,7 +337,6 @@ def completeness_lines(version):
 
 
 def method_line(version):
-    """Take the extraction version; return the report's limitation line on the script that made the satellite files."""
     if version == "v3":
         return ("- The v3 files were made by `scripts/update_satellite_data.py`, with the method of "
                 "`earthengine/extract_balochistan_gee_v3_latest.js`.")
@@ -383,7 +347,6 @@ def method_line(version):
 
 
 def build_report(combined, version, file_count, boundaries, demand):
-    """Take every check's results; return the data quality report as Markdown text."""
     jump_rows = [f"| {row.district} | {row.month} | {row.gws_mm:.1f} | {row.change_mm:+.1f} |"
                  for row in largest_groundwater_jumps(combined).itertuples()]
     gap_rows = int(combined["grace_gap"].sum())
@@ -473,10 +436,8 @@ def build_report(combined, version, file_count, boundaries, demand):
 
 
 def run_cleaning():
-    """Run every check, then write combined_monthly.csv and the report. Returns the combined table."""
     file_count = ensure_checksums()
     if config.SATELLITE_DIR != config.RAW_DIR:
-        # A saved update is checked against the fingerprints written when it was saved; they must exist
         file_count += ensure_checksums(config.SATELLITE_DIR, config.SATELLITE_DIR / config.CHECKSUMS_FILE.name,
                                        create_if_missing=False)
     groundwater = load_monthly(config.GROUNDWATER_CSV)
@@ -490,7 +451,6 @@ def run_cleaning():
     combined = build_combined(groundwater, rainfall)
     config.PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
     config.REPORTS_DIR.mkdir(parents=True, exist_ok=True)
-    # A fixed line ending gives byte-identical output on every computer.
     combined.to_csv(config.COMBINED_CSV, index=False, lineterminator="\n")
     report = build_report(combined, version, file_count, boundaries, demand)
     config.DATA_QUALITY_REPORT.write_text(report, encoding="utf-8", newline="\n")

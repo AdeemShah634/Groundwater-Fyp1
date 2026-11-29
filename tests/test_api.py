@@ -1,5 +1,3 @@
-"""Tests for the web API (api/main.py), on the real project files loaded into the test database."""
-
 import datetime
 import io
 import json
@@ -25,24 +23,20 @@ EVERY_ADDRESS = ["/api/meta", "/api/districts", "/api/boundaries", "/api/model-a
 
 
 def next_month(month, months_after=1):
-    """Take a month 'YYYY-MM'; return the month that many months later, as 'YYYY-MM'."""
     return str(pd.Period(month, "M") + months_after)
 
 
 def as_date(month):
-    """Take a month 'YYYY-MM'; return its first day, the way the database stores months."""
     return datetime.date.fromisoformat(month + "-01")
 
 
 @pytest.fixture(scope="module")
 def test_url():
-    """Return the test database's address, built from the real one by changing only the database name."""
     return make_url(db.read_database_url()).set(database=config.TEST_DATABASE_NAME)
 
 
 @pytest.fixture(scope="module")
 def client(test_url):
-    """Load the real project files into the test database; give the tests an API that reads it."""
     db.load_database(test_url)
     with TestClient(create_app(test_url)) as test_client:
         yield test_client
@@ -50,7 +44,6 @@ def client(test_url):
 
 @pytest.fixture(scope="module")
 def stored(test_url, client):
-    """Return the test database's tables as core/db.py reads them, to compare the API's answers with."""
     engine = db.get_engine(test_url)
     with engine.connect() as connection:
         tables = db.stored_rows(connection)
@@ -71,9 +64,7 @@ def test_meta_describes_the_data_in_the_database(client):
     assert meta["band_opacity"] == config.CHART_BAND_OPACITY
     assert meta["interval_width"] == config.FORECAST_INTERVAL_WIDTH
     assert {model["model"]: model["marker"] for model in meta["models"]} == config.MODEL_MARKERS
-    # The website tells the two forecasting models from the two yardsticks by this flag
     assert {model["model"] for model in meta["models"] if not model["is_yardstick"]} == set(config.FORECASTING_MODELS)
-    # The model comparison page's plain names, and the Overview's and About page's facts
     assert {model["model"]: model["plain_label"] for model in meta["models"]} == config.MODEL_PLAIN_LABELS
     assert meta["datasets"] == list(config.DATASETS)
     assert meta["sources"] == json.loads(json.dumps(config.DATA_SOURCES))
@@ -90,8 +81,8 @@ def test_districts_come_in_id_order_with_the_boundary_mismatches_flagged(client)
 def test_boundaries_are_every_district_simplified_and_under_the_size_limit(client):
     response = client.get("/api/boundaries")
     assert response.headers["content-type"] == "application/geo+json"
-    assert response.headers["content-encoding"] == "gzip"  # Sent compressed
-    assert len(response.content) < config.MAX_BOUNDARIES_KB * 1024  # Even before compression
+    assert response.headers["content-encoding"] == "gzip"
+    assert len(response.content) < config.MAX_BOUNDARIES_KB * 1024
     features = response.json()["features"]
     assert [feature["properties"]["district_id"] for feature in features] == list(range(1, DISTRICTS + 1))
     assert {feature["geometry"]["type"] for feature in features} == {"MultiPolygon"}
@@ -140,7 +131,7 @@ def test_other_models_carry_no_floor_marks_and_a_band_only_if_they_have_one(clie
 
 
 def test_districts_that_do_not_exist_are_refused(client):
-    assert client.get("/api/districts/0/monthly").status_code == 422  # Ids start at 1
+    assert client.get("/api/districts/0/monthly").status_code == 422
     for path in (f"/api/districts/{DISTRICTS + 1}/monthly", f"/api/districts/{DISTRICTS + 1}/forecast"):
         response = client.get(path)
         assert response.status_code == 404
@@ -194,7 +185,7 @@ def test_the_demand_download_is_the_stored_demand_table_as_csv(client, stored):
 
 def test_every_answer_comes_within_the_time_target(client):
     for address in EVERY_ADDRESS:
-        client.get(address)  # The first request may build a cached answer
+        client.get(address)
         started = time.perf_counter()
         assert client.get(address).status_code == 200
         assert (time.perf_counter() - started) * 1000 < config.API_RESPONSE_TARGET_MS, address
@@ -231,7 +222,6 @@ def test_the_api_holds_no_sql_and_reads_only_through_core():
         assert not re.search(r"\b(SELECT|INSERT|UPDATE|DELETE|CREATE)\b", source), path.name
         core_imports = {name.strip() for line in re.findall(r"^from core import (.+)$", source, re.MULTILINE)
                         for name in line.split(",")}
-        # Never forecast or evaluate: no fitting. dataset only reads stored tables
         assert core_imports <= {"config", "dataset", "db", "model_choice"}, path.name
         assert set(re.findall(r"^from (sqlalchemy\S*) import", source, re.MULTILINE)) <= {"sqlalchemy.exc"}, path.name
 

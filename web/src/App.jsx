@@ -6,11 +6,9 @@ import { ErrorMessage, Loading } from "./components/Status.jsx";
 import AboutPage from "./pages/AboutPage.jsx";
 import OverviewPage from "./pages/OverviewPage.jsx";
 
-// The graphs' library (Chart.js) is fetched only when a page with graphs is opened, so the first page appears sooner
 const DatasetPage = lazy(() => import("./pages/DatasetPage.jsx"));
 const ModelsPage = lazy(() => import("./pages/ModelsPage.jsx"));
 
-// What every page needs, asked for once when the dashboard opens
 const START = ["/api/meta", "/api/districts", "/api/boundaries"];
 
 export default function App() {
@@ -31,7 +29,6 @@ export default function App() {
   return <Dashboard route={route} answers={start.data} />;
 }
 
-/** Take the three starting answers; return them with a look-up of the districts by id, made once. */
 function prepare([meta, districts, boundaries]) {
   return {
     meta,
@@ -50,7 +47,6 @@ function Dashboard({ route, answers }) {
     document.title = `${data.meta.title} · Dashboard`;
   }, [data.meta.title]);
 
-  // The Dataset Explorer and the model comparison keep their chosen district in the address, so it can be bookmarked
   const chooseOn = (page) => (districtId) => {
     window.location.hash = routeHash(page, { district: districtId });
   };

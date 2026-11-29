@@ -1,5 +1,3 @@
-// The dashboard's graphs (Chart.js). Every graph has a title, axis titles with units and a source line.
-// Colours of the results come from the API; the graphs' own colours come from the page's style.
 import { useMemo } from "react";
 import {
   BarElement,
@@ -16,21 +14,17 @@ import { Bar, Line } from "react-chartjs-2";
 import { bandName, mm, monthLabel, signed } from "../format.js";
 import { TRACK_RECORD_YEAR_TICK_STEP, YEAR_TICK_STEP } from "../settings.js";
 
-// The API names each model's marker as the static charts do; these are the same shapes in Chart.js
 const POINT_STYLES = { o: "circle", s: "rect", "^": "triangle", D: "rectRot", X: "crossRot", "*": "star", P: "cross",
   v: "triangle" };
-// Chart.js has no downward triangle: the upward one is turned round for "v"
 const POINT_ROTATION = { v: 180 };
 
-// The graphs' own colours and font, read once from the style sheet (styles.css), which is in place before this file
-// loads: the graphs are fetched only when a page with graphs is opened
 const pageStyle = getComputedStyle(document.documentElement);
 const token = (name) => pageStyle.getPropertyValue(name).trim();
 
 ChartJS.register(BarElement, CategoryScale, Filler, Legend, LinearScale, LineElement, PointElement, Tooltip);
 ChartJS.defaults.font.family = token("--font");
 ChartJS.defaults.color = token("--chart-text");
-ChartJS.defaults.animation = false; // A graph redraws at once when another district or cut-off is chosen
+ChartJS.defaults.animation = false;
 
 const TEXT_COLOUR = token("--chart-text");
 const INK_COLOUR = token("--ink");
@@ -42,7 +36,6 @@ const TREND_COLOUR = token("--chart-trend");
 const SHADE_GAP = token("--chart-shade-gap");
 const SHADE_FORECAST = token("--chart-shade-forecast");
 
-/** Take a colour '#RRGGBB' and an opacity; return the colour as 'rgba(...)'. */
 function faint(hex, opacity) {
   const [red, green, blue] = [1, 3, 5].map((start) => parseInt(hex.slice(start, start + 2), 16));
   return `rgba(${red}, ${green}, ${blue}, ${opacity})`;
@@ -50,7 +43,6 @@ function faint(hex, opacity) {
 
 const empty = (count) => Array(count).fill(null);
 
-// Shades stretches of months behind the lines (the GRACE gap, the forecast) and marks a past forecast's cut-off
 const monthMarks = {
   id: "monthMarks",
   beforeDatasetsDraw(chart, _args, options) {
@@ -85,7 +77,6 @@ const monthMarks = {
   },
 };
 
-/** Take the months on the x axis; return tick settings that label every few Januaries with the year. */
 function yearTicks(labels, step = YEAR_TICK_STEP) {
   return {
     autoSkip: false,
@@ -98,7 +89,6 @@ function yearTicks(labels, step = YEAR_TICK_STEP) {
   };
 }
 
-/** Take a district's real months and a number of months, or none; return that many of the newest, or all. */
 function newestMonths(monthly, count) {
   if (!count || count >= monthly.months.length) return monthly;
   const start = monthly.months.length - count;
@@ -107,7 +97,6 @@ function newestMonths(monthly, count) {
   );
 }
 
-/** The real record and the forecast with its band; contextMonths limits how many real months come before it. */
 export function GroundwaterChart({ name, monthly: record, forecast, model, meta, contextMonths }) {
   const monthly = useMemo(() => newestMonths(record, contextMonths), [record, contextMonths]);
   const tickStep = contextMonths ? TRACK_RECORD_YEAR_TICK_STEP : YEAR_TICK_STEP;
@@ -149,11 +138,10 @@ export function GroundwaterChart({ name, monthly: record, forecast, model, meta,
           borderWidth: 0,
           pointRadius: 0,
           pointHoverRadius: 0,
-          fill: "-1", // Fills up to the upper edge: the band
+          fill: "-1",
         },
         {
           label: `Forecast: ${model.label} (most likely path)`,
-          // Starts at the newest real value, so the dashed line carries on from the real one
           data: [...empty(realCount - 1), monthly.gws_mm[realCount - 1], ...forecast.yhat_mm],
           borderColor: model.colour,
           backgroundColor: model.colour,
@@ -183,7 +171,7 @@ export function GroundwaterChart({ name, monthly: record, forecast, model, meta,
       },
       plugins: {
         legend: {
-          onClick: null, // Hiding one edge of the band would leave a broken shape
+          onClick: null,
           labels: {
             boxWidth: 14,
             boxHeight: 8,
@@ -240,7 +228,6 @@ export function GroundwaterChart({ name, monthly: record, forecast, model, meta,
   );
 }
 
-/** A district's real record with its trend line (Sen's slope) and its floor, for the Dataset Explorer. */
 export function RecordChart({ name, monthly, row, meta }) {
   const labels = monthly.months;
   const last = labels.length - 1;
@@ -267,7 +254,6 @@ export function RecordChart({ name, monthly, row, meta }) {
         },
         {
           label: trendLabel,
-          // A straight line: its two ends only, joined across the months between them
           data: labels.map((_, index) => (index === 0 ? trend.line_start_mm : index === last ? trend.line_end_mm : null)),
           spanGaps: true,
           borderColor: TREND_COLOUR,
@@ -305,7 +291,7 @@ export function RecordChart({ name, monthly, row, meta }) {
       plugins: {
         legend: { onClick: null, labels: { boxWidth: 14, boxHeight: 8 } },
         tooltip: {
-          filter: (item) => item.datasetIndex === 0, // The two straight lines are named in the legend
+          filter: (item) => item.datasetIndex === 0,
           callbacks: {
             title: (items) => monthLabel(labels[items[0].dataIndex]),
             label: (item) => `${item.dataset.label}: ${item.raw.toFixed(1)} mm`,
@@ -397,7 +383,6 @@ export function RainfallChart({ name, monthly, meta }) {
   );
 }
 
-/** Take the comparison's yearly rows, a model, a year and a measure; return that model's value in that year. */
 function yearValue(rows, model, year, measure) {
   return rows.find((row) => row.model === model && row.horizon_year === year)[measure];
 }

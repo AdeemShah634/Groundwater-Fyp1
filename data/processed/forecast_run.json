@@ -1,6 +1,6 @@
 {
-  "fingerprint": "7e88174e4538a7dc3b1b0535acc7646e4f3d43c76cbf82c746e01434603ef26c",
-  "run_at": "2026-11-29T18:05:43+00:00",
+  "fingerprint": "5dbb2500fddb36e885968822085549e97df3ec4fbf0527cc106473406d49e132",
+  "run_at": "2026-11-29T18:51:50+00:00",
   "chosen": {
     "prophet": "changepoint_prior_scale=0.01",
     "arima": "(1,0,0)(0,1,1,12)",

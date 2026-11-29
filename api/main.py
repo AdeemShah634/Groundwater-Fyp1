@@ -1,5 +1,3 @@
-"""The read-only web API: it serves the results the pipeline saved, as JSON, for the dashboard's four pages."""
-
 import logging
 import threading
 from contextlib import asynccontextmanager
@@ -15,14 +13,10 @@ from core import config, dataset, db, model_choice
 
 logger = logging.getLogger(__name__)
 
-# The forecasting models a visitor may ask for; /docs lists them
 Model = Enum("Model", {model: model for model in config.FORECAST_MODELS}, type=str)
 
 
-# Answers that change only when the pipeline runs
-
 def build_meta(connection):
-    """Return the facts, labels and colours the website needs before it shows anything."""
     return {
         "title": config.PROJECT_TITLE,
         "data_files": config.DATA_FILES_LABEL,
@@ -48,25 +42,21 @@ def build_meta(connection):
 
 
 def build_model_comparison(connection):
-    """Return the comparison of the forecasting models from the stored backtest."""
     return model_choice.comparison(db.read_backtest_results(connection), db.read_model_accuracy(connection))
 
 
 def build_dataset(connection):
-    """Return every district's data at a glance (the Dataset Explorer and the Overview)."""
     return dataset.district_rows(db.read_monthly(connection, db.groundwater_monthly),
                                  db.read_monthly(connection, db.rainfall_monthly), db.read_trends(connection),
                                  db.read_demand(connection), db.read_district_list(connection))
 
 
 def build_monthly_csv(connection):
-    """Return every district's months as CSV text: the cleaned groundwater and rainfall dataset."""
     return dataset.monthly_csv(db.read_monthly(connection, db.groundwater_monthly),
                                db.read_monthly(connection, db.rainfall_monthly), db.read_district_list(connection))
 
 
 def build_demand_csv(connection):
-    """Return the demand figures of every district as CSV text."""
     return dataset.demand_csv(db.read_demand(connection), db.read_district_list(connection))
 
 
@@ -76,15 +66,12 @@ CACHED = {"meta": build_meta, "districts": db.read_district_list, "boundaries": 
 
 
 class ResultCache:
-    """Keeps the cached answers until the run log records a newer successful run, so new data still shows."""
-
     def __init__(self):
         self.lock = threading.Lock()
         self.run_id = None
         self.answers = {}
 
     def get(self, connection, name):
-        """Take a connection and an answer's name in CACHED; return the answer, building it if needed."""
         latest = db.read_latest_run(connection)
         run_id = latest["run_id"] if latest else None
         with self.lock:
@@ -97,18 +84,15 @@ class ResultCache:
 
 
 def open_connection(request: Request):
-    """Give one request a connection from the pool; it goes back to the pool afterwards."""
     with request.app.state.engine.connect() as connection:
         yield connection
 
 
 def cached(request, connection, name):
-    """Return the answer called name from this API's cache."""
     return request.app.state.cache.get(connection, name)
 
 
 def no_such_district(district_id):
-    """Return the error for a district_id that is not stored."""
     return HTTPException(404, f"No district with id {district_id}. Ids run from 1 to {len(config.DISTRICT_NAMES)}.")
 
 
@@ -166,7 +150,6 @@ def dataset_overview(request: Request, connection=Depends(open_connection)):
 
 
 def csv_download(text, name):
-    """Take CSV text and a file name; return it as a file the browser saves."""
     return Response(text, media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
@@ -183,13 +166,11 @@ def download_demand(request: Request, connection=Depends(open_connection)):
 
 
 def database_unreachable(request: Request, error: OperationalError):
-    """Answer 503 (service unavailable) with what to do, when the database cannot be reached."""
     logger.warning("The database could not be reached for %s: %s", request.url.path, error.orig)
     return JSONResponse(status_code=503, content={"detail": f"The database cannot be reached. {config.DATABASE_HELP}"})
 
 
 def warm(app):
-    """Build every cached answer at start-up; if the database is down, log it and answer 503 until it is back."""
     try:
         with app.state.engine.connect() as connection:
             for name in CACHED:
@@ -200,7 +181,6 @@ def warm(app):
 
 @asynccontextmanager
 async def lifespan(app):
-    """Open one pool of database connections when the API starts, and close it when the API stops."""
     app.state.engine = db.get_engine(app.state.database_url)
     if app.state.warm_cache:
         warm(app)
@@ -209,7 +189,6 @@ async def lifespan(app):
 
 
 def create_app(database_url=None, warm_cache=True):
-    """Take a database address (default: DATABASE_URL from .env) and whether to warm the cache; return the web API."""
     app = FastAPI(title=f"{config.PROJECT_TITLE} — API", version=config.API_VERSION, lifespan=lifespan,
                   description="Read-only access to the results the pipeline saved: districts, monthly groundwater "
                               "and rainfall, forecasts, model accuracy, every district's data at a "

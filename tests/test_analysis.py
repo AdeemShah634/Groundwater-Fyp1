@@ -1,5 +1,3 @@
-"""Tests for core/analysis.py and core/plots.py, against numbers worked out by hand. No database is needed."""
-
 import csv
 import itertools
 import math
@@ -12,31 +10,26 @@ import pytest
 
 from core import analysis, clean, config, plots
 
-# A made-up yearly cycle, so a test can prove that the cycle itself is never mistaken for a trend
 YEARLY_CYCLE = [5, 9, 2, 7, 1, 8, 3, 6, 4, 0, 10, 11]
-MONTHS_IN_RECORD = len(clean.expected_months())  # The real record (284 months); also the made-up series
+MONTHS_IN_RECORD = len(clean.expected_months())
 PNG_SIGNATURE = b"\x89PNG"
 
 
 def monthly_table(values, value_column="gws_mm", first_month="2003-02", district_id=1):
-    """Make a one-district monthly table, shaped like the ones clean.split_combined returns."""
     months = pd.period_range(first_month, periods=len(values), freq="M")
     return pd.DataFrame({"district_id": district_id, "month": [month.to_timestamp().date() for month in months],
                          value_column: values})
 
 
 def yearly_totals_table(totals, first_month="2022-06"):
-    """Make a rainfall table whose 12-month windows add up to the given totals."""
     return monthly_table([total / 12 for total in totals for _ in range(12)], "rain_mm", first_month)
 
 
 def single_trend(values, test=analysis.seasonal_test):
-    """Run a trend test on one made-up series; return its row."""
     return analysis.trend_rows(analysis.monthly_matrix(monthly_table(values), "gws_mm"), "made_up", test).iloc[0]
 
 
 def read_points(column):
-    """Return {district_id: [(year, calendar month, value), ...]}, read with Python's csv reader on purpose."""
     points = defaultdict(list)
     with open(config.COMBINED_CSV, encoding="utf-8", newline="") as csv_file:
         for row in csv.DictReader(csv_file):
@@ -45,13 +38,11 @@ def read_points(column):
 
 
 def p_value_by_hand(s, variance):
-    """Take a Mann-Kendall score and its variance; return the two-sided p-value, by the published formula."""
     z_value = 0 if s == 0 else (s - math.copysign(1, s)) / math.sqrt(variance)
     return 2 * (1 - statistics.NormalDist().cdf(abs(z_value)))
 
 
 def seasonal_test_by_hand(points):
-    """Take (year, calendar month, value) points; return the Seasonal Mann-Kendall slope and p-value."""
     by_month = defaultdict(list)
     for year, month, value in points:
         by_month[month].append((year, value))
@@ -66,14 +57,12 @@ def seasonal_test_by_hand(points):
 
 
 def whole_year_totals_by_hand(points):
-    """Take one district's (year, calendar month, value) points; return the totals of its whole 12-month windows."""
     values = [value for _, _, value in points]
-    values = values[len(values) % 12:]  # The part-year at the start makes no whole window
+    values = values[len(values) % 12:]
     return [sum(values[start:start + 12]) for start in range(0, len(values), 12)]
 
 
 def annual_test_by_hand(totals):
-    """Take totals in order; return the Mann-Kendall slope and p-value."""
     pairs = list(itertools.combinations(enumerate(totals), 2))
     slopes = [(value_b - value_a) / (index_b - index_a) for (index_a, value_a), (index_b, value_b) in pairs]
     s = sum((value_b > value_a) - (value_b < value_a) for (_, value_a), (_, value_b) in pairs)
@@ -82,7 +71,6 @@ def annual_test_by_hand(totals):
 
 
 def evidence_with(tubewell_rho=-0.5, tubewell_p=0.01, rainfall_p=0.5, held_p=0.5, robust_p=0.01):
-    """Make evidence rows holding the given results, for testing the wording rules."""
     rows = [(config.TEST_TUBEWELLS, tubewell_rho, tubewell_p, False),
             (config.TEST_TUBEWELLS, tubewell_rho, robust_p, True),
             (config.TEST_RAINFALL_ANNUAL, 0.5, rainfall_p, False),
@@ -93,7 +81,6 @@ def evidence_with(tubewell_rho=-0.5, tubewell_p=0.01, rainfall_p=0.5, held_p=0.5
 
 @pytest.fixture(scope="module")
 def tables():
-    """Calculate everything once from the real project files; return it by name."""
     groundwater, rainfall = clean.split_combined()
     demand_rows = clean.build_demand_rows()
     latitudes = analysis.district_latitudes(clean.build_district_rows())
@@ -106,7 +93,6 @@ def tables():
 
 @pytest.fixture(scope="module")
 def run_folder(tmp_path_factory):
-    """Run the whole analysis once on the real files, into a temporary folder; return that folder."""
     folder = tmp_path_factory.mktemp("analysis")
     analysis.run_analysis(report_path=folder / "report.md", figures_dir=folder)
     return folder
@@ -132,7 +118,6 @@ def test_matrix_keeps_an_empty_column_for_a_missing_month():
 def test_twelve_month_windows_end_at_the_newest_month_and_leave_out_the_part_year_at_the_start(tables):
     totals = analysis.twelve_month_totals(tables["rainfall"])
     newest = pd.Period(config.LAST_MONTH, "M")
-    # The earliest window that ends in the newest month's calendar month and holds 12 real months
     first_end = newest - 12 * ((newest - (pd.Period(config.FIRST_MONTH, "M") + 11)).n // 12)
     assert totals.shape == (35, (newest - first_end).n // 12 + 1)
     assert str(totals.columns[0]) == str(first_end)
@@ -204,13 +189,11 @@ def test_trend_rows_are_sorted_and_have_one_row_per_district_per_measure(tables)
 
 
 def test_corrected_test_treats_identical_months_as_one_piece_of_evidence_per_year():
-    """If all 12 months of a year are equal, the corrected test must reduce to a plain test on the yearly values."""
     yearly = [3, 1, 4, 2, 6, 5, 8, 7, 9, 12, 10, 11, 14, 13, 15, 18, 16, 17, 20, 19, 21, 23, 22]
     groundwater = monthly_table([value for value in yearly for _ in range(12)]).assign(grace_gap=0)
     pairs = list(itertools.combinations(yearly, 2))
     s = sum((later > earlier) - (later < earlier) for earlier, later in pairs)
     count = len(yearly)
-    # This form of the test has no continuity correction
     z_value = s / math.sqrt(count * (count - 1) * (2 * count + 5) / 18)
     expected = 2 * (1 - statistics.NormalDist().cdf(abs(z_value)))
     found = analysis.groundwater_checks(groundwater).iloc[0]["corrected_p_value"]
@@ -222,15 +205,15 @@ def test_gap_free_slope_ignores_the_gap_months():
     values = [month / 12 for month in range(MONTHS_IN_RECORD)]
     table = monthly_table(values).assign(grace_gap=0)
     table.loc[100:110, "grace_gap"] = 1
-    table.loc[100:110, "gws_mm"] = 10_000  # Wild values that only a gap-free calculation can ignore
+    table.loc[100:110, "gws_mm"] = 10_000
     row = analysis.groundwater_checks(table).iloc[0]
     assert row["slope_without_gap_months"] == pytest.approx(1.0)
 
 
 @pytest.mark.parametrize("totals, expected", [
-    ([10, 30, 40, 20], 37.5),  # Beats 1 of 4, ties itself: (25 + 50) / 2
-    ([30, 40, 20, 10], 12.5),  # Driest on record: (0 + 25) / 2
-    ([10, 20, 30, 40], 87.5),  # Wettest on record: (75 + 100) / 2
+    ([10, 30, 40, 20], 37.5),
+    ([30, 40, 20, 10], 12.5),
+    ([10, 20, 30, 40], 87.5),
 ])
 def test_percentile_by_hand(totals, expected):
     row = analysis.rainfall_deficit_rows(yearly_totals_table(totals)).iloc[0]
@@ -268,7 +251,6 @@ def test_real_deficit_matches_a_calculation_by_hand(tables):
 
 
 def test_spearman_row_by_hand():
-    """Rank differences 1, 1, 1, 1, 0: rho = 1 - 6 x 4 / (5 x 24) = 0.8, and t = 2.309 on 3 df gives p = 0.104."""
     row = analysis.spearman_row("made_up", [1, 2, 3, 4, 5], [2, 1, 4, 3, 5])
     assert row["spearman_rho"] == pytest.approx(0.8)
     assert row["p_value"] == pytest.approx(0.104, abs=0.001)
@@ -277,7 +259,6 @@ def test_spearman_row_by_hand():
 
 
 def test_holding_fixed_row_by_hand():
-    """(0.5 - 0.25) / (0.75) = 1/3. t = 1/3 x sqrt(32 / (8/9)) = 2.0 on 32 degrees of freedom: p = 0.054."""
     half = {"spearman_rho": 0.5, "n_districts": 35}
     row = analysis.holding_fixed_row("made_up", half, half, half)
     assert row["spearman_rho"] == pytest.approx(1 / 3)
@@ -292,7 +273,6 @@ def test_holding_fixed_row_by_hand():
     (config.TEST_SLOPE_LATITUDE, "latitude"),
 ])
 def test_real_rho_matches_pandas_own_calculation(tables, test_name, x_column):
-    """pandas works out Spearman's rho with its own code, separate from SciPy's."""
     inputs = tables["inputs"]
     row = analysis.evidence_row(tables["evidence"], test_name)
     by_pandas = inputs[config.VARIABLE_GROUNDWATER].corr(inputs[x_column], method="spearman")
@@ -302,10 +282,8 @@ def test_real_rho_matches_pandas_own_calculation(tables, test_name, x_column):
 
 def test_inputs_join_the_right_values_to_the_right_districts(tables):
     inputs = tables["inputs"].set_index("district")
-    # Figures read by eye from demand_by_district.csv
     assert inputs.loc["Killa Abdullah", "tubewells_per_100_km2"] == 595.59
     assert inputs.loc["Quetta", "pop_density_per_km2"] == 691.61
-    # Balochistan runs from about 25 degrees north at the coast to about 32 at Zhob
     assert inputs.loc["Gwadar", "latitude"] < 26 < 31 < inputs.loc["Zhob", "latitude"]
 
 
@@ -334,8 +312,6 @@ def test_evidence_rows_are_sorted_as_the_database_returns_them(tables):
     assert evidence.equals(evidence.sort_values(["test_name", "excludes_boundary_mismatch"], ignore_index=True))
 
 
-# The recorded results, by the newest month of the files in use: the v2 files (2026-05) and the update to 2026-09.
-# If the method changes by accident, the test fails; a new data update adds its own record.
 RECORDED_RESULTS = {
     "2026-05": {
         "evidence": [(config.TEST_TUBEWELLS, False, -0.447, 0.0071), (config.TEST_TUBEWELLS, True, -0.420, 0.0291),
@@ -365,7 +341,6 @@ RECORDED_RESULTS = {
 
 
 def test_results_recorded_for_the_current_data(tables):
-    """These numbers are the recorded results; if the method changes by accident, this fails."""
     evidence = tables["evidence"]
     recorded = RECORDED_RESULTS[config.LAST_MONTH]
     for test_name, excludes, rho, p_value in recorded["evidence"]:
@@ -378,12 +353,12 @@ def test_results_recorded_for_the_current_data(tables):
 
 
 @pytest.mark.parametrize("arguments, allowed", [
-    ({}, True),  # Test 1 significant and negative, test 3 not significant
-    ({"tubewell_p": 0.2}, False),  # Test 1 not significant
-    ({"tubewell_rho": 0.5}, False),  # Significant, but more tubewells would mean slower loss
-    ({"rainfall_p": 0.01}, False),  # Rainfall matches too
-    ({"tubewell_p": 0.05}, False),  # Exactly at the level is not below it
-    ({"rainfall_p": 0.05}, True),  # Exactly at the level is not significant
+    ({}, True),
+    ({"tubewell_p": 0.2}, False),
+    ({"tubewell_rho": 0.5}, False),
+    ({"rainfall_p": 0.01}, False),
+    ({"tubewell_p": 0.05}, False),
+    ({"rainfall_p": 0.05}, True),
 ])
 def test_over_extraction_wording_rule(arguments, allowed):
     evidence = evidence_with(**arguments)
@@ -495,7 +470,7 @@ def test_district_names_on_a_chart_never_overlap_or_leave_it(tables, chart):
     axes = figure.axes[0]
     renderer = figure.canvas.get_renderer()
     boxes = [name.get_window_extent(renderer) for name in axes.texts]
-    assert len(boxes) >= config.FASTEST_FALLING_TO_LABEL - 1  # A name with no free side may be left out
+    assert len(boxes) >= config.FASTEST_FALLING_TO_LABEL - 1
     for first, second in itertools.combinations(boxes, 2):
         assert not first.overlaps(second)
     for box in boxes:
