@@ -65,27 +65,6 @@ def comparison(backtest, accuracy):
             "choice_check": evaluate.choice_check(choosing_errors)}
 
 
-def number_or_none(value):
-    """Take a number; return it as a float, or None if it is empty (JSON has no NaN)."""
-    return None if pd.isna(value) else float(value)
-
-
-def track_record(rows):
-    """Take one district's backtest rows of one model (db.read_district_backtest); return one dict per cut-off.
-
-    Each holds the cut-off ('YYYY-MM'), the forecast made from it with its band, the real values of those months,
-    and that forecast's RMSE, MAE and band coverage: the accuracy report's own calculation (evaluate.error_summary).
-    """
-    summary = evaluate.error_summary(rows, ["origin"]).set_index("origin")
-    return [{"origin": origin, "rmse_mm": float(summary.at[origin, "rmse_mm"]),
-             "mae_mm": float(summary.at[origin, "mae_mm"]),
-             "coverage_pct": number_or_none(summary.at[origin, "coverage_pct"]),
-             "months": cut_off["month"].tolist(),
-             **{column: [number_or_none(value) for value in cut_off[column]]
-                for column in ("predicted_mm", "lower_mm", "upper_mm", "actual_mm")}}
-            for origin, cut_off in rows.groupby("origin", sort=True)]
-
-
 # --- Blocks of forecast months (the S3 reliable horizon) ---
 
 def cutoff_group(rows):

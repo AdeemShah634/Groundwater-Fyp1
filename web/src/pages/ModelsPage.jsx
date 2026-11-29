@@ -4,7 +4,7 @@
 // forecast-review.md).
 import { useAnswers } from "../api.js";
 import { bandName, mm, monthLabel } from "../format.js";
-import { CoverageChart, ErrorByYearChart, GroundwaterChart, PastForecastsChart } from "../components/Charts.jsx";
+import { CoverageChart, ErrorByYearChart, GroundwaterChart } from "../components/Charts.jsx";
 import DistrictPicker from "../components/DistrictPicker.jsx";
 import { ErrorMessage, Loading } from "../components/Status.jsx";
 import { FORECAST_CONTEXT_MONTHS } from "../settings.js";
@@ -185,35 +185,16 @@ export default function ModelsPage({ meta, districts, districtId, onDistrict }) 
       </div>
 
       <section className="card">
-        <h2>Past forecasts against what really happened</h2>
-        <div className="district-tools">
-          <DistrictPicker districts={districts} selectedId={chosen.district_id} onSelect={onDistrict} />
-        </div>
-        <PastForecasts key={chosen.district_id} district={chosen} models={forecasting} meta={meta} />
-      </section>
-
-      <section className="card">
         <h2>
           {shown.label}'s forecast for the next {meta.horizon_months / 12} years · {chosen.name}
         </h2>
+        <div className="district-tools">
+          <DistrictPicker districts={districts} selectedId={chosen.district_id} onSelect={onDistrict} />
+        </div>
         <ShownForecast key={chosen.district_id} district={chosen} model={shown} meta={meta} />
       </section>
       <p className="note">{meta.notes.forecast}</p>
     </div>
-  );
-}
-
-/** One district's past forecasts from the forecasting models, beside what really happened. */
-function PastForecasts({ district, models, meta }) {
-  const answer = useAnswers([
-    `/api/districts/${district.district_id}/monthly`,
-    ...models.map((model) => `/api/districts/${district.district_id}/track-record?model=${model.model}`),
-  ]);
-  if (answer.loading) return <Loading text={`Loading ${district.name}'s past forecasts…`} />;
-  if (answer.error) return <ErrorMessage error={answer.error} onRetry={answer.retry} />;
-  const [monthly, ...records] = answer.data;
-  return (
-    <PastForecastsChart name={district.name} monthly={monthly} records={records} models={models} meta={meta} />
   );
 }
 

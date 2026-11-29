@@ -163,18 +163,6 @@ def test_the_short_summary_lines_carry_the_api_numbers(open_page, site):
     expect(page.locator(".timeline")).to_have_count(0)
 
 
-def test_past_forecasts_offer_each_cutoff_the_api_sends(open_page, site):
-    record = api(site, f"/api/districts/{EXAMPLE_ID}/track-record")
-    page = open_page(f"#/models?district={EXAMPLE_ID}", MODELS_TITLE)
-    choices = page.get_by_role("group", name="When the past forecasts were made").get_by_role("button")
-    expect(choices).to_have_count(len(record["cutoffs"]))
-    last = choices.last
-    last.click()
-    expect(last).to_have_attribute("aria-pressed", "true")
-    expect(page.locator("figcaption", has_text="forecasts made in")).to_contain_text(
-        month_label(record["cutoffs"][-1]["origin"]))
-
-
 def test_the_forecast_of_the_model_shown_is_drawn_with_its_note(open_page, site):
     meta = api(site, "/api/meta")
     shown = next(model for model in meta["models"] if model["is_model_shown"])
@@ -183,6 +171,17 @@ def test_the_forecast_of_the_model_shown_is_drawn_with_its_note(open_page, site)
                                             f"{meta['horizon_months'] // 12} years")).to_be_visible()
     expect(page.get_by_role("img", name=re.compile(r"monthly groundwater storage in mm, real from"))).to_be_visible()
     expect(page.get_by_text("The range is what matters")).to_be_visible()
+    assert page.page_errors == []
+
+
+def test_the_district_list_is_in_the_forecast_card_and_changes_its_district(open_page, site):
+    other = next(district for district in api(site, "/api/districts") if district["district_id"] != EXAMPLE_ID)
+    page = open_page(f"#/models?district={EXAMPLE_ID}", MODELS_TITLE)
+    card = page.locator("section.card", has=page.get_by_role("heading", name=re.compile("forecast for the next")))
+    expect(page.locator("select")).to_have_count(1)  # The page's one district list, inside the forecast card
+    card.locator("select").select_option(str(other["district_id"]))
+    expect(card.get_by_role("heading")).to_contain_text(other["name"])
+    expect(page.get_by_text("Past forecasts against what really happened")).to_have_count(0)
     assert page.page_errors == []
 
 

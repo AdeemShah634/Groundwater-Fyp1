@@ -14,8 +14,7 @@ from core import config
 WEB_SOURCE = config.PROJECT_ROOT / "web" / "src"
 FYP1_ADDRESSES = {"/api/meta", "/api/districts", "/api/boundaries", "/api/model-accuracy",
                   "/api/districts/{district_id}/monthly", "/api/districts/{district_id}/forecast",
-                  "/api/districts/{district_id}/track-record", "/api/dataset", "/api/download/monthly.csv",
-                  "/api/download/demand.csv"}
+                  "/api/dataset", "/api/download/monthly.csv", "/api/download/demand.csv"}
 FYP2_WORDS = re.compile(r"stress|risk|ranking|outlook", re.IGNORECASE)
 
 

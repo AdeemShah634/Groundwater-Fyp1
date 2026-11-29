@@ -405,9 +405,6 @@ DEMO_START_TIMEOUT_SECONDS = 60  # How long a server may take to answer before t
 # Which satellite files the results come from, in words, shown beside "data last updated"
 DATA_FILES_LABEL = ("the verified v2 extraction" if SATELLITE_DIR == RAW_DIR
                     else f"the satellite update saved for {SATELLITE_DIR.name}")
-# The past forecasts the model comparison page draws beside what really happened (step A6): every second reporting
-# cut-off, so that three forecasts cover the reporting months between them
-TRACK_RECORD_ORIGINS = REPORTING_ORIGINS[::2]
 # Notes shown wherever results reach users (the website's pages), defined once so every screen says the same. CLAUDE.md: stored water, never water-table depth; district averages; never "caused by"; never "AI".
 USER_NOTES = {
     "stored_water": "Groundwater is the amount of water stored underground, in millimetres of water. It is not the "

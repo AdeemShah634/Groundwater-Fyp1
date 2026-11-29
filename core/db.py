@@ -462,23 +462,6 @@ def read_district_forecast(connection, district_id, model):
     return dict(row) if row["months"] else None
 
 
-def read_district_backtest(connection, district_id, model, origins):
-    """Take a district_id, a model and cut-offs ('YYYY-MM'); return the backtest rows from those cut-offs.
-
-    One row per cut-off and forecast month, oldest first: origin and month ('YYYY-MM'), horizon_month,
-    predicted_mm, lower_mm, upper_mm and actual_mm. Empty if there are none.
-    """
-    return pd.read_sql(text("""
-        SELECT to_char(origin, 'YYYY-MM') AS origin, to_char(month, 'YYYY-MM') AS month, horizon_month,
-               predicted_mm, lower_mm, upper_mm, actual_mm
-        FROM backtest_results
-        WHERE district_id = :district_id AND model = :model AND to_char(origin, 'YYYY-MM') = ANY(:origins)
-        ORDER BY origin, month
-    """), connection, params={"district_id": district_id, "model": model, "origins": list(origins)},
-        # A model without a band has only empty band values: they must still read as empty numbers
-        dtype={"lower_mm": "float64", "upper_mm": "float64"})
-
-
 def stored_rows(connection):
     """Return {table name: every row now stored}, for the tables a load fills from pandas tables."""
     return {

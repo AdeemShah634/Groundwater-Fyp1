@@ -161,17 +161,6 @@ def district_forecast(district_id: int = Path(ge=1), model: Model = Query(Model(
             **series}
 
 
-@router.get("/districts/{district_id}/track-record", response_model=schemas.TrackRecord,
-            summary="One district's past forecasts beside what really happened, from the reporting cut-offs the "
-                    "dashboard shows")
-def district_track_record(district_id: int = Path(ge=1), model: Model = Query(Model(config.MODEL_SHOWN)),
-                          connection=Depends(open_connection)):
-    rows = db.read_district_backtest(connection, district_id, model.value, config.TRACK_RECORD_ORIGINS)
-    if rows.empty:
-        raise no_such_district(district_id)
-    return {"district_id": district_id, "model": model.value, "cutoffs": model_choice.track_record(rows)}
-
-
 @router.get("/model-accuracy", response_model=schemas.ModelComparison,
             summary="Every forecasting model compared on the backtest, and why the model shown was chosen")
 def model_accuracy(request: Request, connection=Depends(open_connection)):
@@ -236,7 +225,7 @@ def create_app(database_url=None, warm_cache=True):
     start-up; return the web API."""
     app = FastAPI(title=f"{config.PROJECT_TITLE} — API", version=config.API_VERSION, lifespan=lifespan,
                   description="Read-only access to the results the pipeline saved: districts, monthly groundwater "
-                              "and rainfall, forecasts, past forecasts, model accuracy, every district's data at a "
+                              "and rainfall, forecasts, model accuracy, every district's data at a "
                               "glance and the cleaned dataset as CSV downloads. "
                               "Groundwater is stored water in mm, not the depth to the water table; every value is "
                               "an average over the whole district.")

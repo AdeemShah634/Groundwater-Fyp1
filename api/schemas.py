@@ -96,26 +96,6 @@ class ForecastSeries(BaseModel):
     on_floor: list[bool | None] = Field(description="On the floor, as in MonthlySeries; for the model shown only")
 
 
-class PastForecast(BaseModel):
-    """One forecast made at a past cut-off, beside what really happened; every list is in the order of months."""
-    origin: str = Field(description="The cut-off: the last month the model saw ('YYYY-MM')")
-    rmse_mm: float = Field(description="This forecast's typical miss (RMSE) over its months, mm")
-    mae_mm: float
-    coverage_pct: float | None = Field(description="Share of real values inside the 80% band; empty without a band")
-    months: list[str]
-    predicted_mm: list[float]
-    lower_mm: list[float | None] = Field(description="80% band; empty for seasonal-naive")
-    upper_mm: list[float | None]
-    actual_mm: list[float] = Field(description="What really happened in those months")
-
-
-class TrackRecord(BaseModel):
-    """One district's past forecasts from one model, from the reporting cut-offs only."""
-    district_id: int
-    model: str
-    cutoffs: list[PastForecast] = Field(description="Oldest cut-off first")
-
-
 class ModelScore(BaseModel):
     model: str
     score_mm: float = Field(description="RMSE in each district over every forecast of the group, averaged over "

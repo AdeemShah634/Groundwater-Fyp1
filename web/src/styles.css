@@ -209,17 +209,6 @@ a {
   outline-color: #ffffff;
 }
 
-/* The same tabs as buttons, for a choice inside a card */
-.tabs-small {
-  display: inline-flex;
-  margin: 2px 0 8px;
-  border-radius: 4px;
-}
-
-.tabs-small .tab {
-  border-radius: 4px;
-}
-
 button.tab {
   border: 0;
   font: inherit;
@@ -779,10 +768,6 @@ tbody tr.row-shown {
   align-items: center;
   gap: 8px 12px;
   margin: 0 0 8px;
-}
-
-.district-tools .tabs-small {
-  margin: 0;
 }
 
 /* A card whose parts stand one under the other with even space between them */

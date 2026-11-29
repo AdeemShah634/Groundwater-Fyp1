@@ -25,8 +25,7 @@ EXAMPLE_ID = config.DISTRICT_NAMES.index(config.EXAMPLE_DISTRICT) + 1
 API_FOLDER = Path(__file__).resolve().parent.parent / "api"
 EVERY_ADDRESS = ["/api/meta", "/api/districts", "/api/boundaries", "/api/model-accuracy",
                  f"/api/districts/{EXAMPLE_ID}/monthly", f"/api/districts/{EXAMPLE_ID}/forecast",
-                 f"/api/districts/{EXAMPLE_ID}/track-record", "/api/dataset", "/api/download/monthly.csv",
-                 "/api/download/demand.csv"]
+                 "/api/dataset", "/api/download/monthly.csv", "/api/download/demand.csv"]
 
 
 def next_month(month, months_after=1):
@@ -148,37 +147,9 @@ def test_other_models_carry_no_floor_marks_and_a_band_only_if_they_have_one(clie
     assert (None in forecast["lower_mm"]) == (model not in config.MODELS_WITH_BAND)
 
 
-def test_the_track_record_gives_past_forecasts_of_the_model_shown_beside_what_happened(client, stored):
-    record = client.get(f"/api/districts/{EXAMPLE_ID}/track-record").json()
-    assert (record["district_id"], record["model"]) == (EXAMPLE_ID, config.MODEL_SHOWN)
-    assert [cutoff["origin"] for cutoff in record["cutoffs"]] == list(config.TRACK_RECORD_ORIGINS)
-    assert set(config.TRACK_RECORD_ORIGINS) <= set(config.REPORTING_ORIGINS)  # Never a cut-off that chose a setting
-    backtest = stored["backtest_results"]
-    for cutoff in record["cutoffs"]:
-        rows = backtest[(backtest["district_id"] == EXAMPLE_ID) & (backtest["model"] == config.MODEL_SHOWN)
-                        & (backtest["origin"] == as_date(cutoff["origin"]))].sort_values("month")
-        assert cutoff["months"] == [str(month)[:7] for month in rows["month"]]
-        assert cutoff["months"][0] == next_month(cutoff["origin"])
-        assert len(cutoff["months"]) == config.FORECAST_HORIZON_MONTHS
-        assert cutoff["predicted_mm"] == rows["predicted_mm"].tolist()
-        assert cutoff["actual_mm"] == rows["actual_mm"].tolist()
-        # The accuracy report's calculation, worked out again here
-        misses = rows["predicted_mm"] - rows["actual_mm"]
-        assert cutoff["rmse_mm"] == pytest.approx(float((misses ** 2).mean() ** 0.5))
-        assert cutoff["coverage_pct"] == pytest.approx(
-            100 * float(rows["actual_mm"].between(rows["lower_mm"], rows["upper_mm"]).mean()))
-
-
-def test_a_track_record_without_a_band_has_no_coverage(client):
-    record = client.get(f"/api/districts/{EXAMPLE_ID}/track-record",
-                        params={"model": config.MODEL_SEASONAL_NAIVE}).json()
-    assert all(cutoff["coverage_pct"] is None and set(cutoff["lower_mm"]) == {None} for cutoff in record["cutoffs"])
-
-
 def test_districts_that_do_not_exist_are_refused(client):
     assert client.get("/api/districts/0/monthly").status_code == 422  # Ids start at 1
-    for path in (f"/api/districts/{DISTRICTS + 1}/monthly", f"/api/districts/{DISTRICTS + 1}/forecast",
-                 f"/api/districts/{DISTRICTS + 1}/track-record"):
+    for path in (f"/api/districts/{DISTRICTS + 1}/monthly", f"/api/districts/{DISTRICTS + 1}/forecast"):
         response = client.get(path)
         assert response.status_code == 404
         assert f"Ids run from 1 to {DISTRICTS}" in response.json()["detail"]

@@ -1,6 +1,6 @@
 // The dashboard's graphs (Chart.js). Every graph has a title, axis titles with units and a source line (CLAUDE.md
 // section 11). Colours of the results come from the API; the graphs' own colours come from the page's style.
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import {
   BarElement,
   CategoryScale,
@@ -14,7 +14,7 @@ import {
 } from "chart.js";
 import { Bar, Line } from "react-chartjs-2";
 import { bandName, mm, monthLabel, signed } from "../format.js";
-import { TRACK_RECORD_CONTEXT_MONTHS, TRACK_RECORD_YEAR_TICK_STEP, YEAR_TICK_STEP } from "../settings.js";
+import { TRACK_RECORD_YEAR_TICK_STEP, YEAR_TICK_STEP } from "../settings.js";
 
 // The API names each model's marker as the static charts do; these are the same shapes in Chart.js
 const POINT_STYLES = { o: "circle", s: "rect", "^": "triangle", D: "rectRot", X: "crossRot", "*": "star", P: "cross",
@@ -342,163 +342,6 @@ export function RecordChart({ name, monthly, row, meta }) {
       </div>
       <p className="chart-source">
         ▼ a month on the floor. Grey: between the GRACE missions. {meta.source_line}.
-      </p>
-    </figure>
-  );
-}
-
-// How the forecasts of models other than the model shown are drawn beside it: dotted, without their band
-const OTHER_MODEL_DASH = [2, 3];
-
-/** The forecasts two models made at one past cut-off, beside what really happened (model comparison page). Takes
- * the district's real months and one track record per model, in the order of models; the API sends the cut-offs to
- * offer (every second reporting cut-off). */
-export function PastForecastsChart({ name, monthly, records, models, meta }) {
-  const shownAt = Math.max(0, models.findIndex((model) => model.is_model_shown));
-  const shown = models[shownAt];
-  const offered = records[shownAt].cutoffs.map((cutoff) => cutoff.origin);
-  const [origin, setOrigin] = useState(offered[0]);
-  const band = bandName(meta);
-  const madeIn = monthLabel(origin);
-  const forecasts = records.map((record) => record.cutoffs.find((cutoff) => cutoff.origin === origin));
-  const shownForecast = forecasts[shownAt];
-  // The same stretch of months for every cut-off, so the graph does not jump when another one is chosen
-  const start = Math.max(0, monthly.months.indexOf(offered[0]) - TRACK_RECORD_CONTEXT_MONTHS);
-  const labels = useMemo(() => monthly.months.slice(start), [monthly, start]);
-  const cutoffIndex = labels.indexOf(origin);
-  const first = cutoffIndex + 1; // The first month forecast
-
-  const chartData = useMemo(() => {
-    const place = (values) => [...empty(first), ...values, ...empty(labels.length - first - values.length)];
-    const bandColour = faint(shown.colour, meta.band_opacity);
-    const lines = models.map((model, position) => ({
-      label: `${model.label}, forecast made in ${madeIn}`,
-      data: place(forecasts[position].predicted_mm),
-      borderColor: model.colour,
-      backgroundColor: model.colour,
-      borderWidth: position === shownAt ? 2 : 1.8,
-      borderDash: position === shownAt ? [6, 4] : OTHER_MODEL_DASH,
-      pointRadius: 0,
-      pointHoverRadius: 4,
-    }));
-    return {
-      labels,
-      datasets: [
-        {
-          label: "Real (stored water)",
-          data: monthly.gws_mm.slice(start),
-          borderColor: REAL_COLOUR,
-          backgroundColor: REAL_COLOUR,
-          borderWidth: 1.6,
-          pointRadius: 0,
-          pointHoverRadius: 4,
-        },
-        {
-          label: `${shown.label} ${band}`,
-          data: place(shownForecast.upper_mm),
-          backgroundColor: bandColour,
-          borderWidth: 0,
-          pointRadius: 0,
-          pointHoverRadius: 0,
-          fill: false,
-        },
-        {
-          label: `${band}, lower edge`,
-          hideInLegend: true,
-          data: place(shownForecast.lower_mm),
-          backgroundColor: bandColour,
-          borderWidth: 0,
-          pointRadius: 0,
-          pointHoverRadius: 0,
-          fill: "-1", // Fills up to the upper edge: the band
-        },
-        ...lines,
-      ],
-    };
-  }, [labels, monthly, start, first, models, forecasts, shown, shownAt, shownForecast, meta.band_opacity, band, madeIn]);
-
-  const options = useMemo(
-    () => ({
-      responsive: true,
-      maintainAspectRatio: false,
-      interaction: { mode: "index", intersect: false },
-      scales: {
-        x: { ticks: yearTicks(labels, TRACK_RECORD_YEAR_TICK_STEP), grid: { display: false } },
-        y: { title: { display: true, text: "Stored water (mm)" }, grid: { color: GRID_COLOUR } },
-      },
-      plugins: {
-        legend: {
-          onClick: null, // Hiding one edge of the band would leave a broken shape
-          labels: {
-            boxWidth: 14,
-            boxHeight: 8,
-            filter: (item, data) => !data.datasets[item.datasetIndex].hideInLegend,
-          },
-        },
-        tooltip: {
-          filter: (item) => item.raw != null && item.datasetIndex !== 2,
-          callbacks: {
-            title: (items) => monthLabel(labels[items[0].dataIndex]),
-            label: (item) => {
-              if (item.datasetIndex === 1) {
-                const position = item.dataIndex - first;
-                return `${shown.label} ${band}: ${shownForecast.lower_mm[position].toFixed(1)} to ${shownForecast.upper_mm[position].toFixed(1)} mm`;
-              }
-              return `${item.dataset.label}: ${item.raw.toFixed(1)} mm`;
-            },
-          },
-        },
-        monthMarks: {
-          stretches: [
-            { from: first, to: first + shownForecast.months.length - 1, colour: SHADE_FORECAST, label: `Forecast from ${madeIn}` },
-          ],
-          selected: cutoffIndex,
-        },
-      },
-    }),
-    [labels, first, cutoffIndex, shown, shownForecast, band, madeIn],
-  );
-
-  const misses = models.map(
-    (model, position) => `${model.label}${position === 0 ? " missed" : ""} by ${mm(forecasts[position].rmse_mm)}`,
-  );
-  return (
-    <figure className="chart">
-      <div className="district-tools">
-        <div className="tabs tabs-small" role="group" aria-label="When the past forecasts were made">
-          {offered.map((month) => (
-            <button
-              key={month}
-              type="button"
-              className={month === origin ? "tab tab-active" : "tab"}
-              aria-pressed={month === origin}
-              onClick={() => setOrigin(month)}
-            >
-              {monthLabel(month)}
-            </button>
-          ))}
-        </div>
-      </div>
-      <figcaption className="chart-title">
-        {name}: forecasts made in {madeIn} against what really happened
-      </figcaption>
-      <div className="chart-box chart-box-tall">
-        <Line
-          data={chartData}
-          options={options}
-          plugins={[monthMarks]}
-          role="img"
-          aria-label={`Line graph of ${name}'s real groundwater storage in mm, with the forecasts of ${models.map((model) => model.label).join(" and ")} made in ${madeIn} from the months up to then only, and the ${band} of ${shown.label}.`}
-        />
-      </div>
-      <p className="chart-source">
-        Each forecast saw only the months up to {madeIn}. Solid: what really happened. {meta.source_line}.
-      </p>
-      <p className="chart-note">
-        In a typical month of these {shownForecast.months.length} (RMSE), {misses.join(" and ")}
-        {shownForecast.coverage_pct == null
-          ? "."
-          : `; the real value was inside ${shown.label}'s ${band} in ${shownForecast.coverage_pct.toFixed(0)}% of months.`}
       </p>
     </figure>
   );

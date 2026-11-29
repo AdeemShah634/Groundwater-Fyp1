@@ -831,3 +831,51 @@ come with a script of what to show and say.
 `fyp1-release` and pushed with the tag.
 
 **Next:** nothing planned. From the tag on, this folder only gets fixes the project owner asks for.
+
+## Fix — Past forecasts taken off the Model comparison page (29 November 2026)
+
+**Why:** The project owner asked for a shorter Model comparison page for the FYP-I presentation on 30 November 2026.
+The page keeps every result of the deliverable "validated ARIMA/Prophet forecasting models": the summary, the test,
+the method tables, the two charts by forecast year and ARIMA's 5-year forecast. The same page in the complete project
+was changed in the same way.
+
+**What was done:**
+1. `web/src/pages/ModelsPage.jsx`: the "Past forecasts against what really happened" section removed: its heading,
+   the May 2017 / May 2019 / May 2021 buttons, the chart and its two caption lines. The page's one district list was
+   in that section; it moved into the card "ARIMA's forecast for the next 5 years", under its heading.
+2. Removed because only that section used them (deletion table approved by the project owner): `PastForecastsChart`,
+   `OTHER_MODEL_DASH` and the `useState` import (`web/src/components/Charts.jsx`), `TRACK_RECORD_CONTEXT_MONTHS`
+   (`web/src/settings.js`), the `.tabs-small` rules (`web/src/styles.css`), the address
+   `GET /api/districts/{id}/track-record` and "past forecasts" in the API's description (`api/main.py`),
+   `PastForecast` and `TrackRecord` (`api/schemas.py`), `TRACK_RECORD_ORIGINS` (`core/config.py`),
+   `read_district_backtest` (`core/db.py`), `track_record` and `number_or_none` (`core/model_choice.py`).
+3. Tests: the two track-record API tests and the browser test of the cut-off buttons removed; the address taken out of
+   the address lists in `tests/test_api.py` and `tests/test_fyp1_scope.py`. New browser test: the page's one district
+   list is in the forecast card and changes its district, and the past forecasts are gone.
+4. `docs/demo-guide.md`: the May 2017 / 2019 / 2021 step and its screenshot removed; the 5-year forecast step now uses
+   the district list in its card. `docs/figures/demo/demo-09-five-year-forecast.png` retaken with the list;
+   `demo-08-past-forecasts.png` deleted.
+
+**Commands to reproduce:** `.\.venv\Scripts\python.exe -m pytest`;
+`.\.venv\Scripts\python.exe -m vulture core api scripts tests --min-confidence 80`;
+`.\.venv\Scripts\python.exe -m scripts.run_pipeline`.
+
+**Results:** 448 tests pass (450 before: 3 removed, 1 added); vulture clean; the pipeline ran in 16 seconds without
+a refit and changed no saved file. After a restart of the dashboard, the Model comparison page loaded with no console
+errors; its six API requests answered 200, none asked for the removed address (which now answers 404), and the
+district list changed the forecast card's district.
+
+**Decisions:**
+| Decision | Reason | Alternative considered |
+|---|---|---|
+| The district list moved into the ARIMA forecast card | It was the page's only district list, and the forecast chart follows it | Remove it with the section: the forecast's district could then not be changed on this page |
+| `TRACK_RECORD_YEAR_TICK_STEP` kept under its name | The 5-year forecast chart still uses it | Rename it, a change nobody asked for |
+| The backtest and the A6 record in `docs/reports/forecast-review.md` kept | The page's tables and charts use the backtest; the report is the history of step A6 | — |
+| The tag `fyp1-release` left on the tested release | It marks the version the project owner tested on 28 November 2026 | Move it to this commit |
+
+**Removed / changed:** the items in steps 1–4. Evidence that they were unused: `git grep` found no other use, and
+vulture is clean.
+
+**Problems met and how they were solved:** none.
+
+**Next:** nothing planned; this folder only gets fixes the project owner asks for.

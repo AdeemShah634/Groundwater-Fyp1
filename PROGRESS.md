@@ -1,6 +1,6 @@
 # Progress — FYP-I version
 
-Last updated: 28 November 2026
+Last updated: 29 November 2026
 
 **Released:** tag `fyp1-release` (28 November 2026). From here on this folder only gets fixes the project owner asks for.
 
@@ -18,6 +18,7 @@ Last updated: 28 November 2026
 | 7 | One-command pipeline & updates | Done (20 Nov 2026) |
 | FYP-I version | Data to Sep 2026 with GAUL codes; ARIMA and Prophet with two yardsticks; the reliable horizon H; the read-only API for the four pages; the four pages; own Docker database | Done (27 Nov 2026). Pushed to the private GitHub repository after the project owner confirmed the address (`main` only) |
 | F4 | Docker and demo scripts: `start_fyp1.bat`, `stop_fyp1.bat`, `docs/demo-guide.md`, cold-start test, tag `fyp1-release` | Done (28 Nov 2026): cold-start test passed, 450 tests pass; tested by the project owner ("It works"); tag `fyp1-release` |
+| Fix | Past forecasts taken off the Model comparison page (the project owner's request for the presentation on 30 Nov 2026) | Done (29 Nov 2026): the section, the address `/api/districts/{id}/track-record` and the code and tests only they used removed (deletion table approved); the district list moved into the ARIMA forecast card; demo guide updated (the step removed, `demo-08` deleted, `demo-09` retaken); 448 tests pass; vulture clean. The tag `fyp1-release` stays on the tested release |
 
 ## Environment
 

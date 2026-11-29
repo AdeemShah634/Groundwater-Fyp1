@@ -1,7 +1,7 @@
 # Demo guide — FYP-I
 
 What to start, what to click, in what order, and what to say. The demo takes **15 minutes**, then questions.
-The screenshots were taken on 28 November 2026, with the data to September 2026. The figures quoted below are the
+The screenshots were taken on 28 and 29 November 2026, with the data to September 2026. The figures quoted below are the
 ones on those screens; if the data are ever updated, read the new figures from the screens instead.
 
 ## Demo-day checklist
@@ -107,18 +107,12 @@ the top of the page.
 **Say:** "Left: after year 1 all four methods are close. Right: ARIMA's 80% range stays near the promised 80%;
 Prophet's drops to about 70%, and the normal year's to about 50%."
 
-![Past forecasts](figures/demo/demo-08-past-forecasts.png)
-
-**Say:** "A real test: the forecasts made in **May 2017** for Quetta, beside what really happened. In 2018 both
-forecasts expected the usual spring rise, but storage stayed low that year: a forecast cannot know a dry year in
-advance. That is why the range matters." **Click**
-**May 2019** and **May 2021**. **Say:** "In May 2017 Prophet missed a little less than ARIMA in Quetta, 9.5 against
-11.0 mm: single cases differ, and the score over all districts and cut-offs is what counts."
-
 ![ARIMA's 5-year forecast](figures/demo/demo-09-five-year-forecast.png)
 
-**Say:** "ARIMA's forecast from September 2026, five years ahead, with its 80% range. **The range is what matters:**
-beyond the first months the line moves toward a normal year."
+**Say:** "ARIMA's forecast for Quetta from September 2026, five years ahead, with its 80% range. **The range is what
+matters:** beyond the first months the line moves toward a normal year." **Click** the district list in this card
+and choose another district, for example one an examiner names. **Say:** "Each of the 35 districts has its own
+forecast, made and tested in the same way."
 
 ### 12:00–14:00 · About & data sources
 
