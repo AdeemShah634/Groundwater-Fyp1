@@ -27,6 +27,8 @@
   --topbar-text: #ffffff;
   --topbar-sub: #b9c6d8;
   --topbar-border: #0c2340;
+  --topbar-tabs-bg: #1d324d;
+  --tabs-more-width: 48px;
   --brand-mark: #8ab8ff;
   --chart-text: #344054;
   --chart-grid: #e3e8ed;
@@ -174,9 +176,60 @@ a {
 }
 
 .topbar .tabs {
-  background: rgba(255, 255, 255, 0.07);
+  background: var(--topbar-tabs-bg);
   border-color: rgba(255, 255, 255, 0.16);
   border-radius: 6px;
+}
+
+.tabs-wrap {
+  position: relative;
+  min-width: 0;
+}
+
+.tabs-more {
+  position: absolute;
+  top: 1px;
+  bottom: 1px;
+  display: flex;
+  align-items: center;
+  width: var(--tabs-more-width);
+  padding: 0 8px;
+  border: 0;
+  color: #ffffff;
+  cursor: pointer;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.15s ease, visibility 0.15s;
+}
+
+.tabs-more svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.tabs-more-left {
+  left: 1px;
+  justify-content: flex-start;
+  border-radius: 5px 0 0 5px;
+  background: linear-gradient(to left, transparent, var(--topbar-tabs-bg) 55%);
+}
+
+.tabs-more-right {
+  right: 1px;
+  justify-content: flex-end;
+  border-radius: 0 5px 5px 0;
+  background: linear-gradient(to right, transparent, var(--topbar-tabs-bg) 55%);
+}
+
+.more-left .tabs-more-left,
+.more-right .tabs-more-right {
+  opacity: 1;
+  visibility: visible;
 }
 
 .topbar .tab {
@@ -1043,6 +1096,7 @@ tbody tr.row-shown {
     font-size: 14px;
   }
 
+  .tabs-wrap,
   .tabs {
     width: 100%;
   }
@@ -1057,6 +1111,7 @@ tbody tr.row-shown {
   .topbar .tabs {
     overflow-x: auto;
     scrollbar-width: none;
+    scroll-padding-inline: var(--tabs-more-width);
   }
 
   .topbar .tab {

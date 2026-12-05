@@ -10,6 +10,7 @@ from playwright.sync_api import expect
 from core import config
 
 LAPTOP = {"width": 1440, "height": 900}
+PHONE = {"width": 390, "height": 844}
 EXAMPLE_ID = 28
 TABS = ["Overview", "Dataset Explorer", "Model comparison", "About"]
 DATASET_TITLE = "Dataset Explorer"
@@ -30,12 +31,23 @@ def score(group, model):
     return next(item for item in group["models"] if item["model"] == model["model"])
 
 
+def shown_in_bar(nav, name):
+    return nav.evaluate(
+        """(bar, name) => {
+            const tab = [...bar.querySelectorAll("a")].find((link) => link.textContent === name);
+            const edges = bar.getBoundingClientRect(), box = tab.getBoundingClientRect();
+            return box.left >= edges.left - 1 && box.right <= edges.right + 1;
+        }""",
+        name,
+    )
+
+
 @pytest.fixture
 def open_page(edge, site):
     pages = []
 
-    def opener(address, heading):
-        page = edge.new_page(viewport=LAPTOP)
+    def opener(address, heading, viewport=LAPTOP):
+        page = edge.new_page(viewport=viewport)
         page.page_errors = []
         page.on("console", lambda message: message.type == "error" and page.page_errors.append(message.text))
         pages.append(page)
@@ -59,6 +71,59 @@ def test_the_start_page_is_the_overview_and_each_tab_opens_its_page_without_erro
         tabs.filter(has_text=tab).click()
         expect(page.get_by_role("heading", name=heading, exact=True)).to_be_visible()
     assert page.page_errors == []
+
+
+def test_on_a_phone_the_tab_bar_marks_the_side_that_hides_more_tabs(open_page, site):
+    page = open_page("", api(site, "/api/meta")["title"], viewport=PHONE)
+    nav = page.get_by_role("navigation", name="Pages")
+    more_left, more_right = page.locator(".tabs-more-left"), page.locator(".tabs-more-right")
+    expect(more_right).to_be_visible()
+    expect(more_left).to_be_hidden()
+    assert not shown_in_bar(nav, "About")
+    more_right.click()
+    expect(more_right).to_be_hidden()
+    expect(more_left).to_be_visible()
+    assert shown_in_bar(nav, "About")
+    nav.get_by_role("link", name="About").click()
+    expect(page.get_by_role("heading", name=ABOUT_TITLE, exact=True)).to_be_visible()
+    more_left.click()
+    expect(more_left).to_be_hidden()
+    expect(more_right).to_be_visible()
+    assert shown_in_bar(nav, "Overview")
+    nav.get_by_role("link", name="About").focus()
+    expect(more_left).to_be_visible()
+    expect(more_right).to_be_hidden()
+    assert shown_in_bar(nav, "About")
+    assert page.page_errors == []
+
+
+def test_on_a_phone_the_open_page_tab_is_never_under_a_fade(open_page, site):
+    for address, heading in (("", api(site, "/api/meta")["title"]), ("#/dataset", DATASET_TITLE),
+                             ("#/models", MODELS_TITLE), ("#/about", ABOUT_TITLE)):
+        page = open_page(address, heading, viewport=PHONE)
+        page.wait_for_function("""() => {
+            const tab = document.querySelector(".tab-active").getBoundingClientRect();
+            return [...document.querySelectorAll(".tabs-more")]
+                .filter((mark) => getComputedStyle(mark).visibility === "visible")
+                .map((mark) => mark.getBoundingClientRect())
+                .every((fade) => tab.right <= fade.left + 1 || tab.left >= fade.right - 1);
+        }""", timeout=5000)
+        assert page.page_errors == []
+
+
+def test_on_a_phone_the_last_page_opened_directly_shows_its_tab_and_only_the_left_mark(open_page):
+    page = open_page("#/about", ABOUT_TITLE, viewport=PHONE)
+    expect(page.locator(".tabs-more-left")).to_be_visible()
+    expect(page.locator(".tabs-more-right")).to_be_hidden()
+    assert shown_in_bar(page.get_by_role("navigation", name="Pages"), "About")
+    assert page.page_errors == []
+
+
+def test_on_a_laptop_every_tab_fits_and_no_scroll_mark_shows(open_page, site):
+    page = open_page("", api(site, "/api/meta")["title"])
+    expect(page.locator(".tabs-more-left")).to_be_hidden()
+    expect(page.locator(".tabs-more-right")).to_be_hidden()
+    assert all(shown_in_bar(page.get_by_role("navigation", name="Pages"), tab) for tab in TABS)
 
 
 def test_the_overview_counts_the_districts_below_their_long_term_average_as_the_api_does(open_page, site):
