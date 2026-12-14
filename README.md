@@ -4,10 +4,11 @@ A web-based system that joins satellite groundwater data, rainfall and water-dem
 district-wise dataset for the 35 mapped districts of Balochistan, and forecasts each district's groundwater storage
 1 to 5 years ahead. Groundwater (NASA GLDAS-2.2 GRACE-DA) and rainfall (CHIRPS) are monthly values averaged over each
 district from February 2003 to September 2026; population and tubewell counts come from the Pakistan Bureau of
-Statistics. ARIMA and Prophet forecasts are checked with a rolling-origin backtest against two simple guesses, and the
-results are shown in a four-page React dashboard served by a read-only FastAPI service and a PostgreSQL + PostGIS
-database. Groundwater values are millimetres of water stored underground, averaged over a whole district, not the
-depth to the water table. This repository is the FYP-I version of a final-year project (BS Information Technology).
+Statistics. ARIMA and Prophet forecasts are checked with a rolling-origin backtest against one simple guess
+(Seasonal-naive: the same month of the year before), and the results are shown in a four-page React dashboard served by
+a read-only FastAPI service and a PostgreSQL + PostGIS database. Groundwater values are millimetres of water stored
+underground, averaged over a whole district, not the depth to the water table. This repository is the FYP-I version of
+a final-year project (BS Information Technology).
 
 ## Data sources
 
@@ -26,8 +27,9 @@ depth to the water table. This repository is the FYP-I version of a final-year p
 2. **Cleaned district-wise GRACE, rainfall and demand dataset**: 284 months × 35 districts. The **Dataset Explorer**
    page shows each district's record, trend and data quality, and offers the cleaned data as CSV downloads.
 3. **Validated ARIMA/Prophet forecasting models**: a rolling-origin backtest with a strict split (settings chosen on
-   the 2009–2012 cut-offs, accuracy reported only on the 2017–2021 cut-offs), compared with two simple guesses. The
-   **Model Comparison & Validation** page shows the result.
+   the 2009–2012 cut-offs, accuracy reported only on the 2017–2021 cut-offs), compared with Seasonal-naive. The
+   **Model Comparison & Validation** page shows the errors, the districts won, ARIMA's 80% band and the reliable
+   horizon H: how many months ahead the forecast passes the test in `docs/reports/reliable-horizon.md`.
 
 The dashboard has four pages: Overview, Dataset Explorer, Model Comparison & Validation, and About & data sources.
 
@@ -62,7 +64,7 @@ tests/                pytest tests
 earthengine/          Google Earth Engine script that extracts the satellite data
 data/raw/             raw satellite, boundary and PBS files with checksums, never edited
 data/processed/       cleaned and joined files made by the pipeline
-docs/reports/         written reports: data quality, trends, forecast accuracy, the satellite update and more
+docs/reports/         written reports: data quality, trends, forecast accuracy, the reliable horizon and more
 docs/figures/         charts and maps from the reports, and screenshots of the dashboard
 docker-compose.yml    the PostgreSQL + PostGIS database
 start_fyp1.bat        starts the database, the API and the dashboard
