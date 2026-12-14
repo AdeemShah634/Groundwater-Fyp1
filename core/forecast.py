@@ -21,7 +21,6 @@ CANDIDATES = {
     config.MODEL_PROPHET: config.PROPHET_CHANGEPOINT_PRIOR_SCALES,
     config.MODEL_ARIMA: config.ARIMA_CANDIDATES,
     config.MODEL_SEASONAL_NAIVE: (None,),
-    config.MODEL_AVERAGE_YEAR: (None,),
 }
 
 
@@ -112,15 +111,6 @@ def arima_forecast(history, horizon, candidate):
     return forecast_table(prediction.predicted_mean, band[:, 0], band[:, 1], clean_fit=clean_fit)
 
 
-def average_year_forecast(history, horizon, setting=None):
-    by_calendar_month = history.groupby(history.index.month)
-    tail = (1 - config.FORECAST_INTERVAL_WIDTH) / 2
-    future = future_months(history, horizon).month
-    return forecast_table(by_calendar_month.mean().loc[future].to_numpy(),
-                          by_calendar_month.quantile(tail).loc[future].to_numpy(),
-                          by_calendar_month.quantile(1 - tail).loc[future].to_numpy())
-
-
 def seasonal_naive_forecast(history, horizon, setting=None):
     last_year = history.to_numpy()[-config.MONTHS_PER_YEAR:]
     return forecast_table(np.resize(last_year, horizon))
@@ -130,7 +120,6 @@ FORECASTERS = {
     config.MODEL_PROPHET: prophet_forecast,
     config.MODEL_ARIMA: arima_forecast,
     config.MODEL_SEASONAL_NAIVE: seasonal_naive_forecast,
-    config.MODEL_AVERAGE_YEAR: average_year_forecast,
 }
 
 

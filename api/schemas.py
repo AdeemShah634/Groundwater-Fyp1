@@ -4,7 +4,7 @@ from pydantic import BaseModel, Field
 
 
 class ModelInfo(BaseModel):
-    model: str = Field(description="Stored name: arima, prophet, seasonal_naive or average_year (the normal year)")
+    model: str = Field(description="Stored name: arima, prophet or seasonal_naive")
     label: str
     plain_label: str = Field(description="The name the model comparison page uses, in plain words, such as 'Same as "
                                          "last year (simple guess)'")
@@ -13,8 +13,8 @@ class ModelInfo(BaseModel):
                                     "'s' square, '^' triangle")
     has_band: bool = Field(description="Whether the model gives an 80% band")
     is_model_shown: bool
-    is_yardstick: bool = Field(description="A simple forecast a model must beat (seasonal-naive, normal year), never "
-                                           "shown as a forecast")
+    is_yardstick: bool = Field(description="The simple forecast a model must beat (seasonal-naive), never shown as a "
+                                           "forecast")
 
 
 class SourceLink(BaseModel):
@@ -171,8 +171,19 @@ class Dataset(BaseModel):
     districts: list[DistrictData] = Field(description="In district_id order")
 
 
+class ReliableHorizon(BaseModel):
+    horizon_months: int = Field(description="H: the months ahead, counted from month 1, before the first block that "
+                                            "fails a rule on either group of cut-offs")
+    block_months: int = Field(description="Months in one block")
+    min_districts: int = Field(description="Rule (a): districts where the model shown must have a lower RMSE than "
+                                           "seasonal-naive; a tie is no win")
+    min_coverage_pct: int = Field(description="Rule (b): share of real values the 80% band must hold")
+    reason: str = Field(description="Why H ends where it does")
+
+
 class ModelComparison(BaseModel):
     groups: list[CutoffGroup] = Field(description="The choosing cut-offs first")
     by_horizon_year: list[YearAccuracy]
     verdict: str = Field(description="What the reporting cut-offs show about the model shown")
     choice_check: str = Field(description="Whether the choosing cut-offs back the model shown")
+    reliable_horizon: ReliableHorizon

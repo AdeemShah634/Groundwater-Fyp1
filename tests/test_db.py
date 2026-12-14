@@ -12,9 +12,9 @@ EXPECTED_ROWS = len(config.DISTRICT_NAMES) * len(clean.expected_months())
 GRACE_GAP_ROWS = 385
 TREND_ROWS = 105
 EVIDENCE_TEST_ROWS = 8
-FORECAST_ROWS = 8_400
-BACKTEST_ROWS = 75_600
-ACCURACY_ROWS = 1_400
+FORECAST_ROWS = 6_300
+BACKTEST_ROWS = 56_700
+ACCURACY_ROWS = 1_050
 STRESS_FORECAST_ROWS = 2_100
 STRESS_ROWS = EXPECTED_ROWS + STRESS_FORECAST_ROWS
 RISK_ROWS = 35
@@ -306,7 +306,7 @@ def test_below_floor_flags_agree_with_the_stored_groundwater(connection, summary
 def test_accuracy_from_tuning_cutoffs_is_stored_apart_from_the_reported_accuracy(connection):
     accuracy = db.read_model_accuracy(connection)
     kinds = accuracy.groupby(["district_id", "model", "horizon_year"])["used_for_tuning"].apply(sorted)
-    assert len(kinds) == 35 * 4 * 5
+    assert len(kinds) == 35 * 3 * 5
     assert kinds.map(lambda values: values == [False, True]).all()
 
 

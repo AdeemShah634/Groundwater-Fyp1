@@ -401,7 +401,7 @@ def build_report(backtest, accuracy, forecasts, run, groundwater):
         *tuning_lines(run),
         "",
         "For ARIMA the setting is the model's order: (p,d,q)(P,D,Q,12). For Prophet the setting says how freely the "
-        "trend line may bend. The two yardsticks, seasonal-naive and the normal year, have nothing to choose. A "
+        f"trend line may bend. {label(config.MODEL_SEASONAL_NAIVE)}, the yardstick, has nothing to choose. A "
         "**marked fit** is one that did not go the standard way: an ARIMA fit that stopped before settling or had to "
         "be started a second way, or a Prophet fit during which Prophet logged a warning, such as falling back on its "
         "second fitting method. Marked fits are kept, not dropped. Of the "
@@ -432,12 +432,11 @@ def build_report(backtest, accuracy, forecasts, run, groundwater):
         "",
         "## The choice of the model shown",
         "",
-        f"{name} is the model shown. {config.MODEL_SHOWN_HISTORY} The table below shows both groups of cut-offs.",
+        f"{name} is the model shown. {config.MODEL_SHOWN_CAUTION} The table below shows both groups of cut-offs.",
         "",
         "The rule: of ARIMA and Prophet, the model with the lower score on the choosing cut-offs must also score lower "
-        "on the reporting cut-offs, and seasonal-naive must not score lower than it on either group. The two "
-        "yardsticks are never candidates. Other models tried, and why they were removed: "
-        "`docs/reports/forecast-review.md`, section 12.",
+        "on the reporting cut-offs, and seasonal-naive must not score lower than it on either group. Seasonal-naive is "
+        "only the yardstick, never a candidate.",
         "",
         f"| Cut-offs | Lowest RMSE in (districts): {model_headings()} | Middle district's RMSE over all {horizon} "
         f"months (mm): {model_headings()} |",

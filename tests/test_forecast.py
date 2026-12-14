@@ -80,7 +80,6 @@ def test_setting_labels_read_plainly():
     assert forecast.setting_label(config.MODEL_ARIMA, NO_DIFFERENCING_WITH_CONSTANT) == (
         "(1,0,0)(1,0,0,12) with constant")
     assert forecast.setting_label(config.MODEL_SEASONAL_NAIVE, None) == "none"
-    assert forecast.setting_label(config.MODEL_AVERAGE_YEAR, None) == "none"
 
 
 @pytest.mark.parametrize("model", config.FORECAST_MODELS)
@@ -269,15 +268,13 @@ def test_the_real_fit_that_broke_down_in_the_trial_gives_a_forecast():
     assert table["yhat_mm"].between(awaran.min() - 50, awaran.max() + 50).all()
 
 
-def test_the_average_year_gives_each_calendar_months_average_and_its_10th_to_90th_percentile():
-    months = pd.period_range("2003-01", periods=36, freq="M")
-    history = pd.Series([100.0 * month.month + (month.year - 2002) for month in months], index=months)
-    table = forecast.forecast(config.MODEL_AVERAGE_YEAR, history, None, horizon=14)
-    calendar = [month.month for month in table["month"]]
-    assert table["yhat_mm"].tolist() == pytest.approx([100.0 * month + 2 for month in calendar])
-    assert table["lower_mm"].tolist() == pytest.approx([100.0 * month + 1.2 for month in calendar])
-    assert table["upper_mm"].tolist() == pytest.approx([100.0 * month + 2.8 for month in calendar])
-    assert table["clean_fit"].all()
+def test_exactly_three_methods_are_fitted_and_every_list_of_models_names_the_same_three():
+    three = {"arima", "prophet", "seasonal_naive"}
+    assert len(config.FORECAST_MODELS) == 3
+    for models in (config.FORECAST_MODELS, forecast.CANDIDATES, forecast.FORECASTERS, config.MODEL_LABELS,
+                   config.MODEL_PLAIN_LABELS, config.MODEL_COLOURS, config.MODEL_MARKERS):
+        assert set(models) == three
+    assert set(config.MODELS_WITH_BAND) == set(config.FORECASTING_MODELS) == {"arima", "prophet"}
 
 
 def test_map_districts_runs_the_task_once_per_district_with_its_own_values():

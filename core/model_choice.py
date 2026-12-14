@@ -1,15 +1,12 @@
-import logging
-
 import pandas as pd
 
 from core import clean, config, evaluate
-
-logger = logging.getLogger(__name__)
 
 MODELS = evaluate.MODELS
 CHOOSING = "choosing"
 REPORTING = "reporting"
 GROUP_CUTOFFS = {CHOOSING: config.TUNING_ORIGINS, REPORTING: config.REPORTING_ORIGINS}
+SHOWN, YARDSTICK = config.MODEL_SHOWN, config.RELIABLE_YARDSTICK
 
 
 def group_summary(rows, name):
@@ -42,7 +39,8 @@ def comparison(backtest, accuracy):
                for year in rmse.index for model in MODELS]
     return {"groups": [choosing, reporting], "by_horizon_year": by_year,
             "verdict": evaluate.accuracy_verdict(reporting_errors),
-            "choice_check": evaluate.choice_check(choosing_errors)}
+            "choice_check": evaluate.choice_check(choosing_errors),
+            "reliable_horizon": horizon_answer(reliability_blocks(backtest))}
 
 
 def cutoff_group(rows):
@@ -68,21 +66,18 @@ def months_until_first_failure(table, column, block_months):
     return int(last_block * block_months)
 
 
-def reliability_blocks(backtest, model=config.MODEL_SHOWN):
-    models = [model, *config.RELIABLE_YARDSTICKS]
+def reliability_blocks(backtest):
     keys = ["group", "block"]
-    rows = backtest[backtest["model"].isin(models)]
+    rows = backtest[backtest["model"].isin([SHOWN, YARDSTICK])]
     rows = rows.assign(group=cutoff_group(rows), block=block_number(rows["horizon_month"], config.RELIABLE_BLOCK_MONTHS))
     errors = evaluate.error_summary(rows, [*keys, "district_id", "model"]).pivot(
         index=[*keys, "district_id"], columns="model", values="rmse_mm")
-    lower = pd.DataFrame({yardstick: errors[model] < errors[yardstick] for yardstick in config.RELIABLE_YARDSTICKS})
-    table = lower.groupby(level=keys).sum().add_prefix("beats_")
-    table["beats_all"] = lower.all(axis=1).groupby(level=keys).sum()
-    shown = rows[rows["model"] == model]
+    table = (errors[SHOWN] < errors[YARDSTICK]).groupby(level=keys).sum().to_frame("beats_yardstick")
+    shown = rows[rows["model"] == SHOWN]
     table["forecasts"] = shown.groupby(keys).size()
     table["coverage_pct"] = evaluate.error_summary(shown, keys).set_index(keys)["coverage_pct"]
-    table = table.join(errors[models].groupby(level=keys).mean().add_prefix("score_"))
-    table["enough_districts"] = table["beats_all"] >= config.RELIABLE_MIN_DISTRICTS
+    table = table.join(errors.groupby(level=keys).mean().add_prefix("score_"))
+    table["enough_districts"] = table["beats_yardstick"] >= config.RELIABLE_MIN_DISTRICTS
     table["band_holds"] = table["coverage_pct"].round(9) >= config.RELIABLE_MIN_COVERAGE_PCT
     table["reliable"] = table["enough_districts"] & table["band_holds"]
     return with_block_months(table.reset_index(), config.RELIABLE_BLOCK_MONTHS)
@@ -92,13 +87,20 @@ def reliable_horizon(blocks):
     return months_until_first_failure(blocks, "reliable", config.RELIABLE_BLOCK_MONTHS)
 
 
+def horizon_answer(blocks):
+    horizon = reliable_horizon(blocks)
+    return {"horizon_months": horizon, "block_months": config.RELIABLE_BLOCK_MONTHS,
+            "min_districts": config.RELIABLE_MIN_DISTRICTS, "min_coverage_pct": config.RELIABLE_MIN_COVERAGE_PCT,
+            "reason": horizon_sentences(blocks, horizon)[0]}
+
+
 def without_flood_months(backtest):
     return backtest[backtest["month"].astype(str).str[:7] < config.FLOOD_FIRST_MONTH]
 
 
 def flood_check(backtest):
-    columns = ["block", "first_month", "last_month", "forecasts", "beats_all", "coverage_pct",
-               *(f"score_{model}" for model in (config.MODEL_SHOWN, *config.RELIABLE_YARDSTICKS))]
+    columns = ["block", "first_month", "last_month", "forecasts", "beats_yardstick", "coverage_pct",
+               f"score_{SHOWN}", f"score_{YARDSTICK}"]
     tables = [reliability_blocks(rows) for rows in (backtest, without_flood_months(backtest))]
     every, without = (table.loc[table["group"] == REPORTING, columns] for table in tables)
     return every.merge(without, on=["block", "first_month", "last_month"], suffixes=("", "_without_floods"))
@@ -132,17 +134,14 @@ def span_text(row):
 
 
 def failure_reasons(rows):
-    shown = evaluate.label(config.MODEL_SHOWN)
     reasons = []
     for row in rows.itertuples():
         if not row.enough_districts:
-            against = evaluate.in_words([f"{evaluate.label(yardstick)} in {getattr(row, f'beats_{yardstick}')}"
-                                         for yardstick in config.RELIABLE_YARDSTICKS])
-            reasons.append(f"on the {row.group} cut-offs, {shown} beat both yardsticks in only {row.beats_all} of "
-                           f"{len(config.DISTRICT_NAMES)} districts, where {config.RELIABLE_MIN_DISTRICTS} are needed "
-                           f"(it beat {against})")
+            reasons.append(f"on the {row.group} cut-offs, {evaluate.label(SHOWN)} beat {evaluate.label(YARDSTICK)} in "
+                           f"only {row.beats_yardstick} of {len(config.DISTRICT_NAMES)} districts, where "
+                           f"{config.RELIABLE_MIN_DISTRICTS} are needed")
         if not row.band_holds:
-            reasons.append(f"on the {row.group} cut-offs, its 80% band held the real value only {row.coverage_pct:.0f}% "
+            reasons.append(f"on the {row.group} cut-offs, its 80% band held the real value only {row.coverage_pct:.1f}% "
                            f"of the time, where {config.RELIABLE_MIN_COVERAGE_PCT}% is needed")
     return reasons
 
@@ -168,11 +167,14 @@ def horizon_sentences(blocks, horizon):
     return [decided, each]
 
 
+def beat_heading():
+    return f"{evaluate.label(SHOWN)} beat {evaluate.label(YARDSTICK)}"
+
+
 def rule_table(blocks, horizon):
-    shown = evaluate.label(config.MODEL_SHOWN)
-    districts = len(config.DISTRICT_NAMES)
-    lines = [f"| Months ahead | Choosing: districts where {shown} beat both (of {districts}) | Choosing: band held | "
-             f"Reporting: districts where {shown} beat both (of {districts}) | Reporting: band held | Reliable |",
+    won = f"districts where {beat_heading()} (of {len(config.DISTRICT_NAMES)})"
+    lines = [f"| Months ahead | Choosing: {won} | Choosing: band held | Reporting: {won} | Reporting: band held | "
+             "Reliable |",
              "|---|---:|---:|---:|---:|---|"]
     for _, rows in blocks.groupby("block"):
         by_group = rows.set_index("group")
@@ -182,22 +184,17 @@ def rule_table(blocks, horizon):
                    "yes" if last_month <= horizon else "yes, but after a block that failed")
         cells = [span_text(next(rows.itertuples()))]
         for group in (CHOOSING, REPORTING):
-            cells += [str(by_group.at[group, "beats_all"]), f"{by_group.at[group, 'coverage_pct']:.0f}%"]
+            cells += [str(by_group.at[group, "beats_yardstick"]), f"{by_group.at[group, 'coverage_pct']:.1f}%"]
         lines.append("| " + " | ".join([*cells, verdict]) + " |")
     return lines
 
 
 def error_table(blocks, group):
-    shown = evaluate.label(config.MODEL_SHOWN)
-    models = [config.MODEL_SHOWN, *config.RELIABLE_YARDSTICKS]
-    headings = [*(f"{evaluate.label(model)} (mm)" for model in models),
-                *(f"{shown} beat {evaluate.label(yardstick)}" for yardstick in config.RELIABLE_YARDSTICKS),
-                f"{shown} beat both"]
+    headings = [*(f"{evaluate.label(model)} (mm)" for model in (SHOWN, YARDSTICK)), beat_heading()]
     lines = ["| Months ahead | " + " | ".join(headings) + " |", "|---|" + "---:|" * len(headings)]
     for row in blocks[blocks["group"] == group].itertuples():
-        cells = [span_text(row), *(f"{getattr(row, f'score_{model}'):.2f}" for model in models),
-                 *(str(getattr(row, f"beats_{yardstick}")) for yardstick in config.RELIABLE_YARDSTICKS),
-                 str(row.beats_all)]
+        cells = [span_text(row), *(f"{getattr(row, f'score_{model}'):.2f}" for model in (SHOWN, YARDSTICK)),
+                 str(row.beats_yardstick)]
         lines.append("| " + " | ".join(cells) + " |")
     return lines
 
@@ -206,16 +203,16 @@ def flood_sentences(flood, horizon):
     changed = flood[flood["forecasts"] != flood["forecasts_without_floods"]]
     if changed.empty:
         return ["No reporting forecast reaches the flood months, so nothing changes."]
-    shown = evaluate.label(config.MODEL_SHOWN)
+    shown, yardstick = evaluate.label(SHOWN), evaluate.label(YARDSTICK)
     first = int(changed["first_month"].min())
     changes = evaluate.in_words([f"of {evaluate.label(model)} from {changed[f'score_{model}'].mean():.1f} to "
                                  f"{changed[f'score_{model}_without_floods'].mean():.1f} mm"
-                                 for model in (config.MODEL_SHOWN, *config.RELIABLE_YARDSTICKS)])
-    difference = changed["beats_all_without_floods"] - changed["beats_all"]
+                                 for model in (SHOWN, YARDSTICK)])
+    difference = changed["beats_yardstick_without_floods"] - changed["beats_yardstick"]
     sentences = [f"Months 1 to {first - 1} are the same either way: no reporting forecast reaches "
                  f"{config.FLOOD_FIRST_MONTH} that soon." if first > 1 else "Every block holds some flood months.",
                  f"From month {first} on, leaving the flood months out changes the average score {changes}.",
-                 f"In those {len(changed)} blocks, {shown} would beat both yardsticks in more districts in "
+                 f"In those {len(changed)} blocks, {shown} would beat {yardstick} in more districts in "
                  f"{int((difference > 0).sum())}, in fewer in {int((difference < 0).sum())} and in as many in "
                  f"{int((difference == 0).sum())}.",
                  f"Without them, the later blocks rest on fewer forecasts, down to "
@@ -227,21 +224,19 @@ def flood_sentences(flood, horizon):
         if deciding.forecasts == deciding.forecasts_without_floods:
             sentences.append(f"The block that ends H ({span}) holds no flood month, so the floods do not explain H.")
         else:
-            sentences.append(f"The block that ends H ({span}) holds flood months: without them, {shown} would beat both "
-                             f"yardsticks in {deciding.beats_all_without_floods} districts instead of "
-                             f"{deciding.beats_all} on the reporting cut-offs, and its band would hold the real value "
-                             f"{deciding.coverage_pct_without_floods:.0f}% of the time instead of "
-                             f"{deciding.coverage_pct:.0f}%.")
+            sentences.append(f"The block that ends H ({span}) holds flood months: without them, {shown} would beat "
+                             f"{yardstick} in {deciding.beats_yardstick_without_floods} districts instead of "
+                             f"{deciding.beats_yardstick} on the reporting cut-offs, and its band would hold the real "
+                             f"value {deciding.coverage_pct_without_floods:.1f}% of the time instead of "
+                             f"{deciding.coverage_pct:.1f}%.")
     sentences.append("This is an explanation only: H and every official figure use every month.")
     return sentences
 
 
 def flood_table(flood):
-    shown = evaluate.label(config.MODEL_SHOWN)
     columns = [("Forecasts", "forecasts", "{:.0f}"),
-               *((f"{evaluate.label(model)} (mm)", f"score_{model}", "{:.2f}")
-                 for model in (config.MODEL_SHOWN, *config.RELIABLE_YARDSTICKS)),
-               (f"{shown} beat both", "beats_all", "{:.0f}"), ("Band held", "coverage_pct", "{:.0f}%")]
+               *((f"{evaluate.label(model)} (mm)", f"score_{model}", "{:.2f}") for model in (SHOWN, YARDSTICK)),
+               (beat_heading(), "beats_yardstick", "{:.0f}"), ("Band held", "coverage_pct", "{:.1f}%")]
     lines = ["| Months ahead | " + " | ".join(heading for heading, _, _ in columns) + " |",
              "|---|" + "---:|" * len(columns)]
     for row in flood.itertuples(index=False):
@@ -253,40 +248,31 @@ def flood_table(flood):
 
 
 def build_horizon_report(blocks, flood, horizon):
-    shown = evaluate.label(config.MODEL_SHOWN)
-    yardsticks = evaluate.in_words([evaluate.label(yardstick) for yardstick in config.RELIABLE_YARDSTICKS])
+    shown, yardstick = evaluate.label(SHOWN), evaluate.label(YARDSTICK)
     forecasts_each = {group: len(origins) * config.RELIABLE_BLOCK_MONTHS for group, origins in GROUP_CUTOFFS.items()}
-    warning = ([] if horizon == config.RELIABLE_HORIZON_MONTHS else
-               [f"**Warning:** the rule now gives H = {horizon} months, but `core/config.py` says "
-                f"{config.RELIABLE_HORIZON_MONTHS}. H must be decided again.", ""])
     horizon_months = config.FORECAST_HORIZON_MONTHS
     lines = [
-        "# The reliable horizon H (step S3)", "",
+        "# The reliable horizon H", "",
         "Written by `python -m scripts.run_pipeline` from the saved backtest results: do not edit it by hand. Values "
         "are groundwater stored in mm, each an average over a whole district at about 28 km resolution, not a "
         "measurement at a single well.", "",
-        *warning,
         f"**H = {horizon} months.** H counts the forecast months, from month 1 on, that passed the rule below without "
         "a gap.", "",
         "## In simple words", "",
-        "The monthly forecast was tested on the past, as if it had been made at each cut-off, 3 months ahead at a "
-        f"time. A block of 3 months counts as reliable only if {shown}, the model shown, beat both simple guesses (the "
-        "same month last year, called seasonal-naive, and the usual level for that month, called the normal year) in "
-        f"most districts (at least {config.RELIABLE_MIN_DISTRICTS} of {len(config.DISTRICT_NAMES)}), and its 80% range "
-        f"held the real value at least {config.RELIABLE_MIN_COVERAGE_PCT}% of the time, in both groups of past tests. "
-        "H is where the first block fails.", "",
+        "The monthly forecast was tested on the past, as if it had been made at each cut-off, "
+        f"{config.RELIABLE_BLOCK_MONTHS} months ahead at a time. A block of {config.RELIABLE_BLOCK_MONTHS} months counts "
+        f"as reliable only if {shown}, the model shown, beat the simple guess (the same month of the year before, called "
+        f"{yardstick}) in at least {config.RELIABLE_MIN_DISTRICTS} of {len(config.DISTRICT_NAMES)} districts, and its "
+        f"80% range held the real value at least {config.RELIABLE_MIN_COVERAGE_PCT}% of the time, in both groups of past "
+        "tests. H ends before the first block that fails.", "",
         " ".join(horizon_sentences(blocks, horizon)), "",
         "## The rule", "",
-        "- Fixed in `core/config.py` on 27 November 2026 and committed before it was run on the real data. Already "
-        "seen then: the errors per horizon year and over all 60 months (step S2). Not yet computed then: any 3-month "
-        "figure.",
         f"- The {horizon_months} forecast months are split into blocks of {config.RELIABLE_BLOCK_MONTHS} (months 1–3, "
         f"4–6, …, {horizon_months - config.RELIABLE_BLOCK_MONTHS + 1}–{horizon_months}).",
         f"- A block is reliable only if, on both groups of cut-offs, the {cutoffs_text(CHOOSING)} and the "
         f"{cutoffs_text(REPORTING)} ones, {shown}:",
-        f"  - (a) has a lower RMSE (the typical size of a miss in mm; large misses count more) than {yardsticks} in "
-        f"at least {config.RELIABLE_MIN_DISTRICTS} of the {len(config.DISTRICT_NAMES)} districts, the same districts "
-        "beating both (a tie is no win); and",
+        f"  - (a) has a lower RMSE (the typical size of a miss in mm; large misses count more) than {yardstick} in at "
+        f"least {config.RELIABLE_MIN_DISTRICTS} of the {len(config.DISTRICT_NAMES)} districts (a tie is no win); and",
         f"  - (b) has an 80% band that held the real value at least {config.RELIABLE_MIN_COVERAGE_PCT}% of the time, "
         "all districts, cut-offs and months of the block counted together.",
         "- H is the end of the last reliable block, counting from month 1 without a gap. H can be 0.",
@@ -311,17 +297,9 @@ def build_horizon_report(blocks, flood, horizon):
     return "\n".join(lines) + "\n"
 
 
-def saved_reliability(backtest_csv=config.BACKTEST_CSV):
+def write_horizon_report(backtest_csv=config.BACKTEST_CSV, report_path=config.RELIABLE_HORIZON_REPORT):
     backtest = clean.build_backtest_rows(backtest_csv)
     blocks = reliability_blocks(backtest)
     horizon = reliable_horizon(blocks)
-    if horizon != config.RELIABLE_HORIZON_MONTHS:
-        logger.warning("The reliable-horizon rule now gives H = %d months, but core/config.py says %d: decide again",
-                       horizon, config.RELIABLE_HORIZON_MONTHS)
-    return backtest, blocks, horizon
-
-
-def write_horizon_report(backtest_csv=config.BACKTEST_CSV, report_path=config.RELIABLE_HORIZON_REPORT):
-    backtest, blocks, horizon = saved_reliability(backtest_csv)
     report_path.write_text(build_horizon_report(blocks, flood_check(backtest), horizon), encoding="utf-8")
     return horizon

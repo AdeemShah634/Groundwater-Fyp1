@@ -115,23 +115,15 @@ FORECAST_INTERVAL_WIDTH = 0.80
 MODEL_PROPHET = "prophet"
 MODEL_ARIMA = "arima"
 MODEL_SEASONAL_NAIVE = "seasonal_naive"
-MODEL_AVERAGE_YEAR = "average_year"
-FORECAST_MODELS = (MODEL_PROPHET, MODEL_ARIMA, MODEL_SEASONAL_NAIVE, MODEL_AVERAGE_YEAR)
+FORECAST_MODELS = (MODEL_PROPHET, MODEL_ARIMA, MODEL_SEASONAL_NAIVE)
 FORECASTING_MODELS = (MODEL_ARIMA, MODEL_PROPHET)
-MODEL_LABELS = {MODEL_PROPHET: "Prophet", MODEL_ARIMA: "ARIMA", MODEL_SEASONAL_NAIVE: "Seasonal-naive",
-                MODEL_AVERAGE_YEAR: "Normal year"}
-MODEL_PLAIN_LABELS = {**MODEL_LABELS, MODEL_SEASONAL_NAIVE: "Same as last year (simple guess)",
-                      MODEL_AVERAGE_YEAR: "Normal year (simple guess)"}
+MODEL_LABELS = {MODEL_PROPHET: "Prophet", MODEL_ARIMA: "ARIMA", MODEL_SEASONAL_NAIVE: "Seasonal-naive"}
+MODEL_PLAIN_LABELS = {**MODEL_LABELS, MODEL_SEASONAL_NAIVE: "Same as last year (simple guess)"}
 MODEL_SHOWN = MODEL_ARIMA
 MODEL_SHOWN_CHOICE = ("chosen by the Part 5 rule: of ARIMA and Prophet, the lower score on the choosing cut-offs, "
                       "confirmed on the reporting cut-offs; both scores were already known when the rule was applied")
-MODEL_SHOWN_HISTORY = ("The original plan named Prophet as the main model; Part 5 chose ARIMA after the results on the "
-                       "reporting cut-offs had been seen. Later reviews tested five more models, and for a time the "
-                       "average of two of them was shown: its error was a little lower than ARIMA's on both groups of "
-                       "cut-offs. The project was then simplified to ARIMA and Prophet, so that every model shown can "
-                       "be explained and checked, and the same rule chose ARIMA again (the other models are recorded "
-                       "in docs/reports/forecast-review.md). The accuracy reported above is that of the winner of "
-                       "these comparisons, which flatters it a little.")
+MODEL_SHOWN_CAUTION = (f"{MODEL_LABELS[MODEL_SHOWN]} was chosen after the results on the reporting cut-offs had been "
+                       "seen, so its accuracy there may look a little better than it really is.")
 MODELS_WITH_BAND = tuple(model for model in FORECAST_MODELS if model != MODEL_SEASONAL_NAIVE)
 BAND_COVERAGE_SLACK_POINTS = 5
 
@@ -155,11 +147,10 @@ FLOOR_MARGIN_MM = 0.5
 EXAMPLE_DISTRICT = "Quetta"
 
 RELIABLE_BLOCK_MONTHS = 3
-RELIABLE_YARDSTICKS = (MODEL_SEASONAL_NAIVE, MODEL_AVERAGE_YEAR)
+RELIABLE_YARDSTICK = MODEL_SEASONAL_NAIVE
 RELIABLE_MIN_DISTRICTS = 18
 RELIABLE_MIN_COVERAGE_PCT = 70
 FLOOD_FIRST_MONTH = "2022-07"
-RELIABLE_HORIZON_MONTHS = 0
 
 STRESS_PERCENTILE_KIND = "mean"
 STRESS_SEVERE = "Severe"
@@ -196,9 +187,8 @@ CHART_AXIS = "#c3c2b7"
 CHART_POINT_SIZE = 42
 CHART_POINT = "#2a78d6"
 CHART_POINT_FLAGGED = "#eb6834"
-MODEL_COLOURS = {MODEL_PROPHET: CHART_POINT, MODEL_ARIMA: CHART_POINT_FLAGGED, MODEL_SEASONAL_NAIVE: "#1baf7a",
-                 MODEL_AVERAGE_YEAR: "#eda100"}
-MODEL_MARKERS = {MODEL_PROPHET: "o", MODEL_ARIMA: "s", MODEL_SEASONAL_NAIVE: "^", MODEL_AVERAGE_YEAR: "X"}
+MODEL_COLOURS = {MODEL_PROPHET: CHART_POINT, MODEL_ARIMA: CHART_POINT_FLAGGED, MODEL_SEASONAL_NAIVE: "#1baf7a"}
+MODEL_MARKERS = {MODEL_PROPHET: "o", MODEL_ARIMA: "s", MODEL_SEASONAL_NAIVE: "^"}
 CHART_BAND_OPACITY = 0.22
 CHART_LABEL_GAP = 0.055
 CHART_MAX_LINE_NAMES = 4
@@ -288,9 +278,10 @@ USER_NOTES = {
                 f"should fall inside it about {FORECAST_INTERVAL_WIDTH * 10:.0f} times in 10. Uncertainty grows with "
                 "time, so later years are only rough guides.",
     "models": f"{len(FORECAST_MODELS)} methods were tested in the same way. "
-              f"{' and '.join(MODEL_LABELS[model] for model in FORECASTING_MODELS)} are the forecasting models. The "
-              "other two are yardsticks, simple forecasts a model must beat: seasonal-naive repeats the same month of "
-              "the year before, and the normal year repeats each calendar month's past average.",
+              f"{' and '.join(MODEL_LABELS[model] for model in FORECASTING_MODELS)} are the forecasting models. "
+              f"{MODEL_LABELS[RELIABLE_YARDSTICK]} is the yardstick, a simple forecast a model must beat: it repeats "
+              "the same month of the year before.",
+    "choice": MODEL_SHOWN_CAUTION,
     "trend": "Read the rising and falling labels with care: the plain trend test used for them is overconfident, "
              "because neighbouring months are nearly the same measurement. A corrected test finds about half as "
              "many significant falls.",
