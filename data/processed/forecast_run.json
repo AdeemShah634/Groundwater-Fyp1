@@ -1,11 +1,10 @@
 {
-  "fingerprint": "5dbb2500fddb36e885968822085549e97df3ec4fbf0527cc106473406d49e132",
-  "run_at": "2026-11-29T18:51:50+00:00",
+  "fingerprint": "0eac0880b2fb6293f258386d690fdd03fcae850fee639be30c8927dfbca4e886",
+  "run_at": "2026-12-14T13:54:24+00:00",
   "chosen": {
     "prophet": "changepoint_prior_scale=0.01",
     "arima": "(1,0,0)(0,1,1,12)",
-    "seasonal_naive": "none",
-    "average_year": "none"
+    "seasonal_naive": "none"
   },
   "tuning": [
     {
@@ -70,18 +69,10 @@
       "mean_rmse_mm": 9.110735908647785,
       "marked_fits": 0,
       "chosen": true
-    },
-    {
-      "model": "average_year",
-      "setting": "none",
-      "mean_rmse_mm": 7.331169727197828,
-      "marked_fits": 0,
-      "chosen": true
     }
   ],
   "marked_fits": {
     "arima": 0,
-    "average_year": 0,
     "prophet": 0,
     "seasonal_naive": 0
   }
