@@ -11,7 +11,7 @@ import {
   Tooltip,
 } from "chart.js";
 import { Bar, Line } from "react-chartjs-2";
-import { bandName, mm, monthLabel, signed } from "../format.js";
+import { bandName, mm, monthLabel, signed, trendWord } from "../format.js";
 import { TRACK_RECORD_YEAR_TICK_STEP, YEAR_TICK_STEP } from "../settings.js";
 
 const POINT_STYLES = { o: "circle", s: "rect", "^": "triangle", D: "rectRot", X: "crossRot", "*": "star", P: "cross",
@@ -232,9 +232,7 @@ export function RecordChart({ name, monthly, row, meta }) {
   const labels = monthly.months;
   const last = labels.length - 1;
   const { trend } = row;
-  const trendLabel = `Trend (Sen's slope): ${signed(trend.sen_slope_mm_per_year)} mm/year, ${
-    trend.significant ? "significant" : "not significant"
-  }`;
+  const trendLabel = `Trend (Sen's slope): ${signed(trend.sen_slope_mm_per_year)} mm/year, ${trendWord(row)}`;
   const floorLabel = `Floor: lowest real value, ${mm(row.floor_mm)}`;
 
   const chartData = useMemo(

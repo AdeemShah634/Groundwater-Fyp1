@@ -16,6 +16,18 @@ TABS = ["Overview", "Dataset Explorer", "Model comparison", "About"]
 DATASET_TITLE = "Dataset Explorer"
 MODELS_TITLE = "Model Comparison & Validation"
 ABOUT_TITLE = "About & data sources"
+TABLE_COLUMNS = ["District", "Newest (mm)", "Against long-term average (mm)", "Trend (mm/year)", "Population",
+                 "Tubewells"]
+TREND_WORDS = {"decreasing": "Falling", "increasing": "Rising", "no trend": "No clear trend"}
+P_VALUE = re.compile(r"\bp\s*[<>=≤≥]|\bp[\s-]?values?\b", re.IGNORECASE)
+RECORD_CHART_TEXT = """
+    window.chartText = new Set();
+    const draw = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText = function (text, ...rest) {
+        window.chartText.add(String(text));
+        return draw.call(this, text, ...rest);
+    };
+"""
 
 
 def api(site, path):
@@ -25,6 +37,26 @@ def api(site, path):
 
 def month_label(month):
     return datetime.date.fromisoformat(f"{month}-01").strftime("%b %Y")
+
+
+def signed(value, digits):
+    text = f"{abs(value):.{digits}f}"
+    return text if float(text) == 0 else ("−" if value < 0 else "+") + text
+
+
+def every_text_shown(page):
+    for chart in page.locator("canvas").all():
+        chart.scroll_into_view_if_needed()
+        box = chart.bounding_box()
+        for share in (0.2, 0.5, 0.8):
+            chart.hover(position={"x": box["width"] * share, "y": box["height"] / 2})
+            page.wait_for_timeout(50)
+    return page.evaluate("""() => [
+        document.body.innerText,
+        ...window.chartText,
+        ...[...document.querySelectorAll("[title], [aria-label]")].flatMap(
+            (item) => [item.getAttribute("title"), item.getAttribute("aria-label")].filter(Boolean)),
+    ]""")
 
 
 def score(group, model):
@@ -50,6 +82,7 @@ def open_page(edge, site):
         page = edge.new_page(viewport=viewport)
         page.page_errors = []
         page.on("console", lambda message: message.type == "error" and page.page_errors.append(message.text))
+        page.add_init_script(RECORD_CHART_TEXT)
         pages.append(page)
         page.goto(f"{site}/{address}")
         expect(page.get_by_role("heading", name=heading, exact=True)).to_be_visible()
@@ -155,6 +188,77 @@ def test_the_dataset_explorer_shows_the_chosen_district_and_every_district_in_it
     assert page.page_errors == []
 
 
+def test_the_district_table_has_the_six_columns_and_the_api_values_in_all_35_rows(open_page, site):
+    districts = api(site, "/api/dataset")["districts"]
+    page = open_page("#/dataset", DATASET_TITLE)
+    table = page.locator(".dataset-table")
+    headings = [re.sub(r"\s*[▲▼↕]$", "", text) for text in table.locator("thead th").all_inner_texts()]
+    assert [heading.lower() for heading in headings] == [column.lower() for column in TABLE_COLUMNS]
+    rows = [[cell.strip() for cell in row.locator("td").all_inner_texts()] for row in table.locator("tbody tr").all()]
+    assert len(rows) == len(districts) == 35
+    for cells, row in zip(rows, districts):
+        slope = row["trend"]["sen_slope_mm_per_year"]
+        word = "No clear trend" if not row["trend"]["significant"] else "Falling" if slope < 0 else "Rising"
+        assert word == TREND_WORDS[row["trend"]["trend"]]
+        estimated = " (estimated)" if row["demand"]["tubewells_estimated"] else ""
+        assert cells[0].replace("⚠", "").strip() == row["name"]
+        assert cells[1:] == [f"{row['latest_mm']:.1f}", signed(row["difference_mm"], 1), f"{signed(slope, 2)} {word}",
+                             f"{row['demand']['population_2023']:,}",
+                             f"{row['demand']['tubewells_total']:,}{estimated}"], row["name"]
+
+
+def test_the_data_quality_card_shows_four_facts_and_the_notes_on_the_gap_and_the_floor(open_page, site):
+    meta = api(site, "/api/meta")
+    districts = api(site, "/api/dataset")["districts"]
+    values = sum(row["quality"]["months"] for row in districts)
+    page = open_page("#/dataset", DATASET_TITLE)
+    card = page.locator("section.card", has=page.locator(".quality-list"))
+    expect(card.locator("dt")).to_have_text(["Districts covered", "Period", "Missing groundwater values",
+                                             "Missing rainfall values"])
+    expect(card.locator("dd")).to_have_text([
+        str(len(districts)), f"{month_label(meta['first_month'])} – {month_label(meta['last_month'])}",
+        f"{sum(row['quality']['missing_groundwater'] for row in districts)} of {values:,}",
+        f"{sum(row['quality']['missing_rainfall'] for row in districts)} of {values:,}"])
+    expect(card.locator(".note")).to_have_text(f"{meta['notes']['grace_gap']} {meta['notes']['floor']}")
+
+
+@pytest.mark.parametrize("name", ["Quetta", "Sibi", "Sohbatpur"])
+def test_the_demand_card_shows_population_and_tubewells_only(open_page, site, name):
+    row = next(row for row in api(site, "/api/dataset")["districts"] if row["name"] == name)
+    demand = row["demand"]
+    page = open_page(f"#/dataset?district={row['district_id']}", DATASET_TITLE)
+    card = page.locator("section.card", has=page.get_by_role("heading", name=f"Demand · {name}"))
+    expect(card.locator(".fact-label")).to_have_text(["Population 2023", "Tubewells 2024"])
+    expect(card.locator(".fact-value")).to_have_text([
+        f"{demand['population_2023']:,}",
+        f"{demand['tubewells_total']:,}{'estimated' if demand['tubewells_estimated'] else ''}"])
+    expect(card.locator(".callout")).to_have_text([note for note in row["notes"] if "ownership" not in note])
+    expect(card).not_to_contain_text(re.compile("people per km²|per 100 km²|owned|ownership", re.IGNORECASE))
+
+
+@pytest.mark.parametrize("trend", TREND_WORDS)
+def test_a_trend_is_shown_as_a_word_in_the_card_and_in_the_charts_legend(open_page, site, trend):
+    row = next(row for row in api(site, "/api/dataset")["districts"] if row["trend"]["trend"] == trend)
+    page = open_page(f"#/dataset?district={row['district_id']}", DATASET_TITLE)
+    expect(page.locator(".explorer-charts canvas")).to_have_count(2)
+    slope = signed(row["trend"]["sen_slope_mm_per_year"], 2)
+    fact = page.locator(".fact", has_text="Sen's slope")
+    expect(fact.locator(".fact-value")).to_have_text(f"{slope} mm/year")
+    expect(fact.locator(".fact-sub")).to_have_text(TREND_WORDS[trend])
+    assert f"Trend (Sen's slope): {slope} mm/year, {TREND_WORDS[trend]}" in every_text_shown(page)
+
+
+def test_no_page_shows_a_p_value_in_its_text_its_charts_or_its_tooltips(open_page, site):
+    for address, heading, charts in (("#/overview", api(site, "/api/meta")["title"], 0),
+                                     (f"#/dataset?district={EXAMPLE_ID}", DATASET_TITLE, 2),
+                                     (f"#/models?district={EXAMPLE_ID}", MODELS_TITLE, 3), ("#/about", ABOUT_TITLE, 0)):
+        page = open_page(address, heading)
+        expect(page.locator("canvas")).to_have_count(charts)
+        shown = every_text_shown(page)
+        assert len(shown) > charts * 10, address
+        assert not [text for text in shown if P_VALUE.search(text)], address
+
+
 def test_the_download_buttons_give_the_two_csv_files(open_page):
     page = open_page("#/dataset", DATASET_TITLE)
     for button, name in (("Download the months (CSV)", config.DOWNLOAD_NAMES["monthly"]),
@@ -180,7 +284,9 @@ def test_the_comparison_tables_name_every_method_in_plain_words_with_the_api_sco
             expect(row).to_contain_text(f"{score(group, model)['district_wins']} of {group['districts']}")
         expect(rows.filter(has_text="model shown")).to_have_count(1)
         expect(table).not_to_contain_text("yardstick")
-    expect(page.get_by_text("Simple guesses are the bar a real model must beat.")).to_be_visible()
+    assert len(meta["models"]) == 3
+    expect(page.get_by_role("heading", name="The 3 methods compared")).to_be_visible()
+    expect(page.get_by_text("The simple guess is the bar a real model must beat.")).to_be_visible()
 
 
 def test_the_short_summary_lines_carry_the_api_numbers(open_page, site):
@@ -200,13 +306,29 @@ def test_the_short_summary_lines_carry_the_api_numbers(open_page, site):
     expect(page.get_by_role("region", name="Summary")).to_contain_text(
         f"{shown['label']}'s typical error was {against(choosing)} than {rival['label']}'s on the first test period "
         f"and {against(reporting)} on the second.")
-    expect(page.get_by_text(f"Test dates: {years(choosing)} to set up the models, {years(reporting)} for the final "
-                            "score.")).to_be_visible()
+    expect(page.get_by_text(f"Test dates: {years(choosing)} to set up the models (choosing), {years(reporting)} to "
+                            "measure their error (reporting).")).to_be_visible()
     expect(page.locator(".callout")).to_contain_text(
         f"{shown['label']} has the lowest error in {score(reporting, shown)['district_wins']} of "
         f"{reporting['districts']} districts on the reporting cut-offs")
+    expect(page.locator(".callout")).to_contain_text(
+        "ARIMA was chosen after the results on the reporting cut-offs had been seen")
     expect(page.get_by_text("Details for experts")).to_have_count(0)
     expect(page.locator(".timeline")).to_have_count(0)
+
+
+@pytest.mark.parametrize("viewport", [LAPTOP, PHONE], ids=["laptop", "phone"])
+def test_the_reliable_horizon_card_gives_the_rule_and_the_result_of_the_api(open_page, site, viewport):
+    horizon = api(site, "/api/model-accuracy")["reliable_horizon"]
+    page = open_page("#/models", MODELS_TITLE, viewport=viewport)
+    card = page.get_by_role("region", name="Reliable horizon")
+    expect(card.locator(".headline-text")).to_have_text(f"H = {horizon['horizon_months']} months")
+    expect(card.locator(".fact-value")).to_have_text([f"At least {horizon['min_districts']} of 35 districts",
+                                                      f"At least {horizon['min_coverage_pct']}% of the time"])
+    expect(card).to_contain_text("where ARIMA's error is lower than that of Seasonal-naive")
+    expect(card).to_contain_text(horizon["reason"])
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    assert page.page_errors == []
 
 
 def test_the_forecast_of_the_model_shown_is_drawn_with_its_note(open_page, site):

@@ -137,7 +137,8 @@ def district_forecast(district_id: int = Path(ge=1), model: Model = Query(Model(
 
 
 @router.get("/model-accuracy", response_model=schemas.ModelComparison,
-            summary="Every forecasting model compared on the backtest, and why the model shown was chosen")
+            summary="The three methods compared on the backtest, why the model shown was chosen, and the reliable "
+                    "horizon H")
 def model_accuracy(request: Request, connection=Depends(open_connection)):
     return cached(request, connection, "model_accuracy")
 

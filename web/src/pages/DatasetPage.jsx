@@ -1,21 +1,19 @@
 import { useMemo, useState } from "react";
 import { useAnswers } from "../api.js";
-import { count, mm, monthLabel, monthName, signed } from "../format.js";
+import { count, mm, monthLabel, monthName, signed, trendWord } from "../format.js";
 import { RainfallChart, RecordChart } from "../components/Charts.jsx";
 import DistrictPicker from "../components/DistrictPicker.jsx";
 import { ErrorMessage, Loading } from "../components/Status.jsx";
-
-const TREND_WORDS = { decreasing: "falling", increasing: "rising", "no trend": "no clear trend" };
 
 const calendarMonth = (month) => monthName(month).split(" ")[0];
 
 const COLUMNS = [
   { key: "name", label: "District", text: true, value: (row) => row.name },
-  { key: "latest", label: "Newest level (mm)", wide: true, value: (row) => row.latest_mm },
+  { key: "latest", label: "Newest (mm)", wide: true, value: (row) => row.latest_mm },
   { key: "difference", label: "Against long-term average (mm)", value: (row) => row.difference_mm },
   { key: "trend", label: "Trend (mm/year)", value: (row) => row.trend.sen_slope_mm_per_year },
-  { key: "population", label: "Population 2023", wide: true, value: (row) => row.demand.population_2023 },
-  { key: "tubewells", label: "Tubewells 2024", wide: true, value: (row) => row.demand.tubewells_total },
+  { key: "population", label: "Population", wide: true, value: (row) => row.demand.population_2023 },
+  { key: "tubewells", label: "Tubewells", wide: true, value: (row) => row.demand.tubewells_total },
 ];
 
 export default function DatasetPage({ meta, districts, districtId, onDistrict }) {
@@ -25,7 +23,6 @@ export default function DatasetPage({ meta, districts, districtId, onDistrict })
 
   const [data] = answer.data;
   const row = data.districts.find((item) => item.district_id === districtId) ?? data.districts[0];
-  const mismatches = data.districts.filter((item) => item.boundary_mismatch).length;
 
   return (
     <div className="stack dataset-page">
@@ -65,10 +62,7 @@ export default function DatasetPage({ meta, districts, districtId, onDistrict })
           <div className="fact">
             <span className="fact-label">Trend since {meta.first_month.slice(0, 4)} (Sen's slope)</span>
             <span className="fact-value">{signed(row.trend.sen_slope_mm_per_year)} mm/year</span>
-            <span className="fact-sub">
-              {TREND_WORDS[row.trend.trend]} · {row.trend.significant ? "significant" : "not significant"} (
-              {row.trend.mk_p_value < 0.001 ? "p < 0.001" : `p = ${row.trend.mk_p_value.toFixed(3)}`})
-            </span>
+            <span className="fact-sub">{trendWord(row)}</span>
           </div>
         </div>
         <DistrictMonths key={row.district_id} row={row} meta={meta} />
@@ -81,7 +75,7 @@ export default function DatasetPage({ meta, districts, districtId, onDistrict })
 
       <div className="chart-grid">
         <DemandCard row={row} meta={meta} />
-        <QualityCard row={row} meta={meta} mismatches={mismatches} />
+        <QualityCard data={data} meta={meta} />
       </div>
 
       <DistrictTable data={data} meta={meta} chosenId={row.district_id} onDistrict={onDistrict} />
@@ -104,6 +98,7 @@ function DistrictMonths({ row, meta }) {
 
 function DemandCard({ row, meta }) {
   const { demand } = row;
+  const notes = row.notes.filter((note) => !note.includes("ownership"));
   return (
     <section className="card card-stack">
       <h2>Demand · {row.name}</h2>
@@ -111,7 +106,6 @@ function DemandCard({ row, meta }) {
         <div className="fact">
           <span className="fact-label">Population 2023</span>
           <span className="fact-value">{count(demand.population_2023)}</span>
-          <span className="fact-sub">{demand.pop_density_per_km2.toFixed(1)} people per km²</span>
         </div>
         <div className="fact">
           <span className="fact-label">Tubewells 2024</span>
@@ -119,40 +113,32 @@ function DemandCard({ row, meta }) {
             {count(demand.tubewells_total)}
             {demand.tubewells_estimated && <small>estimated</small>}
           </span>
-          <span className="fact-sub">{demand.tubewells_per_100_km2.toFixed(1)} per 100 km²</span>
-        </div>
-        <div className="fact">
-          <span className="fact-label">Individually owned</span>
-          <span className="fact-value">
-            {demand.pct_individually_owned == null ? "–" : `${demand.pct_individually_owned.toFixed(1)}%`}
-          </span>
-          <span className="fact-sub">of the tubewells</span>
         </div>
       </div>
-      {row.notes.map((note) => (
+      {notes.map((note) => (
         <p key={note} className="callout callout-warning">
           {note}
         </p>
       ))}
       <p className="note">
-        {meta.notes.snapshots} Source: PBS Census 2023 (Table 1), Agricultural Census 2024 (Tables 8.11 and 8.12).
+        {meta.notes.snapshots} Source: PBS Census 2023 (Table 1), Agricultural Census 2024 (Table 8.11).
       </p>
     </section>
   );
 }
 
-function QualityCard({ row, meta, mismatches }) {
-  const { quality } = row;
+function QualityCard({ data, meta }) {
+  const total = (key) => data.districts.reduce((sum, row) => sum + row.quality[key], 0);
+  const values = count(total("months"));
   const items = [
-    ["Months", `${quality.months} (${monthLabel(meta.first_month)} – ${monthLabel(meta.last_month)})`],
-    ["Missing values", `${quality.missing_groundwater} groundwater, ${quality.missing_rainfall} rainfall`],
-    ["Months flagged by the cleaning step", String(quality.flagged_months)],
-    ["Between the GRACE missions", `${quality.grace_gap_months} (${monthLabel(meta.grace_gap[0])} – ${monthLabel(meta.grace_gap[1])})`],
-    ["Months on the floor", `${row.floor_months} (within ${meta.floor_margin_mm} mm of ${mm(row.floor_mm)})`],
+    ["Districts covered", count(data.districts.length)],
+    ["Period", `${monthLabel(meta.first_month)} – ${monthLabel(meta.last_month)}`],
+    ["Missing groundwater values", `${count(total("missing_groundwater"))} of ${values}`],
+    ["Missing rainfall values", `${count(total("missing_rainfall"))} of ${values}`],
   ];
   return (
     <section className="card card-stack">
-      <h2>Data quality · {row.name}</h2>
+      <h2>Data quality · all districts</h2>
       <dl className="quality-list">
         {items.map(([label, value]) => (
           <div key={label}>
@@ -160,16 +146,7 @@ function QualityCard({ row, meta, mismatches }) {
             <dd>{value}</dd>
           </div>
         ))}
-        <div>
-          <dt>Boundaries</dt>
-          <dd>
-            {row.boundary_mismatch
-              ? `⚠ Map and census borders differ by more than 20% (one of ${mismatches} districts)`
-              : "Map and census areas agree within 20%"}
-          </dd>
-        </div>
       </dl>
-      {row.boundary_mismatch && <p className="callout callout-warning">{meta.notes.boundary_mismatch}</p>}
       <p className="note">{meta.notes.grace_gap} {meta.notes.floor}</p>
     </section>
   );
@@ -255,7 +232,7 @@ function DistrictTable({ data, meta, chosenId, onDistrict }) {
                 <td className="num">{signed(row.difference_mm, 1)}</td>
                 <td className="num">
                   {signed(row.trend.sen_slope_mm_per_year)}{" "}
-                  <span className="trend-word">{TREND_WORDS[row.trend.trend]}</span>
+                  <span className="trend-word">{trendWord(row)}</span>
                 </td>
                 <td className="num wide">{count(row.demand.population_2023)}</td>
                 <td className="num wide">
@@ -269,8 +246,9 @@ function DistrictTable({ data, meta, chosenId, onDistrict }) {
         {rows.length === 0 && <p className="empty">No district matches “{query}”.</p>}
       </div>
       <p className="note">
-        Newest level: {monthLabel(data.latest_month)}. Against long-term average: the last 12 months minus the long-term
-        average; below 0 is below it. ⚠ {meta.notes.boundary_mismatch}
+        Newest: {monthLabel(data.latest_month)}. Against long-term average: the last 12 months minus the long-term
+        average; below 0 is below it. Population: 2023 census. Tubewells: 2024 agricultural census. ⚠{" "}
+        {meta.notes.boundary_mismatch} Those figures are in the demand download.
       </p>
     </section>
   );

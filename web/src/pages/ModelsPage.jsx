@@ -23,12 +23,13 @@ export default function ModelsPage({ meta, districts, districtId, onDistrict }) 
   const reporting = comparison.groups.find((group) => !group.used_for_tuning);
   const models = meta.models.map((model) => ({ ...model, label: model.plain_label }));
   const forecasting = models.filter((model) => !model.is_yardstick);
-  const yardsticks = models.filter((model) => model.is_yardstick);
+  const yardstick = meta.models.find((model) => model.is_yardstick);
   const shown = models.find((model) => model.is_model_shown);
   const rival = forecasting.find((model) => !model.is_model_shown);
   const scoreOf = (group, model) => group.models.find((row) => row.model === model.model);
   const lowest = (group) => Math.min(...group.models.map((row) => row.score_mm));
   const band = bandName(meta);
+  const horizon = comparison.reliable_horizon;
 
   const contest = [choosing, reporting].map((group) => ({
     shown: scoreOf(group, shown).score_mm,
@@ -53,7 +54,7 @@ export default function ModelsPage({ meta, districts, districtId, onDistrict }) 
         <h1>Model Comparison &amp; Validation</h1>
         <p className="lead">
           {forecasting.map((model) => model.label).join(" and ")} were tested in the same way, against each other and
-          against {yardsticks.length} simple yardsticks, on years they had never seen.
+          against one simple yardstick, the same month of the year before, on years they had never seen.
         </p>
       </header>
 
@@ -84,8 +85,8 @@ export default function ModelsPage({ meta, districts, districtId, onDistrict }) 
               <strong>The honest limit.</strong>
               {shown.label}'s {band} held the real value in {Math.min(...coverage).toFixed(0)}% to{" "}
               {Math.max(...coverage).toFixed(0)}% of months, depending on the year ahead: about {timesInTen} times in
-              10. Beyond the first months the forecasts move toward a normal year, because wet and dry years cannot be
-              predicted: the middle district's typical error was {mm(firstYear.median_rmse_mm)} in year 1 and{" "}
+              10. Beyond the first months the forecasts move toward a typical year, because wet and dry years cannot
+              be predicted: the middle district's typical error was {mm(firstYear.median_rmse_mm)} in year 1 and{" "}
               {mm(secondYear.median_rmse_mm)} in year 2.
             </p>
           </li>
@@ -106,7 +107,8 @@ export default function ModelsPage({ meta, districts, districtId, onDistrict }) 
           </li>
         </ol>
         <p className="plain-line">
-          Test dates: {yearsOf(choosing)} to set up the models, {yearsOf(reporting)} for the final score.
+          Test dates: {yearsOf(choosing)} to set up the models (choosing), {yearsOf(reporting)} to measure their error
+          (reporting).
         </p>
       </section>
 
@@ -123,7 +125,7 @@ export default function ModelsPage({ meta, districts, districtId, onDistrict }) 
                 <thead>
                   <tr>
                     <th scope="col">Method</th>
-                    <th scope="col" className="num">Typical error (mm)</th>
+                    <th scope="col" className="num">Typical error, RMSE (mm)</th>
                     <th scope="col" className="num">Districts won</th>
                   </tr>
                 </thead>
@@ -153,7 +155,7 @@ export default function ModelsPage({ meta, districts, districtId, onDistrict }) 
             </div>
           ))}
         </div>
-        <p className="plain-line">Simple guesses are the bar a real model must beat.</p>
+        <p className="plain-line">The simple guess is the bar a real model must beat.</p>
         <p className="note">
           Typical error: the RMSE in each district over every forecast of the group, in mm of stored water, averaged
           over the {choosing.districts} districts; ● marks the lowest. A method wins a district when its error there is
@@ -161,7 +163,7 @@ export default function ModelsPage({ meta, districts, districtId, onDistrict }) 
         </p>
         <p className="callout">
           {shown.label} has the lowest error in {reportingWins} of {reporting.districts} districts on the reporting
-          cut-offs{mostWins ? ", more than any other method" : ""}.
+          cut-offs{mostWins ? ", more than any other method" : ""}. {meta.notes.choice}
         </p>
       </section>
 
@@ -173,6 +175,33 @@ export default function ModelsPage({ meta, districts, districtId, onDistrict }) 
           <CoverageChart comparison={comparison} models={models} meta={meta} />
         </section>
       </div>
+
+      <section className="card card-stack" aria-label="Reliable horizon">
+        <h2>How far ahead the forecast is reliable</h2>
+        <p className="headline-text">H = {horizon.horizon_months} months</p>
+        <div className="facts">
+          <div className="fact">
+            <span className="fact-label">Rule a · lower error</span>
+            <span className="fact-value">
+              At least {horizon.min_districts} of {reporting.districts} districts
+            </span>
+            <span className="fact-sub">
+              where {shown.label}'s error is lower than that of {yardstick.label} (same as last year). A tie is no win.
+            </span>
+          </div>
+          <div className="fact">
+            <span className="fact-label">Rule b · {band}</span>
+            <span className="fact-value">At least {horizon.min_coverage_pct}% of the time</span>
+            <span className="fact-sub">the real value is inside {shown.label}'s {band}.</span>
+          </div>
+        </div>
+        <p className="plain-line">{horizon.reason}</p>
+        <p className="note">
+          The {meta.horizon_months} forecast months are checked in blocks of {horizon.block_months}. A block is reliable
+          only if both rules pass on the choosing and on the reporting cut-offs. H ends before the first block that
+          fails.
+        </p>
+      </section>
 
       <section className="card">
         <h2>
@@ -206,7 +235,7 @@ function ShownForecast({ district, model, meta }) {
         meta={meta}
         contextMonths={FORECAST_CONTEXT_MONTHS}
       />
-      <p className="chart-note">The range is what matters: beyond the first months the line moves toward a normal year.</p>
+      <p className="chart-note">The range is what matters: beyond the first months the line moves toward a typical year.</p>
     </>
   );
 }

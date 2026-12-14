@@ -161,6 +161,18 @@ def test_the_dataset_overview_is_the_one_core_makes_from_the_stored_tables(clien
     assert all(row["quality"]["months"] == REAL_MONTHS for row in answer["districts"])
 
 
+def test_the_dataset_answer_keeps_every_demand_quality_and_trend_field(client):
+    for row in client.get("/api/dataset").json()["districts"]:
+        assert set(row["demand"]) == {"population_2023", "tubewells_total", "pop_density_per_km2",
+                                      "tubewells_per_100_km2", "pct_individually_owned", "tubewells_estimated",
+                                      "shares_pbs_figures_with"}
+        assert set(row["quality"]) == {"months", "missing_groundwater", "missing_rainfall", "flagged_months",
+                                       "grace_gap_months"}
+        assert set(row["trend"]) == {"sen_slope_mm_per_year", "mk_p_value", "trend", "significant", "line_start_mm",
+                                     "line_end_mm"}
+        assert row["trend"]["significant"] == (row["trend"]["mk_p_value"] < 0.05)
+
+
 def test_the_monthly_download_is_every_stored_month_as_csv(client, stored):
     response = client.get("/api/download/monthly.csv")
     assert response.headers["content-type"].startswith("text/csv")
