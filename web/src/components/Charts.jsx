@@ -17,6 +17,7 @@ import { TRACK_RECORD_YEAR_TICK_STEP, YEAR_TICK_STEP } from "../settings.js";
 const POINT_STYLES = { o: "circle", s: "rect", "^": "triangle", D: "rectRot", X: "crossRot", "*": "star", P: "cross",
   v: "triangle" };
 const POINT_ROTATION = { v: 180 };
+const NEAR_LOWEST = "Close to the lowest level on record";
 
 const pageStyle = getComputedStyle(document.documentElement);
 const token = (name) => pageStyle.getPropertyValue(name).trim();
@@ -193,12 +194,12 @@ export function GroundwaterChart({ name, monthly: record, forecast, model, meta,
               const index = items[0].dataIndex;
               const lines = [];
               if (index < realCount) {
-                if (monthly.on_floor[index]) lines.push("▼ On the floor");
+                if (monthly.on_floor[index]) lines.push(`▼ ${NEAR_LOWEST}`);
                 if (monthly.grace_gap[index]) lines.push("Between the GRACE missions");
               } else {
                 const position = index - realCount;
-                if (forecast.on_floor[position]) lines.push("▼ On the floor");
-                if (forecast.below_floor[position]) lines.push("Under the lowest real value: flagged, never changed");
+                if (forecast.below_floor[position]) lines.push("▼ Below the lowest level on record");
+                else if (forecast.on_floor[position]) lines.push(`▼ ${NEAR_LOWEST}`);
               }
               return lines;
             },
@@ -222,7 +223,7 @@ export function GroundwaterChart({ name, monthly: record, forecast, model, meta,
         />
       </div>
       <p className="chart-source">
-        ▼ a month on the floor. Grey: between the GRACE missions. {meta.source_line}.
+        ▼ Close to or below the lowest level on record. Grey: between the GRACE missions. {meta.source_line}.
       </p>
     </figure>
   );
@@ -233,7 +234,7 @@ export function RecordChart({ name, monthly, row, meta }) {
   const last = labels.length - 1;
   const { trend } = row;
   const trendLabel = `Trend (Sen's slope): ${signed(trend.sen_slope_mm_per_year)} mm/year, ${trendWord(row)}`;
-  const floorLabel = `Floor: lowest real value, ${mm(row.floor_mm)}`;
+  const floorLabel = `Lowest level on record: ${mm(row.floor_mm)}`;
 
   const chartData = useMemo(
     () => ({
@@ -296,7 +297,7 @@ export function RecordChart({ name, monthly, row, meta }) {
             afterBody: (items) => {
               const index = items[0].dataIndex;
               const lines = [];
-              if (monthly.on_floor[index]) lines.push("▼ On the floor");
+              if (monthly.on_floor[index]) lines.push(`▼ ${NEAR_LOWEST}`);
               if (monthly.grace_gap[index]) lines.push("Between the GRACE missions");
               return lines;
             },
@@ -322,7 +323,7 @@ export function RecordChart({ name, monthly, row, meta }) {
         />
       </div>
       <p className="chart-source">
-        ▼ a month on the floor. Grey: between the GRACE missions. {meta.source_line}.
+        ▼ {NEAR_LOWEST}. Grey: between the GRACE missions. {meta.source_line}.
       </p>
     </figure>
   );
@@ -429,9 +430,7 @@ export function ErrorByYearChart({ comparison, models }) {
           aria-label="Line graph of each model's typical forecast error in mm for forecast years 1 to 5."
         />
       </div>
-      <p className="chart-source">
-        The middle district's RMSE on the reporting cut-offs, in mm of stored water. Lower is better.
-      </p>
+      <p className="chart-source">Error in a typical district in the second test period. Lower is better.</p>
     </figure>
   );
 }
@@ -500,9 +499,8 @@ export function CoverageChart({ comparison, models, meta }) {
         />
       </div>
       <p className="chart-source">
-        All districts and reporting cut-offs together. Close to {promised}% is right; well below means the band is
-        too narrow.
-        {withoutBand.length > 0 && ` ${withoutBand.join(" and ")} ${withoutBand.length === 1 ? "gives" : "give"} no band.`}
+        All districts, second test period. Close to {promised}% is good; much lower means the range is too narrow.
+        {withoutBand.length > 0 && ` ${withoutBand.join(" and ")} ${withoutBand.length === 1 ? "gives" : "give"} no range.`}
       </p>
     </figure>
   );

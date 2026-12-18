@@ -623,12 +623,6 @@ tbody tr.row-shown {
   gap: 8px;
 }
 
-.flag {
-  margin-left: 6px;
-  color: #9a6a00;
-  cursor: help;
-}
-
 .empty {
   margin: 0;
   padding: 16px;
@@ -851,8 +845,7 @@ tbody tr.row-shown {
 }
 
 .deliverables,
-.scope-list,
-.limitations {
+.scope-list {
   display: grid;
   gap: 8px;
   margin: 0;
@@ -1017,10 +1010,6 @@ tbody tr.row-shown {
 
 .tiers strong {
   color: var(--heading);
-}
-
-.limitations {
-  color: var(--text-2);
 }
 
 .status {

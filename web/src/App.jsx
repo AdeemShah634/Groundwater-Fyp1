@@ -78,13 +78,10 @@ function Dashboard({ route, answers }) {
             />
           </Suspense>
         )}
-        {route.page === "about" && <AboutPage meta={data.meta} districts={data.districts} />}
+        {route.page === "about" && <AboutPage />}
       </main>
       <footer className="footer">
         <p>{data.meta.source_line}.</p>
-        <p>
-          {data.meta.notes.stored_water} {data.meta.notes.district_average}
-        </p>
       </footer>
     </div>
   );

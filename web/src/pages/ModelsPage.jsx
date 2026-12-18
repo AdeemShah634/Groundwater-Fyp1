@@ -10,7 +10,7 @@ function percentAgainst(score, other) {
 }
 
 function yearsOf(group) {
-  return `${group.cutoffs[0].slice(0, 4)}-${group.cutoffs.at(-1).slice(0, 4)}`;
+  return `${group.cutoffs[0].slice(0, 4)}–${group.cutoffs.at(-1).slice(0, 4)}`;
 }
 
 export default function ModelsPage({ meta, districts, districtId, onDistrict }) {
@@ -21,9 +21,9 @@ export default function ModelsPage({ meta, districts, districtId, onDistrict }) 
   const [comparison] = answer.data;
   const choosing = comparison.groups.find((group) => group.used_for_tuning);
   const reporting = comparison.groups.find((group) => !group.used_for_tuning);
-  const models = meta.models.map((model) => ({ ...model, label: model.plain_label }));
+  const models = meta.models;
   const forecasting = models.filter((model) => !model.is_yardstick);
-  const yardstick = meta.models.find((model) => model.is_yardstick);
+  const yardstick = models.find((model) => model.is_yardstick);
   const shown = models.find((model) => model.is_model_shown);
   const rival = forecasting.find((model) => !model.is_model_shown);
   const scoreOf = (group, model) => group.models.find((row) => row.model === model.model);
@@ -36,13 +36,12 @@ export default function ModelsPage({ meta, districts, districtId, onDistrict }) 
     rival: scoreOf(group, rival).score_mm,
   }));
   const wonBoth = contest.every((round) => round.shown < round.rival);
+  const lowestInBoth = [choosing, reporting].every((group) => scoreOf(group, shown).score_mm === lowest(group));
 
   const reportingWins = scoreOf(reporting, shown).district_wins;
-  const mostWins = models.every((model) => model === shown || scoreOf(reporting, model).district_wins < reportingWins);
 
   const years = comparison.by_horizon_year.filter((row) => row.model === shown.model);
   const coverage = years.map((row) => row.coverage_pct);
-  const timesInTen = Math.round(coverage.reduce((sum, value) => sum + value, 0) / coverage.length / 10);
   const [firstYear, secondYear] = years;
   const cutoffCount = choosing.cutoffs.length + reporting.cutoffs.length;
   const chosen = districts.find((district) => district.district_id === districtId) ?? districts[0];
@@ -53,8 +52,8 @@ export default function ModelsPage({ meta, districts, districtId, onDistrict }) 
         <p className="eyebrow">FYP-I deliverable · validated ARIMA/Prophet forecasting models</p>
         <h1>Model Comparison &amp; Validation</h1>
         <p className="lead">
-          {forecasting.map((model) => model.label).join(" and ")} were tested in the same way, against each other and
-          against one simple yardstick, the same month of the year before, on years they had never seen.
+          {forecasting.map((model) => model.label).join(" and ")} were tested on years they had never seen, and compared
+          with each other and with a simple baseline.
         </p>
       </header>
 
@@ -64,30 +63,28 @@ export default function ModelsPage({ meta, districts, districtId, onDistrict }) 
             <p>
               <strong>
                 {wonBoth
-                  ? `${shown.label} beat ${rival.label} on both test periods.`
-                  : `${shown.label} and ${rival.label} did not win the same test period.`}
+                  ? `${shown.label} performed better.`
+                  : `${shown.label} did not perform better in both test periods.`}
               </strong>
-              {shown.label}'s typical error was {percentAgainst(contest[0].shown, contest[0].rival)} than{" "}
-              {rival.label}'s on the first test period and {percentAgainst(contest[1].shown, contest[1].rival)} on the
+              {shown.label}'s prediction error was {percentAgainst(contest[0].shown, contest[0].rival)} than{" "}
+              {rival.label}'s in the first test period and {percentAgainst(contest[1].shown, contest[1].rival)} in the
               second.
             </p>
           </li>
           <li>
             <p>
-              <strong>Validated means tested on years the model never saw.</strong>
-              Each forecast was made from the months up to a cut-off date only, then compared with the{" "}
-              {meta.horizon_months} months that really followed, in all {districts.length} districts and from{" "}
-              {cutoffCount} cut-offs.
+              <strong>Tested on unseen data.</strong>
+              The models were trained on past data only, then checked against the {meta.horizon_months} months that
+              actually followed. This was repeated in all {districts.length} districts from {cutoffCount} test dates.
             </p>
           </li>
           <li>
             <p>
-              <strong>The honest limit.</strong>
-              {shown.label}'s {band} held the real value in {Math.min(...coverage).toFixed(0)}% to{" "}
-              {Math.max(...coverage).toFixed(0)}% of months, depending on the year ahead: about {timesInTen} times in
-              10. Beyond the first months the forecasts move toward a typical year, because wet and dry years cannot
-              be predicted: the middle district's typical error was {mm(firstYear.median_rmse_mm)} in year 1 and{" "}
-              {mm(secondYear.median_rmse_mm)} in year 2.
+              <strong>Forecast accuracy.</strong>
+              Forecasts are most accurate in the near term and less certain further ahead. In a typical district, the
+              error was {mm(firstYear.median_rmse_mm)} in year 1 and {mm(secondYear.median_rmse_mm)} in year 2. The
+              actual value fell inside {shown.label}'s {band} in {Math.min(...coverage).toFixed(0)}% to{" "}
+              {Math.max(...coverage).toFixed(0)}% of months, depending on the year ahead.
             </p>
           </li>
         </ol>
@@ -97,7 +94,7 @@ export default function ModelsPage({ meta, districts, districtId, onDistrict }) 
         <h2>How the test works</h2>
         <ol className="test-steps">
           <li>
-            <b>1</b> Train on the months before a cut-off
+            <b>1</b> Train on the months before a test date
           </li>
           <li>
             <b>2</b> Forecast the next {meta.horizon_months / 12} years
@@ -107,8 +104,8 @@ export default function ModelsPage({ meta, districts, districtId, onDistrict }) 
           </li>
         </ol>
         <p className="plain-line">
-          Test dates: {yearsOf(choosing)} to set up the models (choosing), {yearsOf(reporting)} to measure their error
-          (reporting).
+          Two test periods: {yearsOf(choosing)} to set up the models, and {yearsOf(reporting)} to measure their
+          accuracy.
         </p>
       </section>
 
@@ -119,7 +116,7 @@ export default function ModelsPage({ meta, districts, districtId, onDistrict }) 
             <div className="table-wrap" key={group.group}>
               <table className="scores">
                 <caption>
-                  {group === choosing ? "Choosing" : "Reporting"} cut-offs, {monthLabel(group.cutoffs[0])}–
+                  {group === choosing ? "First" : "Second"} test period, {monthLabel(group.cutoffs[0])}–
                   {group.cutoffs.at(-1).slice(0, 4)}
                 </caption>
                 <thead>
@@ -155,15 +152,18 @@ export default function ModelsPage({ meta, districts, districtId, onDistrict }) 
             </div>
           ))}
         </div>
-        <p className="plain-line">The simple guess is the bar a real model must beat.</p>
+        <p className="plain-line">
+          {yardstick.label} is a simple baseline that uses the same month from the previous year. It helps us check
+          whether the forecasting models actually improve predictions.
+        </p>
         <p className="note">
-          Typical error: the RMSE in each district over every forecast of the group, in mm of stored water, averaged
-          over the {choosing.districts} districts; ● marks the lowest. A method wins a district when its error there is
-          the lowest of all. {meta.notes.models}
+          RMSE measures how far a model's predictions are from the actual values. Lower error means better
+          predictions; ● marks the lowest.
         </p>
         <p className="callout">
-          {shown.label} has the lowest error in {reportingWins} of {reporting.districts} districts on the reporting
-          cut-offs{mostWins ? ", more than any other method" : ""}. {meta.notes.choice}
+          {shown.label} achieved the lowest prediction error in {reportingWins} out of {reporting.districts} districts in
+          the second test period.
+          {lowestInBoth && ` It performed better overall than ${rival.label} and the ${yardstick.label} baseline.`}
         </p>
       </section>
 
@@ -176,30 +176,12 @@ export default function ModelsPage({ meta, districts, districtId, onDistrict }) 
         </section>
       </div>
 
-      <section className="card card-stack" aria-label="Reliable horizon">
-        <h2>How far ahead the forecast is reliable</h2>
-        <p className="headline-text">H = {horizon.horizon_months} months</p>
-        <div className="facts">
-          <div className="fact">
-            <span className="fact-label">Rule a · lower error</span>
-            <span className="fact-value">
-              At least {horizon.min_districts} of {reporting.districts} districts
-            </span>
-            <span className="fact-sub">
-              where {shown.label}'s error is lower than that of {yardstick.label} (same as last year). A tie is no win.
-            </span>
-          </div>
-          <div className="fact">
-            <span className="fact-label">Rule b · {band}</span>
-            <span className="fact-value">At least {horizon.min_coverage_pct}% of the time</span>
-            <span className="fact-sub">the real value is inside {shown.label}'s {band}.</span>
-          </div>
-        </div>
-        <p className="plain-line">{horizon.reason}</p>
-        <p className="note">
-          The {meta.horizon_months} forecast months are checked in blocks of {horizon.block_months}. A block is reliable
-          only if both rules pass on the choosing and on the reporting cut-offs. H ends before the first block that
-          fails.
+      <section className="card card-stack" aria-label="Forecast reliability">
+        <h2>Forecast reliability</h2>
+        <p className="headline-text">{horizon.horizon_months} months</p>
+        <p className="plain-line">
+          Based on our testing, {shown.label} forecasts are most reliable for about the first {horizon.horizon_months}{" "}
+          months. Predictions further ahead become less dependable.
         </p>
       </section>
 
@@ -212,7 +194,6 @@ export default function ModelsPage({ meta, districts, districtId, onDistrict }) 
         </div>
         <ShownForecast key={chosen.district_id} district={chosen} model={shown} meta={meta} />
       </section>
-      <p className="note">{meta.notes.forecast}</p>
     </div>
   );
 }
@@ -235,7 +216,10 @@ function ShownForecast({ district, model, meta }) {
         meta={meta}
         contextMonths={FORECAST_CONTEXT_MONTHS}
       />
-      <p className="chart-note">The range is what matters: beyond the first months the line moves toward a typical year.</p>
+      <p className="chart-note">
+        The chart shows {model.label}'s groundwater forecast for the selected district. The shaded area represents the{" "}
+        {Math.round(meta.interval_width * 100)}% prediction range, showing the uncertainty in future estimates.
+      </p>
     </>
   );
 }

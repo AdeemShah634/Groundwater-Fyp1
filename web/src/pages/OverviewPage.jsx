@@ -22,9 +22,7 @@ export default function OverviewPage({ meta, districts, boundaries }) {
 
   const [data] = answer.data;
   const forecasting = meta.models.filter((model) => !model.is_yardstick);
-  const notBelow = data.districts.filter((row) => !row.below_long_term).map((row) => row.name);
   const months = data.districts[0].quality.months;
-  const [latestFrom, latestTo] = data.latest_period;
 
   return (
     <div className="stack overview-page">
@@ -33,8 +31,8 @@ export default function OverviewPage({ meta, districts, boundaries }) {
         <h1>{meta.title}</h1>
         <p className="lead">
           Satellite groundwater (GRACE), rainfall and demand data for Balochistan, joined into one district-wise
-          dataset. {forecasting.map((model) => model.label).join(" and ")} forecasts of groundwater 1 to 5 years
-          ahead, tested on years they had never seen.
+          dataset. {forecasting.map((model) => model.label).join(" and ")} forecast groundwater 1 to 5 years ahead and
+          were tested on years they had never seen.
         </p>
       </header>
 
@@ -73,11 +71,6 @@ export default function OverviewPage({ meta, districts, boundaries }) {
           {data.below_long_term} of {data.districts.length} districts are below their long-term average groundwater
           level ({monthName(data.latest_month)})
         </p>
-        <p className="note">
-          Below means: the district's average over the last 12 months ({monthLabel(latestFrom)} – {monthLabel(latestTo)}
-          ) is lower than its average over all {data.long_term_years} such 12-month periods since{" "}
-          {monthLabel(data.long_term_period[0])}.{notBelow.length > 0 && ` Not below: ${notBelow.join(", ")}.`}
-        </p>
       </section>
 
       <div className="overview-grid">
@@ -86,7 +79,6 @@ export default function OverviewPage({ meta, districts, boundaries }) {
             Study area: {districts.length} districts (FAO GAUL 2024)
           </h2>
           <StudyAreaMap boundaries={boundaries} label={`Outline map of Balochistan's ${districts.length} districts`} />
-          <p className="note">{meta.notes.coverage}</p>
         </section>
         <div className="stack">
           <section className="card">

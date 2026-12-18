@@ -1,11 +1,9 @@
 import { useMemo, useState } from "react";
 import { useAnswers } from "../api.js";
-import { count, mm, monthLabel, monthName, signed, trendWord } from "../format.js";
+import { count, mm, monthLabel, signed, trendWord } from "../format.js";
 import { RainfallChart, RecordChart } from "../components/Charts.jsx";
 import DistrictPicker from "../components/DistrictPicker.jsx";
 import { ErrorMessage, Loading } from "../components/Status.jsx";
-
-const calendarMonth = (month) => monthName(month).split(" ")[0];
 
 const COLUMNS = [
   { key: "name", label: "District", text: true, value: (row) => row.name },
@@ -57,7 +55,9 @@ export default function DatasetPage({ meta, districts, districtId, onDistrict })
           <div className="fact">
             <span className="fact-label">Last 12 months against the long-term average</span>
             <span className="fact-value">{signed(row.difference_mm, 1)} mm</span>
-            <span className="fact-sub">{row.below_long_term ? "Below the long-term average" : "Not below it"}</span>
+            <span className="fact-sub">
+              {row.below_long_term ? "Below the long-term average" : "At or above the long-term average"}
+            </span>
           </div>
           <div className="fact">
             <span className="fact-label">Trend since {meta.first_month.slice(0, 4)} (Sen's slope)</span>
@@ -66,19 +66,14 @@ export default function DatasetPage({ meta, districts, districtId, onDistrict })
           </div>
         </div>
         <DistrictMonths key={row.district_id} row={row} meta={meta} />
-        <p className="note">
-          The long-term average is the average of all {data.long_term_years} periods of 12 months from{" "}
-          {calendarMonth(data.latest_period[0])} to {calendarMonth(data.latest_month)} since{" "}
-          {data.long_term_period[0].slice(0, 4)}. {meta.notes.trend}
-        </p>
       </section>
 
       <div className="chart-grid">
-        <DemandCard row={row} meta={meta} />
+        <DemandCard row={row} />
         <QualityCard data={data} meta={meta} />
       </div>
 
-      <DistrictTable data={data} meta={meta} chosenId={row.district_id} onDistrict={onDistrict} />
+      <DistrictTable data={data} chosenId={row.district_id} onDistrict={onDistrict} />
     </div>
   );
 }
@@ -96,7 +91,7 @@ function DistrictMonths({ row, meta }) {
   );
 }
 
-function DemandCard({ row, meta }) {
+function DemandCard({ row }) {
   const { demand } = row;
   const notes = row.notes.filter((note) => !note.includes("ownership"));
   return (
@@ -120,9 +115,7 @@ function DemandCard({ row, meta }) {
           {note}
         </p>
       ))}
-      <p className="note">
-        {meta.notes.snapshots} Source: PBS Census 2023 (Table 1), Agricultural Census 2024 (Table 8.11).
-      </p>
+      <p className="note">Source: PBS Census 2023 (Table 1), Agricultural Census 2024 (Table 8.11).</p>
     </section>
   );
 }
@@ -147,12 +140,11 @@ function QualityCard({ data, meta }) {
           </div>
         ))}
       </dl>
-      <p className="note">{meta.notes.grace_gap} {meta.notes.floor}</p>
     </section>
   );
 }
 
-function DistrictTable({ data, meta, chosenId, onDistrict }) {
+function DistrictTable({ data, chosenId, onDistrict }) {
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState({ key: "name", ascending: true });
 
@@ -222,11 +214,6 @@ function DistrictTable({ data, meta, chosenId, onDistrict }) {
                   <button type="button" className="button-link" onClick={() => choose(row.district_id)}>
                     {row.name}
                   </button>
-                  {row.boundary_mismatch && (
-                    <span className="flag" title={meta.notes.boundary_mismatch} aria-label="Boundary note">
-                      ⚠
-                    </span>
-                  )}
                 </td>
                 <td className="num wide">{row.latest_mm.toFixed(1)}</td>
                 <td className="num">{signed(row.difference_mm, 1)}</td>
@@ -245,11 +232,6 @@ function DistrictTable({ data, meta, chosenId, onDistrict }) {
         </table>
         {rows.length === 0 && <p className="empty">No district matches “{query}”.</p>}
       </div>
-      <p className="note">
-        Newest: {monthLabel(data.latest_month)}. Against long-term average: the last 12 months minus the long-term
-        average; below 0 is below it. Population: 2023 census. Tubewells: 2024 agricultural census. ⚠{" "}
-        {meta.notes.boundary_mismatch} Those figures are in the demand download.
-      </p>
     </section>
   );
 }

@@ -20,6 +20,11 @@ TABLE_COLUMNS = ["District", "Newest (mm)", "Against long-term average (mm)", "T
                  "Tubewells"]
 TREND_WORDS = {"decreasing": "Falling", "increasing": "Rising", "no trend": "No clear trend"}
 P_VALUE = re.compile(r"\bp\s*[<>=≤≥]|\bp[\s-]?values?\b", re.IGNORECASE)
+REMOVED_TEXT = re.compile(
+    r"Below means|7 newest|overconfident|corrected test|single snapshots|GRACE-FO|on the floor|more than 20%"
+    r"|Limitations|Rule a|Rule b|blocks of|8\.12|individually owned|yardstick|simple guess|middle district|28 km"
+    r"|water table|chosen after|cut-off",
+    re.IGNORECASE)
 RECORD_CHART_TEXT = """
     window.chartText = new Set();
     const draw = CanvasRenderingContext2D.prototype.fillText;
@@ -201,13 +206,13 @@ def test_the_district_table_has_the_six_columns_and_the_api_values_in_all_35_row
         word = "No clear trend" if not row["trend"]["significant"] else "Falling" if slope < 0 else "Rising"
         assert word == TREND_WORDS[row["trend"]["trend"]]
         estimated = " (estimated)" if row["demand"]["tubewells_estimated"] else ""
-        assert cells[0].replace("⚠", "").strip() == row["name"]
+        assert cells[0] == row["name"]
         assert cells[1:] == [f"{row['latest_mm']:.1f}", signed(row["difference_mm"], 1), f"{signed(slope, 2)} {word}",
                              f"{row['demand']['population_2023']:,}",
                              f"{row['demand']['tubewells_total']:,}{estimated}"], row["name"]
 
 
-def test_the_data_quality_card_shows_four_facts_and_the_notes_on_the_gap_and_the_floor(open_page, site):
+def test_the_data_quality_card_shows_its_four_facts_without_a_note(open_page, site):
     meta = api(site, "/api/meta")
     districts = api(site, "/api/dataset")["districts"]
     values = sum(row["quality"]["months"] for row in districts)
@@ -219,7 +224,7 @@ def test_the_data_quality_card_shows_four_facts_and_the_notes_on_the_gap_and_the
         str(len(districts)), f"{month_label(meta['first_month'])} – {month_label(meta['last_month'])}",
         f"{sum(row['quality']['missing_groundwater'] for row in districts)} of {values:,}",
         f"{sum(row['quality']['missing_rainfall'] for row in districts)} of {values:,}"])
-    expect(card.locator(".note")).to_have_text(f"{meta['notes']['grace_gap']} {meta['notes']['floor']}")
+    expect(card.locator(".note")).to_have_count(0)
 
 
 @pytest.mark.parametrize("name", ["Quetta", "Sibi", "Sohbatpur"])
@@ -233,6 +238,7 @@ def test_the_demand_card_shows_population_and_tubewells_only(open_page, site, na
         f"{demand['population_2023']:,}",
         f"{demand['tubewells_total']:,}{'estimated' if demand['tubewells_estimated'] else ''}"])
     expect(card.locator(".callout")).to_have_text([note for note in row["notes"] if "ownership" not in note])
+    expect(card.locator(".note")).to_have_text("Source: PBS Census 2023 (Table 1), Agricultural Census 2024 (Table 8.11).")
     expect(card).not_to_contain_text(re.compile("people per km²|per 100 km²|owned|ownership", re.IGNORECASE))
 
 
@@ -259,6 +265,15 @@ def test_no_page_shows_a_p_value_in_its_text_its_charts_or_its_tooltips(open_pag
         assert not [text for text in shown if P_VALUE.search(text)], address
 
 
+def test_no_page_shows_the_explanations_taken_off_the_dashboard(open_page, site):
+    for address, heading, charts in (("#/overview", api(site, "/api/meta")["title"], 0),
+                                     (f"#/dataset?district={EXAMPLE_ID}", DATASET_TITLE, 2),
+                                     (f"#/models?district={EXAMPLE_ID}", MODELS_TITLE, 3), ("#/about", ABOUT_TITLE, 0)):
+        page = open_page(address, heading)
+        expect(page.locator("canvas")).to_have_count(charts)
+        assert not [text for text in every_text_shown(page) if REMOVED_TEXT.search(text)], address
+
+
 def test_the_download_buttons_give_the_two_csv_files(open_page):
     page = open_page("#/dataset", DATASET_TITLE)
     for button, name in (("Download the months (CSV)", config.DOWNLOAD_NAMES["monthly"]),
@@ -268,77 +283,101 @@ def test_the_download_buttons_give_the_two_csv_files(open_page):
         assert download.value.suggested_filename == name
 
 
-def test_the_comparison_tables_name_every_method_in_plain_words_with_the_api_scores(open_page, site):
+def test_the_comparison_tables_name_every_method_with_the_api_scores(open_page, site):
     meta = api(site, "/api/meta")
     comparison = api(site, "/api/model-accuracy")
+    yardstick = next(model for model in meta["models"] if model["is_yardstick"])
     page = open_page("#/models", MODELS_TITLE)
     tables = page.locator(".score-tables table")
     expect(tables).to_have_count(len(comparison["groups"]))
-    for table, group in zip(tables.all(), comparison["groups"]):
-        expect(table.locator("caption")).to_contain_text(month_label(group["cutoffs"][0]))
+    for table, group, period in zip(tables.all(), comparison["groups"], ("First", "Second")):
+        expect(table.locator("caption")).to_have_text(
+            f"{period} test period, {month_label(group['cutoffs'][0])}–{group['cutoffs'][-1][:4]}")
         rows = table.locator("tbody tr")
         expect(rows).to_have_count(len(meta["models"]))
         for row, model in zip(rows.all(), meta["models"]):
-            expect(row.get_by_role("rowheader")).to_contain_text(model["plain_label"])
+            expect(row.get_by_role("rowheader")).to_contain_text(model["label"])
             expect(row).to_contain_text(f"{score(group, model)['score_mm']:.2f}")
             expect(row).to_contain_text(f"{score(group, model)['district_wins']} of {group['districts']}")
         expect(rows.filter(has_text="model shown")).to_have_count(1)
         expect(table).not_to_contain_text("yardstick")
     assert len(meta["models"]) == 3
     expect(page.get_by_role("heading", name="The 3 methods compared")).to_be_visible()
-    expect(page.get_by_text("The simple guess is the bar a real model must beat.")).to_be_visible()
+    expect(page.get_by_text(f"{yardstick['label']} is a simple baseline that uses the same month from the previous "
+                            "year.")).to_be_visible()
+    expect(page.get_by_text("RMSE measures how far a model's predictions are from the actual values.")).to_be_visible()
 
 
 def test_the_short_summary_lines_carry_the_api_numbers(open_page, site):
     meta = api(site, "/api/meta")
-    choosing, reporting = api(site, "/api/model-accuracy")["groups"]
+    comparison = api(site, "/api/model-accuracy")
+    choosing, reporting = comparison["groups"]
     shown = next(model for model in meta["models"] if model["is_model_shown"])
     rival = next(model for model in meta["models"] if not model["is_model_shown"] and not model["is_yardstick"])
+    yardstick = next(model for model in meta["models"] if model["is_yardstick"])
+    years_ahead = [row for row in comparison["by_horizon_year"] if row["model"] == shown["model"]]
+    coverage = [row["coverage_pct"] for row in years_ahead]
+    lowest_in_both = all(score(group, shown)["score_mm"] == min(row["score_mm"] for row in group["models"])
+                         for group in (choosing, reporting))
 
     def against(group):
         mine, theirs = score(group, shown)["score_mm"], score(group, rival)["score_mm"]
         return f"{math.floor(abs(theirs - mine) / theirs * 100 + 0.5)}% {'lower' if mine < theirs else 'higher'}"
 
     def years(group):
-        return f"{group['cutoffs'][0][:4]}-{group['cutoffs'][-1][:4]}"
+        return f"{group['cutoffs'][0][:4]}–{group['cutoffs'][-1][:4]}"
 
     page = open_page("#/models", MODELS_TITLE)
-    expect(page.get_by_role("region", name="Summary")).to_contain_text(
-        f"{shown['label']}'s typical error was {against(choosing)} than {rival['label']}'s on the first test period "
-        f"and {against(reporting)} on the second.")
-    expect(page.get_by_text(f"Test dates: {years(choosing)} to set up the models (choosing), {years(reporting)} to "
-                            "measure their error (reporting).")).to_be_visible()
-    expect(page.locator(".callout")).to_contain_text(
-        f"{shown['label']} has the lowest error in {score(reporting, shown)['district_wins']} of "
-        f"{reporting['districts']} districts on the reporting cut-offs")
-    expect(page.locator(".callout")).to_contain_text(
-        "ARIMA was chosen after the results on the reporting cut-offs had been seen")
+    summary = page.get_by_role("region", name="Summary")
+    expect(summary).to_contain_text(
+        f"{shown['label']}'s prediction error was {against(choosing)} than {rival['label']}'s in the first test period "
+        f"and {against(reporting)} in the second.")
+    expect(summary).to_contain_text(
+        f"in all {reporting['districts']} districts from {len(choosing['cutoffs']) + len(reporting['cutoffs'])} "
+        "test dates")
+    expect(summary).to_contain_text(f"the error was {years_ahead[0]['median_rmse_mm']:.1f} mm in year 1 and "
+                                    f"{years_ahead[1]['median_rmse_mm']:.1f} mm in year 2")
+    expect(summary).to_contain_text(f"in {min(coverage):.0f}% to {max(coverage):.0f}% of months")
+    expect(page.get_by_text(f"Two test periods: {years(choosing)} to set up the models, and {years(reporting)} to "
+                            "measure their accuracy.")).to_be_visible()
+    callout = page.locator(".callout")
+    expect(callout).to_contain_text(
+        f"{shown['label']} achieved the lowest prediction error in {score(reporting, shown)['district_wins']} out of "
+        f"{reporting['districts']} districts in the second test period.")
+    overall = f"It performed better overall than {rival['label']} and the {yardstick['label']} baseline."
+    if lowest_in_both:
+        expect(callout).to_contain_text(overall)
+    else:
+        expect(callout).not_to_contain_text(overall)
     expect(page.get_by_text("Details for experts")).to_have_count(0)
     expect(page.locator(".timeline")).to_have_count(0)
 
 
 @pytest.mark.parametrize("viewport", [LAPTOP, PHONE], ids=["laptop", "phone"])
-def test_the_reliable_horizon_card_gives_the_rule_and_the_result_of_the_api(open_page, site, viewport):
+def test_the_forecast_reliability_card_gives_the_api_horizon_in_plain_words(open_page, site, viewport):
     horizon = api(site, "/api/model-accuracy")["reliable_horizon"]
     page = open_page("#/models", MODELS_TITLE, viewport=viewport)
-    card = page.get_by_role("region", name="Reliable horizon")
-    expect(card.locator(".headline-text")).to_have_text(f"H = {horizon['horizon_months']} months")
-    expect(card.locator(".fact-value")).to_have_text([f"At least {horizon['min_districts']} of 35 districts",
-                                                      f"At least {horizon['min_coverage_pct']}% of the time"])
-    expect(card).to_contain_text("where ARIMA's error is lower than that of Seasonal-naive")
-    expect(card).to_contain_text(horizon["reason"])
+    card = page.get_by_role("region", name="Forecast reliability")
+    expect(card.get_by_role("heading")).to_have_text("Forecast reliability")
+    expect(card.locator(".headline-text")).to_have_text(f"{horizon['horizon_months']} months")
+    expect(card).to_contain_text(f"Based on our testing, ARIMA forecasts are most reliable for about the first "
+                                 f"{horizon['horizon_months']} months. Predictions further ahead become less dependable.")
+    expect(card).not_to_contain_text(horizon["reason"])
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     assert page.page_errors == []
 
 
-def test_the_forecast_of_the_model_shown_is_drawn_with_its_note(open_page, site):
+def test_the_forecast_of_the_model_shown_is_drawn_with_one_short_note(open_page, site):
     meta = api(site, "/api/meta")
     shown = next(model for model in meta["models"] if model["is_model_shown"])
     page = open_page(f"#/models?district={EXAMPLE_ID}", MODELS_TITLE)
     expect(page.get_by_role("heading", name=f"{shown['label']}'s forecast for the next "
                                             f"{meta['horizon_months'] // 12} years")).to_be_visible()
     expect(page.get_by_role("img", name=re.compile(r"monthly groundwater storage in mm, real from"))).to_be_visible()
-    expect(page.get_by_text("The range is what matters")).to_be_visible()
+    expect(page.locator(".chart-note")).to_have_text(
+        f"The chart shows {shown['label']}'s groundwater forecast for the selected district. The shaded area represents "
+        f"the {round(meta['interval_width'] * 100)}% prediction range, showing the uncertainty in future estimates.")
+    expect(page.get_by_text(meta["notes"]["forecast"])).to_have_count(0)
     assert page.page_errors == []
 
 
@@ -353,15 +392,17 @@ def test_the_district_list_is_in_the_forecast_card_and_changes_its_district(open
     assert page.page_errors == []
 
 
-def test_the_about_page_lists_every_source_with_its_links_and_the_limitations(open_page, site):
+def test_the_about_page_lists_the_sources_with_the_api_links_and_no_limitations(open_page, site):
     meta = api(site, "/api/meta")
     page = open_page("#/about", ABOUT_TITLE)
     sources = page.locator(".sources li")
     expect(sources).to_have_count(len(meta["sources"]))
     for item, source in zip(sources.all(), meta["sources"]):
-        expect(item).to_contain_text(source["name"])
-        for link in source["links"]:
+        expect(item).to_contain_text(source["name"].replace("Tables 8.11 and 8.12", "Table 8.11"))
+        links = [link for link in source["links"] if "8.12" not in link["label"]]
+        expect(item.get_by_role("link")).to_have_count(len(links))
+        for link in links:
             expect(item.get_by_role("link", name=link["label"])).to_have_attribute("href", link["url"])
-    for topic in ("coverage", "stored_water", "consistent_with", "snapshots"):
-        expect(page.locator(".limitations")).to_contain_text(meta["notes"][topic])
     expect(page.locator(".pipeline li")).to_have_count(4)
+    expect(page.get_by_role("heading", name="Limitations")).to_have_count(0)
+    expect(page.locator(".footer")).to_have_text(f"{meta['source_line']}.")
