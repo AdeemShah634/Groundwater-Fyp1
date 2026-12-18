@@ -17,10 +17,6 @@ export function count(value) {
   return value.toLocaleString("en-GB");
 }
 
-export function dateLabel(isoText) {
-  return new Date(isoText).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
-}
-
 export function mm(value, digits = 1) {
   return value == null ? "–" : `${value.toFixed(digits)} mm`;
 }

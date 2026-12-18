@@ -23,7 +23,7 @@ P_VALUE = re.compile(r"\bp\s*[<>=≤≥]|\bp[\s-]?values?\b", re.IGNORECASE)
 REMOVED_TEXT = re.compile(
     r"Below means|7 newest|overconfident|corrected test|single snapshots|GRACE-FO|on the floor|more than 20%"
     r"|Limitations|blocks of|8\.12|individually owned|yardstick|simple guess|middle district|28 km"
-    r"|water table|chosen after|cut-off|seasonal\-naive",
+    r"|water table|chosen after|cut-off|seasonal\-naive|last updated",
     re.IGNORECASE)
 RECORD_CHART_TEXT = """
     window.chartText = new Set();
@@ -173,6 +173,22 @@ def test_the_overview_counts_the_districts_below_their_long_term_average_as_the_
     expect(page.locator(".study-area path")).to_have_count(len(data["districts"]))
     page.get_by_role("link", name="Dataset Explorer →").click()
     expect(page.get_by_role("heading", name=DATASET_TITLE, exact=True)).to_be_visible()
+
+
+@pytest.mark.parametrize("viewport", [LAPTOP, PHONE], ids=["laptop", "phone"])
+def test_the_overview_has_four_cards_in_one_row_on_a_laptop_and_one_per_row_on_a_phone(open_page, site, viewport):
+    page = open_page("#/overview", api(site, "/api/meta")["title"], viewport=viewport)
+    cards = page.locator(".overview-cards .summary-card")
+    expect(cards.locator(".card-label")).to_have_text(["Districts", "Months", "Datasets", "Models compared"])
+    boxes = [card.bounding_box() for card in cards.all()]
+    if viewport == LAPTOP:
+        assert len({round(box["y"]) for box in boxes}) == 1
+        assert max(box["width"] for box in boxes) - min(box["width"] for box in boxes) < 1
+    else:
+        assert len({round(box["x"]) for box in boxes}) == 1
+        assert all(above["y"] + above["height"] <= below["y"] for above, below in zip(boxes, boxes[1:]))
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    assert page.page_errors == []
 
 
 def test_the_dataset_explorer_shows_the_chosen_district_and_every_district_in_its_table(open_page, site):

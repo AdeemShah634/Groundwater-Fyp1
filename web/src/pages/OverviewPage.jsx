@@ -1,5 +1,5 @@
 import { useAnswers } from "../api.js";
-import { dateLabel, monthLabel, monthName } from "../format.js";
+import { monthLabel, monthName } from "../format.js";
 import { routeHash } from "../route.js";
 import StudyAreaMap from "../components/StudyAreaMap.jsx";
 import { ErrorMessage, Loading } from "../components/Status.jsx";
@@ -58,11 +58,6 @@ export default function OverviewPage({ meta, districts, boundaries }) {
           <p className="card-label">Models compared</p>
           <p className="summary-big">{forecasting.length}</p>
           <p className="card-foot">{forecasting.map((model) => model.label).join(" and ")}</p>
-        </div>
-        <div className="card summary-card">
-          <p className="card-label">Data last updated</p>
-          <p className="summary-big">{meta.last_run ? dateLabel(meta.last_run.finished_at) : "–"}</p>
-          <p className="card-foot">Data to {monthLabel(meta.last_month)}</p>
         </div>
       </section>
 
