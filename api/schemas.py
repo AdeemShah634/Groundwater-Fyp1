@@ -6,14 +6,14 @@ from pydantic import BaseModel, Field
 class ModelInfo(BaseModel):
     model: str = Field(description="Stored name: arima, prophet or seasonal_naive")
     label: str
-    plain_label: str = Field(description="The name the model comparison page uses, in plain words, such as 'Same as "
-                                         "last year (simple guess)'")
+    plain_label: str = Field(description="The name the model comparison page uses in chart legends and tables, such "
+                                         "as 'Seasonal naive (same month last year)'")
     colour: str
     marker: str = Field(description="Marker shape in graphs, so lines differ by more than colour: 'o' circle, "
                                     "'s' square, '^' triangle")
     has_band: bool = Field(description="Whether the model gives an 80% band")
     is_model_shown: bool
-    is_yardstick: bool = Field(description="The simple forecast a model must beat (seasonal-naive), never shown as a "
+    is_yardstick: bool = Field(description="The simple forecast a model must beat (seasonal naive), never shown as a "
                                            "forecast")
 
 
@@ -85,7 +85,7 @@ class ForecastSeries(BaseModel):
     months: list[str]
     horizon_month: list[int]
     yhat_mm: list[float]
-    lower_mm: list[float | None] = Field(description="80% band; empty for seasonal-naive")
+    lower_mm: list[float | None] = Field(description="80% band; empty for seasonal naive")
     upper_mm: list[float | None]
     below_floor: list[bool] = Field(description="Under the district's lowest real value: flagged, never changed")
     on_floor: list[bool | None] = Field(description="On the floor, as in MonthlySeries; for the model shown only")
@@ -176,7 +176,7 @@ class ReliableHorizon(BaseModel):
                                             "fails a rule on either group of cut-offs")
     block_months: int = Field(description="Months in one block")
     min_districts: int = Field(description="Rule (a): districts where the model shown must have a lower RMSE than "
-                                           "seasonal-naive; a tie is no win")
+                                           "seasonal naive; a tie is no win")
     min_coverage_pct: int = Field(description="Rule (b): share of real values the 80% band must hold")
     reason: str = Field(description="Why H ends where it does")
 

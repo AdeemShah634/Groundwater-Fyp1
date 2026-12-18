@@ -6,15 +6,15 @@ Written by `python -m scripts.run_pipeline` from the saved backtest results: do 
 
 ## In simple words
 
-The monthly forecast was tested on the past, as if it had been made at each cut-off, 3 months ahead at a time. A block of 3 months counts as reliable only if ARIMA, the model shown, beat the simple guess (the same month of the year before, called Seasonal-naive) in at least 18 of 35 districts, and its 80% range held the real value at least 70% of the time, in both groups of past tests. H ends before the first block that fails.
+The monthly forecast was tested on the past, as if it had been made at each cut-off, 3 months ahead at a time. A block of 3 months counts as reliable only if ARIMA, the model shown, beat the simple guess (the same month of the year before, called Seasonal naive) in at least 18 of 35 districts, and its 80% range held the real value at least 70% of the time, in both groups of past tests. H ends before the first block that fails.
 
-Months 1 to 12 were reliable on both groups of cut-offs, but months 13 to 15 were not: on the reporting cut-offs, ARIMA beat Seasonal-naive in only 8 of 35 districts, where 18 are needed. 11 later blocks were reliable on both groups, but they do not count: H stops at the first block that is not. Taken one group at a time, 16 of 20 blocks passed on the choosing (2009-05 to 2012-05) cut-offs and 17 of 20 on the reporting (2017-05 to 2021-05) cut-offs.
+Months 1 to 12 were reliable on both groups of cut-offs, but months 13 to 15 were not: on the reporting cut-offs, ARIMA beat Seasonal naive in only 8 of 35 districts, where 18 are needed. 11 later blocks were reliable on both groups, but they do not count: H stops at the first block that is not. Taken one group at a time, 16 of 20 blocks passed on the choosing (2009-05 to 2012-05) cut-offs and 17 of 20 on the reporting (2017-05 to 2021-05) cut-offs.
 
 ## The rule
 
 - The 60 forecast months are split into blocks of 3 (months 1–3, 4–6, …, 58–60).
 - A block is reliable only if, on both groups of cut-offs, the choosing (2009-05 to 2012-05) and the reporting (2017-05 to 2021-05) ones, ARIMA:
-  - (a) has a lower RMSE (the typical size of a miss in mm; large misses count more) than Seasonal-naive in at least 18 of the 35 districts (a tie is no win); and
+  - (a) has a lower RMSE (the typical size of a miss in mm; large misses count more) than Seasonal naive in at least 18 of the 35 districts (a tie is no win); and
   - (b) has an 80% band that held the real value at least 70% of the time, all districts, cut-offs and months of the block counted together.
 - H is the end of the last reliable block, counting from month 1 without a gap. H can be 0.
 - A district's RMSE in a block comes from only 12 forecasts on the choosing cut-offs and 15 on the reporting ones, so the district counts move with chance.
@@ -22,7 +22,7 @@ Months 1 to 12 were reliable on both groups of cut-offs, but months 13 to 15 wer
 
 ## Result per block
 
-| Months ahead | Choosing: districts where ARIMA beat Seasonal-naive (of 35) | Choosing: band held | Reporting: districts where ARIMA beat Seasonal-naive (of 35) | Reporting: band held | Reliable |
+| Months ahead | Choosing: districts where ARIMA beat Seasonal naive (of 35) | Choosing: band held | Reporting: districts where ARIMA beat Seasonal naive (of 35) | Reporting: band held | Reliable |
 |---|---:|---:|---:|---:|---|
 | 1–3 | 32 | 91.4% | 20 | 97.3% | yes |
 | 4–6 | 18 | 88.3% | 19 | 94.7% | yes |
@@ -51,7 +51,7 @@ Part 5's score: each district's RMSE in the block, averaged over the districts (
 
 **The choosing (2009-05 to 2012-05) cut-offs**
 
-| Months ahead | ARIMA (mm) | Seasonal-naive (mm) | ARIMA beat Seasonal-naive |
+| Months ahead | ARIMA (mm) | Seasonal naive (mm) | ARIMA beat Seasonal naive |
 |---|---:|---:|---:|
 | 1–3 | 6.97 | 9.56 | 32 |
 | 4–6 | 6.98 | 7.10 | 18 |
@@ -76,7 +76,7 @@ Part 5's score: each district's RMSE in the block, averaged over the districts (
 
 **The reporting (2017-05 to 2021-05) cut-offs**
 
-| Months ahead | ARIMA (mm) | Seasonal-naive (mm) | ARIMA beat Seasonal-naive |
+| Months ahead | ARIMA (mm) | Seasonal naive (mm) | ARIMA beat Seasonal naive |
 |---|---:|---:|---:|
 | 1–3 | 4.10 | 4.61 | 20 |
 | 4–6 | 4.83 | 4.94 | 19 |
@@ -103,9 +103,9 @@ Part 5's score: each district's RMSE in the block, averaged over the districts (
 
 The reporting forecasts include the floods of 2022. This table repeats the reporting cut-offs' figures without the forecast months from 2022-07 on. Each cell: every month / without the flood months.
 
-Months 1 to 12 are the same either way: no reporting forecast reaches 2022-07 that soon. From month 13 on, leaving the flood months out changes the average score of ARIMA from 13.3 to 7.3 mm and of Seasonal-naive from 14.5 to 6.6 mm. In those 16 blocks, ARIMA would beat Seasonal-naive in more districts in 2, in fewer in 13 and in as many in 1. Without them, the later blocks rest on fewer forecasts, down to 105 of 525, so those figures are less certain. The block that ends H (months 13 to 15) holds flood months: without them, ARIMA would beat Seasonal-naive in 12 districts instead of 8 on the reporting cut-offs, and its band would hold the real value 96.9% of the time instead of 89.9%. This is an explanation only: H and every official figure use every month.
+Months 1 to 12 are the same either way: no reporting forecast reaches 2022-07 that soon. From month 13 on, leaving the flood months out changes the average score of ARIMA from 13.3 to 7.3 mm and of Seasonal naive from 14.5 to 6.6 mm. In those 16 blocks, ARIMA would beat Seasonal naive in more districts in 2, in fewer in 13 and in as many in 1. Without them, the later blocks rest on fewer forecasts, down to 105 of 525, so those figures are less certain. The block that ends H (months 13 to 15) holds flood months: without them, ARIMA would beat Seasonal naive in 12 districts instead of 8 on the reporting cut-offs, and its band would hold the real value 96.9% of the time instead of 89.9%. This is an explanation only: H and every official figure use every month.
 
-| Months ahead | Forecasts | ARIMA (mm) | Seasonal-naive (mm) | ARIMA beat Seasonal-naive | Band held |
+| Months ahead | Forecasts | ARIMA (mm) | Seasonal naive (mm) | ARIMA beat Seasonal naive | Band held |
 |---|---:|---:|---:|---:|---:|
 | 1–3 | 525 / 525 | 4.10 / 4.10 | 4.61 / 4.61 | 20 / 20 | 97.3% / 97.3% |
 | 4–6 | 525 / 525 | 4.83 / 4.83 | 4.94 / 4.94 | 19 / 19 | 94.7% / 94.7% |

@@ -222,7 +222,7 @@ def test_the_report_says_which_condition_failed_on_which_group():
     blocks = model_choice.reliability_blocks(rows)
     decided, each = model_choice.horizon_sentences(blocks, model_choice.reliable_horizon(blocks))
     assert decided.startswith("Not even months 1 to 3 were reliable: on the choosing cut-offs, ARIMA beat "
-                              "Seasonal-naive in only 17 of 35 districts, where 18 are needed; on the choosing "
+                              "Seasonal naive in only 17 of 35 districts, where 18 are needed; on the choosing "
                               "cut-offs, its 80% band held the real value only 68.3% of the time, where 70% is "
                               "needed; on the reporting cut-offs")
     assert each.startswith("Taken one group at a time, 0 of 1 blocks passed")

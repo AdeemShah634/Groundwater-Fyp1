@@ -23,7 +23,7 @@ P_VALUE = re.compile(r"\bp\s*[<>=≤≥]|\bp[\s-]?values?\b", re.IGNORECASE)
 REMOVED_TEXT = re.compile(
     r"Below means|7 newest|overconfident|corrected test|single snapshots|GRACE-FO|on the floor|more than 20%"
     r"|Limitations|blocks of|8\.12|individually owned|yardstick|simple guess|middle district|28 km"
-    r"|water table|chosen after|cut-off",
+    r"|water table|chosen after|cut-off|seasonal\-naive",
     re.IGNORECASE)
 RECORD_CHART_TEXT = """
     window.chartText = new Set();
@@ -296,7 +296,7 @@ def test_the_comparison_tables_name_every_method_with_the_api_scores(open_page, 
         rows = table.locator("tbody tr")
         expect(rows).to_have_count(len(meta["models"]))
         for row, model in zip(rows.all(), meta["models"]):
-            expect(row.get_by_role("rowheader")).to_contain_text(model["label"])
+            expect(row.get_by_role("rowheader")).to_contain_text(model["plain_label"])
             expect(row).to_contain_text(f"{score(group, model)['score_mm']:.2f}")
             expect(row).to_contain_text(f"{score(group, model)['district_wins']} of {group['districts']}")
         expect(rows.filter(has_text="model shown")).to_have_count(1)
@@ -306,6 +306,19 @@ def test_the_comparison_tables_name_every_method_with_the_api_scores(open_page, 
     expect(page.get_by_text(f"{yardstick['label']} is a simple baseline that uses the same month from the previous "
                             "year.")).to_be_visible()
     expect(page.get_by_text("RMSE measures how far a model's predictions are from the actual values.")).to_be_visible()
+
+
+def test_the_baseline_is_named_in_full_in_the_legend_and_at_its_first_mention_only(open_page, site):
+    yardstick = next(model for model in api(site, "/api/meta")["models"] if model["is_yardstick"])
+    assert (yardstick["label"], yardstick["plain_label"]) == ("Seasonal naive", "Seasonal naive (same month last year)")
+    page = open_page(f"#/models?district={EXAMPLE_ID}", MODELS_TITLE)
+    expect(page.locator("canvas")).to_have_count(3)
+    assert yardstick["plain_label"] in every_text_shown(page)
+    text = page.locator("main").inner_text()
+    assert text[text.index(yardstick["label"]):].startswith(yardstick["plain_label"])
+    sentences = text[text.index(f"{yardstick['label']} is a simple baseline"):]
+    assert yardstick["label"] in sentences[len(yardstick["label"]):]
+    assert yardstick["plain_label"] not in sentences
 
 
 def test_the_short_summary_lines_carry_the_api_numbers(open_page, site):
@@ -366,7 +379,7 @@ def test_the_reliable_horizon_card_gives_the_rules_and_the_result_of_the_api_in_
     expect(card.locator(".fact-value")).to_have_text([f"At least {horizon['min_districts']} of 35 districts",
                                                       f"At least {horizon['min_coverage_pct']}% of the time"])
     expect(card.locator(".fact-sub")).to_have_text([
-        f"ARIMA must have a lower prediction error than the Seasonal-naive model in at least "
+        f"ARIMA must have a lower prediction error than the Seasonal naive model in at least "
         f"{horizon['min_districts']} districts.",
         f"The actual groundwater value must fall within ARIMA's {round(meta['interval_width'] * 100)}% prediction "
         f"range at least {horizon['min_coverage_pct']}% of the time."])

@@ -118,7 +118,7 @@ def rule_outcome(comparison):
     if best_on_reporting != chosen:
         reasons.append(f"The choosing cut-offs pick {evaluate.label(chosen)}, but {evaluate.label(best_on_reporting)} "
                        "scores lower on the reporting cut-offs, so the two groups disagree.")
-    reasons += [f"Seasonal-naive scores lower than {evaluate.label(chosen)} on the {group} cut-offs."
+    reasons += [f"Seasonal naive scores lower than {evaluate.label(chosen)} on the {group} cut-offs."
                 for group, lower in naive_lower.items() if lower]
     return {"chosen": chosen, "best_on_reporting": best_on_reporting, "confirmed": best_on_reporting == chosen,
             "naive_lower_than_chosen": naive_lower, "winner": None if reasons else chosen, "stop_reasons": reasons}

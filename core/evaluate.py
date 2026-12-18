@@ -371,7 +371,7 @@ def build_report(backtest, accuracy, forecasts, run, groundwater):
         "counts large misses more heavily, so it is never smaller than MAE. Smaller is better for both.",
         f"- **{promised:.0f}% band:** the range a model gives around its forecast. If the band is honest, the real "
         f"value falls inside it about {promised:.0f} times in 100. **Coverage** is how often it really did.",
-        "- **Seasonal-naive:** the simplest possible forecast: every month repeats the same month of the last year "
+        "- **Seasonal naive:** the simplest possible forecast: every month repeats the same month of the last year "
         "seen. A model that cannot beat it adds nothing.",
         "- **Model shown:** the one model whose forecast users see. The others exist only to test it.",
         "",
@@ -435,7 +435,7 @@ def build_report(backtest, accuracy, forecasts, run, groundwater):
         f"{name} is the model shown. {config.MODEL_SHOWN_CAUTION} The table below shows both groups of cut-offs.",
         "",
         "The rule: of ARIMA and Prophet, the model with the lower score on the choosing cut-offs must also score lower "
-        "on the reporting cut-offs, and seasonal-naive must not score lower than it on either group. Seasonal-naive is "
+        "on the reporting cut-offs, and seasonal naive must not score lower than it on either group. Seasonal naive is "
         "only the yardstick, never a candidate.",
         "",
         f"| Cut-offs | Lowest RMSE in (districts): {model_headings()} | Middle district's RMSE over all {horizon} "
@@ -462,7 +462,7 @@ def build_report(backtest, accuracy, forecasts, run, groundwater):
         "",
         *[f"- {coverage_verdict(coverage[model], label(model))}" for model in BAND_MODELS],
         "",
-        "Seasonal-naive gives no band.",
+        "Seasonal naive gives no band.",
         "",
         f"![Share of real values inside {name}'s band](../figures/{COVERAGE_CHART})",
         "",

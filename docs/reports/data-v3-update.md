@@ -49,7 +49,7 @@ ends by May 2026, so only the 13th-decimal differences could reach it.
 |---|---|---|
 | ARIMA | 0.0009 mm | 0 of 18,900 |
 | Prophet | 0.46 mm | 300 of 18,900, all in Gwadar, at 5 cut-offs (2011-05 and 2018-05 to 2021-05) |
-| Seasonal-naive | 2.3e-13 mm | 0 of 18,900 |
+| Seasonal naive | 2.3e-13 mm | 0 of 18,900 |
 
 The chosen settings are unchanged (ARIMA `(1,0,0)(0,1,1,12)`, Prophet `changepoint_prior_scale=0.01`). In the accuracy
 table the largest changes are 0.04 mm of RMSE, 0.09 mm of MAE and 2.1 points of band coverage (one real value now on
@@ -64,7 +64,7 @@ the final report's limitations.
 The score is Part 5's: a model's RMSE in each district over every forecast from a group of cut-offs, averaged over the
 35 districts. The rule is `core/model_choice.rule_outcome`.
 
-| Group of cut-offs | ARIMA | Prophet | Seasonal-naive |
+| Group of cut-offs | ARIMA | Prophet | Seasonal naive |
 |---|---|---|---|
 | Choosing (v2) | 7.540667 mm, 28 districts | 10.739521 mm, 0 | 9.110736 mm, 7 |
 | Choosing (v3) | 7.540668 mm, 28 districts | 10.739980 mm, 0 | 9.110736 mm, 7 |
@@ -73,7 +73,7 @@ The score is Part 5's: a model's RMSE in each district over every forecast from 
 
 1. Choose: ARIMA (7.54 mm) beats Prophet (10.74 mm) on the choosing cut-offs.
 2. Confirm: ARIMA (14.23 mm) also beats Prophet (15.16 mm) on the reporting cut-offs. Confirmed.
-3. Seasonal-naive is lower than both on neither group (9.11 against 7.54; 15.59 against 14.23).
+3. Seasonal naive is lower than both on neither group (9.11 against 7.54; 15.59 against 14.23).
 4. **The winner is ARIMA: the model shown stays the same.** Nothing changes in `config.MODEL_SHOWN`, the API, the
    dashboard or the documents.
 

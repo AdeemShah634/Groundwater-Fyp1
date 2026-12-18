@@ -117,8 +117,8 @@ MODEL_ARIMA = "arima"
 MODEL_SEASONAL_NAIVE = "seasonal_naive"
 FORECAST_MODELS = (MODEL_PROPHET, MODEL_ARIMA, MODEL_SEASONAL_NAIVE)
 FORECASTING_MODELS = (MODEL_ARIMA, MODEL_PROPHET)
-MODEL_LABELS = {MODEL_PROPHET: "Prophet", MODEL_ARIMA: "ARIMA", MODEL_SEASONAL_NAIVE: "Seasonal-naive"}
-MODEL_PLAIN_LABELS = {**MODEL_LABELS, MODEL_SEASONAL_NAIVE: "Same as last year (simple guess)"}
+MODEL_LABELS = {MODEL_PROPHET: "Prophet", MODEL_ARIMA: "ARIMA", MODEL_SEASONAL_NAIVE: "Seasonal naive"}
+MODEL_PLAIN_LABELS = {**MODEL_LABELS, MODEL_SEASONAL_NAIVE: "Seasonal naive (same month last year)"}
 MODEL_SHOWN = MODEL_ARIMA
 MODEL_SHOWN_CHOICE = ("chosen by the Part 5 rule: of ARIMA and Prophet, the lower score on the choosing cut-offs, "
                       "confirmed on the reporting cut-offs; both scores were already known when the rule was applied")

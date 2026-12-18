@@ -308,15 +308,15 @@ def test_the_report_says_plainly_when_the_model_shown_is_not_the_most_accurate(s
         clean.build_backtest_rows(saved["backtest.csv"]), clean.build_accuracy_rows(saved["accuracy.csv"]),
         clean.build_forecast_rows(saved["forecasts.csv"], saved["run.json"]),
         clean.read_forecast_run(saved["run.json"]), as_table(made_up_matrix()))
-    assert ("ARIMA, the model shown, is not the most accurate model in this test. Seasonal-naive has the lowest error "
+    assert ("ARIMA, the model shown, is not the most accurate model in this test. Seasonal naive has the lowest error "
             "in 35 of 35 districts, against 0 for ARIMA.") in report
-    assert "ARIMA in 0, Prophet in 0, Seasonal-naive in 35 of 35 districts" in report
+    assert "ARIMA in 0, Prophet in 0, Seasonal naive in 35 of 35 districts" in report
     assert "| Year 5 | 0.5 | 1.0 | 0.0 | 0.5 | 1.0 | 0.0 |" in report
     assert "- **What was tested:** 3 models on 35 districts." in report
-    assert "Seasonal-naive is only the yardstick, never a candidate." in report
+    assert "Seasonal naive is only the yardstick, never a candidate." in report
     assert "ARIMA was chosen after the results on the reporting cut-offs had been seen" in report
     assert "- **Model shown:** ARIMA, chosen by the Part 5 rule: of ARIMA and Prophet" in report
-    assert "the model with the lowest error in the most districts is Seasonal-naive (35 of 35), not ARIMA (0)" in report
+    assert "the model with the lowest error in the most districts is Seasonal naive (35 of 35), not ARIMA (0)" in report
     assert "**No lower limit for `GWS_tavg` is stated**" in report
     assert "**No forecast was capped or changed.**" in report
     assert "stored water in mm, not depth to the water table" in report

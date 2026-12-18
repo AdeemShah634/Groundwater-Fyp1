@@ -136,7 +136,7 @@ export default function ModelsPage({ meta, districts, districtId, onDistrict }) 
                       <tr key={model.model} className={model.is_model_shown ? "row-shown" : undefined}>
                         <th scope="row">
                           <span className="model-dot" style={{ background: model.colour }} aria-hidden="true" />
-                          {model.label}
+                          {model.plain_label}
                           {model.is_model_shown && <span className="badge badge-real">model shown</span>}
                         </th>
                         <td className={best ? "num best" : "num"}>

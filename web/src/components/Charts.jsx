@@ -394,7 +394,7 @@ export function ErrorByYearChart({ comparison, models }) {
     return {
       labels: years.map((year) => `Year ${year}`),
       datasets: models.map((model) => ({
-        label: model.label,
+        label: model.plain_label,
         data: years.map((year) => yearValue(comparison.by_horizon_year, model.model, year, "median_rmse_mm")),
         borderColor: model.colour,
         backgroundColor: model.colour,
@@ -447,7 +447,7 @@ export function CoverageChart({ comparison, models, meta }) {
         ...models
           .filter((model) => model.has_band)
           .map((model) => ({
-            label: model.label,
+            label: model.plain_label,
             data: years.map((year) => yearValue(comparison.by_horizon_year, model.model, year, "coverage_pct")),
             borderColor: model.colour,
             backgroundColor: model.colour,
