@@ -29,7 +29,9 @@ export default function ModelsPage({ meta, districts, districtId, onDistrict }) 
   const scoreOf = (group, model) => group.models.find((row) => row.model === model.model);
   const lowest = (group) => Math.min(...group.models.map((row) => row.score_mm));
   const band = bandName(meta);
+  const percent = Math.round(meta.interval_width * 100);
   const horizon = comparison.reliable_horizon;
+  const horizonEnds = horizon.horizon_months < meta.horizon_months;
 
   const contest = [choosing, reporting].map((group) => ({
     shown: scoreOf(group, shown).score_mm,
@@ -176,12 +178,38 @@ export default function ModelsPage({ meta, districts, districtId, onDistrict }) 
         </section>
       </div>
 
-      <section className="card card-stack" aria-label="Forecast reliability">
-        <h2>Forecast reliability</h2>
-        <p className="headline-text">{horizon.horizon_months} months</p>
+      <section className="card card-stack" aria-label="Reliable horizon">
+        <h2>How far ahead the forecast is reliable</h2>
+        <p className="headline-text">H = {horizon.horizon_months} months</p>
+        <div className="facts">
+          <div className="fact">
+            <span className="fact-label">Rule a · lower error</span>
+            <span className="fact-value">
+              At least {horizon.min_districts} of {reporting.districts} districts
+            </span>
+            <span className="fact-sub">
+              {shown.label} must have a lower prediction error than the {yardstick.label} model in at least{" "}
+              {horizon.min_districts} districts.
+            </span>
+          </div>
+          <div className="fact">
+            <span className="fact-label">Rule b · {band}</span>
+            <span className="fact-value">At least {horizon.min_coverage_pct}% of the time</span>
+            <span className="fact-sub">
+              The actual groundwater value must fall within {shown.label}'s {percent}% prediction range at least{" "}
+              {horizon.min_coverage_pct}% of the time.
+            </span>
+          </div>
+        </div>
         <p className="plain-line">
-          Based on our testing, {shown.label} forecasts are most reliable for about the first {horizon.horizon_months}{" "}
-          months. Predictions further ahead become less dependable.
+          Our testing shows that {shown.label} meets both reliability conditions for the first{" "}
+          {horizon.horizon_months} months.
+          {horizonEnds && " After that, its performance does not consistently meet the required conditions."}
+        </p>
+        <p className="note">
+          Forecast reliability was checked using historical data from different testing periods. The{" "}
+          {horizon.horizon_months}-month limit represents the period during which both reliability conditions were
+          satisfied.
         </p>
       </section>
 

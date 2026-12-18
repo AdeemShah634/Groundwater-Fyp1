@@ -22,7 +22,7 @@ TREND_WORDS = {"decreasing": "Falling", "increasing": "Rising", "no trend": "No 
 P_VALUE = re.compile(r"\bp\s*[<>=≤≥]|\bp[\s-]?values?\b", re.IGNORECASE)
 REMOVED_TEXT = re.compile(
     r"Below means|7 newest|overconfident|corrected test|single snapshots|GRACE-FO|on the floor|more than 20%"
-    r"|Limitations|Rule a|Rule b|blocks of|8\.12|individually owned|yardstick|simple guess|middle district|28 km"
+    r"|Limitations|blocks of|8\.12|individually owned|yardstick|simple guess|middle district|28 km"
     r"|water table|chosen after|cut-off",
     re.IGNORECASE)
 RECORD_CHART_TEXT = """
@@ -354,15 +354,33 @@ def test_the_short_summary_lines_carry_the_api_numbers(open_page, site):
 
 
 @pytest.mark.parametrize("viewport", [LAPTOP, PHONE], ids=["laptop", "phone"])
-def test_the_forecast_reliability_card_gives_the_api_horizon_in_plain_words(open_page, site, viewport):
+def test_the_reliable_horizon_card_gives_the_rules_and_the_result_of_the_api_in_plain_words(open_page, site, viewport):
+    meta = api(site, "/api/meta")
     horizon = api(site, "/api/model-accuracy")["reliable_horizon"]
+    months = horizon["horizon_months"]
     page = open_page("#/models", MODELS_TITLE, viewport=viewport)
-    card = page.get_by_role("region", name="Forecast reliability")
-    expect(card.get_by_role("heading")).to_have_text("Forecast reliability")
-    expect(card.locator(".headline-text")).to_have_text(f"{horizon['horizon_months']} months")
-    expect(card).to_contain_text(f"Based on our testing, ARIMA forecasts are most reliable for about the first "
-                                 f"{horizon['horizon_months']} months. Predictions further ahead become less dependable.")
+    card = page.get_by_role("region", name="Reliable horizon")
+    expect(card.get_by_role("heading")).to_have_text("How far ahead the forecast is reliable")
+    expect(card.locator(".headline-text")).to_have_text(f"H = {months} months")
+    expect(card.locator(".fact-label")).to_have_text(["Rule a · lower error", "Rule b · 80% range"])
+    expect(card.locator(".fact-value")).to_have_text([f"At least {horizon['min_districts']} of 35 districts",
+                                                      f"At least {horizon['min_coverage_pct']}% of the time"])
+    expect(card.locator(".fact-sub")).to_have_text([
+        f"ARIMA must have a lower prediction error than the Seasonal-naive model in at least "
+        f"{horizon['min_districts']} districts.",
+        f"The actual groundwater value must fall within ARIMA's {round(meta['interval_width'] * 100)}% prediction "
+        f"range at least {horizon['min_coverage_pct']}% of the time."])
+    after = (" After that, its performance does not consistently meet the required conditions."
+             if months < meta["horizon_months"] else "")
+    expect(card.locator(".plain-line")).to_have_text(
+        f"Our testing shows that ARIMA meets both reliability conditions for the first {months} months.{after}")
+    expect(card.locator(".note")).to_have_text(
+        "Forecast reliability was checked using historical data from different testing periods. "
+        f"The {months}-month limit represents the period during which both reliability conditions were satisfied.")
     expect(card).not_to_contain_text(horizon["reason"])
+    if viewport == LAPTOP:
+        first, second = (rule.bounding_box() for rule in card.locator(".fact").all())
+        assert first["y"] == second["y"] and first["x"] < second["x"]
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     assert page.page_errors == []
 
