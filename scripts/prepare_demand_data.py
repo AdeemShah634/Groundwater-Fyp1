@@ -207,7 +207,7 @@ def main():
         "4. **Areas come from the map polygons**, not from PBS. Districts where PBS area differs by more than "
         "20%: " + (", ".join(f"{r.district} (map {r.block_area:,.0f} vs PBS {r.area_km2_pbs:,.0f} km2)"
                               for r in big_diff.itertuples()) or "none") + ".",
-        "5. **Snapshots:** population is 2023, tubewells are 2024. Used as fixed extraction-pressure inputs, "
+        "5. **Snapshots:** population is 2023, tubewells are 2024. Used as fixed population and tubewell figures, "
         "not as a time series.",
         "6. **Ownership is context only.** Table 8.12 counts the same tubewells as Table 8.11, so it is never added "
         "to the tubewell count; only `pct_individually_owned` is carried forward. Districts combined by PBS share "
