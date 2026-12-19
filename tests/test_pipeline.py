@@ -1,5 +1,4 @@
 import logging
-import re
 
 import pytest
 
@@ -90,8 +89,9 @@ def test_database_step_records_the_run_with_the_notes(monkeypatch):
 
 def test_the_real_steps_come_in_the_expected_order():
     steps = run_pipeline.pipeline_steps(fresh=False, started_at=None, finished=[], database_url=None)
-    parts = [re.search(r"\((Part \d+|step S\d+)\)$", description).group(1) for description, _ in steps]
-    assert parts == ["Part 1", "Part 3", "Part 4", "Part 5", "step S3", "Part 2"]
+    assert [description for description, _ in steps] == [
+        "Check and clean the raw files", "Prepare the demand data", "Trends and evidence test", "Forecasts and backtest",
+        "Reliable horizon H", "Rebuild the database and record the run"]
 
 
 def test_run_notes_list_each_step_time():

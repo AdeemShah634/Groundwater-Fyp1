@@ -42,12 +42,12 @@ def step_database(started_at, notes, database_url):
 
 def pipeline_steps(fresh, started_at, finished, database_url):
     return [
-        ("Check and clean the raw files (Part 1)", step_clean),
-        ("Prepare the demand data (Part 3)", step_demand),
-        ("Trends and evidence test (Part 4)", step_trends),
-        ("Forecasts and backtest (Part 5)", lambda: step_forecasts(fresh)),
-        ("Reliable horizon H (step S3)", step_reliable_horizon),
-        ("Rebuild the database and record the run (Part 2)",
+        ("Check and clean the raw files", step_clean),
+        ("Prepare the demand data", step_demand),
+        ("Trends and evidence test", step_trends),
+        ("Forecasts and backtest", lambda: step_forecasts(fresh)),
+        ("Reliable horizon H", step_reliable_horizon),
+        ("Rebuild the database and record the run",
          lambda: step_database(started_at, run_notes(fresh, finished), database_url)),
     ]
 
