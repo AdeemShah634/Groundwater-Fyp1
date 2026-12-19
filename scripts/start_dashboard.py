@@ -20,21 +20,21 @@ WEB_URL = f"http://localhost:{config.WEB_PORT}"
 SERVER_PROGRAMS = ("python.exe", "node.exe")
 
 
-class DemoError(Exception):
+class DashboardError(Exception):
     pass
 
 
 def program(name, advice):
     path = shutil.which(name)
     if path is None:
-        raise DemoError(f"{name} was not found. {advice}")
+        raise DashboardError(f"{name} was not found. {advice}")
     return path
 
 
 def start_database():
     docker = program("docker", "Install Docker Desktop, open it and wait for 'Engine running'.")
     if subprocess.run([docker, "compose", "up", "-d", "--wait"], cwd=config.PROJECT_ROOT).returncode != 0:
-        raise DemoError(f"Docker could not start the database. {config.DATABASE_HELP}")
+        raise DashboardError(f"Docker could not start the database. {config.DATABASE_HELP}")
     db.check_connection()
 
 
@@ -77,15 +77,15 @@ def answers(url, timeout=2):
         return False
 
 
-def wait_until_answers(url, process=None, seconds=config.DEMO_START_TIMEOUT_SECONDS):
+def wait_until_answers(url, process=None, seconds=config.SERVER_START_TIMEOUT_SECONDS):
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
         if answers(url):
             return
         if process is not None and process.poll() is not None:
-            raise DemoError(f"The server for {url} stopped while starting (exit code {process.returncode}).")
+            raise DashboardError(f"The server for {url} stopped while starting (exit code {process.returncode}).")
         time.sleep(0.5)
-    raise DemoError(f"{url} did not answer within {seconds} seconds.")
+    raise DashboardError(f"{url} did not answer within {seconds} seconds.")
 
 
 def start_servers(node):
@@ -155,7 +155,7 @@ def stop_servers():
 def stop_database():
     docker = program("docker", "Install Docker Desktop, open it and wait for 'Engine running'.")
     if subprocess.run([docker, "compose", "down"], cwd=config.PROJECT_ROOT).returncode != 0:
-        raise DemoError("Docker could not stop the database: open Docker Desktop, wait for 'Engine running', then "
+        raise DashboardError("Docker could not stop the database: open Docker Desktop, wait for 'Engine running', then "
                         "run this again.")
 
 
@@ -192,7 +192,7 @@ def main(check=False, open_browser=True):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Start the database, the API and the website for a demonstration.")
+    parser = argparse.ArgumentParser(description="Start the database, the API and the website.")
     parser.add_argument("--check", action="store_true", help="start everything, confirm it answers, then stop")
     parser.add_argument("--no-browser", action="store_true", help="do not open the browser")
     parser.add_argument("--stop", action="store_true",
@@ -204,6 +204,6 @@ if __name__ == "__main__":
             stop_everything()
         else:
             main(check=arguments.check, open_browser=not arguments.no_browser)
-    except DemoError as error:
+    except DashboardError as error:
         logger.error("%s", error)
         sys.exit(1)

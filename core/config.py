@@ -231,7 +231,7 @@ API_RESPONSE_TARGET_MS = 300
 
 API_PORT = 8001
 WEB_PORT = 4174
-DEMO_START_TIMEOUT_SECONDS = 60
+SERVER_START_TIMEOUT_SECONDS = 60
 DATA_FILES_LABEL = ("the verified v2 extraction" if SATELLITE_DIR == RAW_DIR
                     else f"the satellite update saved for {SATELLITE_DIR.name}")
 USER_NOTES = {

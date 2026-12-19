@@ -58,7 +58,7 @@ Run the tests with `.\.venv\Scripts\python.exe -m pytest`.
 ```
 api/                  read-only FastAPI service: the addresses and the shape of every answer
 core/                 all calculations in plain Python: cleaning, trends, forecasting, backtest, database access
-scripts/              commands: run_pipeline, prepare_demand_data, update_satellite_data, start_demo
+scripts/              commands: run_pipeline, prepare_demand_data, update_satellite_data, start_dashboard
 web/                  React dashboard (Vite, Chart.js)
 tests/                pytest tests
 earthengine/          Google Earth Engine script that extracts the satellite data

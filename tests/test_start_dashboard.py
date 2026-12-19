@@ -5,7 +5,7 @@ import subprocess
 import pytest
 
 from core import config, db
-from scripts import start_demo
+from scripts import start_dashboard
 
 
 def test_the_website_passes_api_requests_to_the_api_port_in_config():
@@ -15,16 +15,17 @@ def test_the_website_passes_api_requests_to_the_api_port_in_config():
 
 
 def test_a_missing_program_is_reported_with_what_to_do(monkeypatch):
-    monkeypatch.setattr(start_demo.shutil, "which", lambda name: None)
-    with pytest.raises(start_demo.DemoError, match="nodejs.org"):
-        start_demo.program("node", "Install Node.js (LTS) from https://nodejs.org, then run this again.")
+    monkeypatch.setattr(start_dashboard.shutil, "which", lambda name: None)
+    with pytest.raises(start_dashboard.DashboardError, match="nodejs.org"):
+        start_dashboard.program("node", "Install Node.js (LTS) from https://nodejs.org, then run this again.")
 
 
 def test_docker_that_cannot_start_the_database_is_reported_with_what_to_do(monkeypatch):
-    monkeypatch.setattr(start_demo.shutil, "which", lambda name: name)
-    monkeypatch.setattr(start_demo.subprocess, "run", lambda *args, **_options: subprocess.CompletedProcess(args, 1))
-    with pytest.raises(start_demo.DemoError, match="docker compose up -d --wait"):
-        start_demo.start_database()
+    monkeypatch.setattr(start_dashboard.shutil, "which", lambda name: name)
+    monkeypatch.setattr(start_dashboard.subprocess, "run",
+                        lambda *args, **_options: subprocess.CompletedProcess(args, 1))
+    with pytest.raises(start_dashboard.DashboardError, match="docker compose up -d --wait"):
+        start_dashboard.start_database()
 
 
 @pytest.mark.parametrize("latest, runs_pipeline", [
@@ -43,17 +44,17 @@ def test_the_pipeline_runs_only_when_the_database_lacks_the_files_in_use(monkeyp
     calls = []
     monkeypatch.setattr(db, "get_engine", lambda *_args, **_options: StandInEngine())
     monkeypatch.setattr(db, "read_latest_run", lambda connection: latest)
-    monkeypatch.setattr(start_demo.subprocess, "run", lambda command, **_options: calls.append(command))
-    start_demo.ensure_results()
+    monkeypatch.setattr(start_dashboard.subprocess, "run", lambda command, **_options: calls.append(command))
+    start_dashboard.ensure_results()
     assert bool(calls) == runs_pipeline
     if runs_pipeline:
         assert calls[0][1:] == ["-m", "scripts.run_pipeline"]
 
 
 def test_a_server_that_never_answers_stops_the_start_with_a_clear_message(monkeypatch):
-    monkeypatch.setattr(start_demo, "answers", lambda url: False)
-    with pytest.raises(start_demo.DemoError, match="did not answer within 1 seconds"):
-        start_demo.wait_until_answers("http://127.0.0.1:1/", seconds=1)
+    monkeypatch.setattr(start_dashboard, "answers", lambda url: False)
+    with pytest.raises(start_dashboard.DashboardError, match="did not answer within 1 seconds"):
+        start_dashboard.wait_until_answers("http://127.0.0.1:1/", seconds=1)
 
 
 def test_a_server_that_stops_while_starting_is_reported(monkeypatch):
@@ -63,15 +64,15 @@ def test_a_server_that_stops_while_starting_is_reported(monkeypatch):
         def poll(self):
             return self.returncode
 
-    monkeypatch.setattr(start_demo, "answers", lambda url: False)
-    with pytest.raises(start_demo.DemoError, match="exit code 3"):
-        start_demo.wait_until_answers("http://127.0.0.1:1/", Stopped())
+    monkeypatch.setattr(start_dashboard, "answers", lambda url: False)
+    with pytest.raises(start_dashboard.DashboardError, match="exit code 3"):
+        start_dashboard.wait_until_answers("http://127.0.0.1:1/", Stopped())
 
 
 def test_servers_that_already_answer_are_reused_and_never_stopped(monkeypatch):
-    monkeypatch.setattr(start_demo, "answers", lambda url: True)
-    monkeypatch.setattr(start_demo.subprocess, "Popen", lambda *_args, **_options: pytest.fail("started a server"))
-    assert start_demo.start_servers("node") == []
+    monkeypatch.setattr(start_dashboard, "answers", lambda url: True)
+    monkeypatch.setattr(start_dashboard.subprocess, "Popen", lambda *_args, **_options: pytest.fail("started a server"))
+    assert start_dashboard.start_servers("node") == []
 
 
 START_FILE, STOP_FILE = "start_fyp1.bat", "stop_fyp1.bat"
@@ -91,15 +92,15 @@ Active Connections
 
 
 def test_only_the_processes_listening_on_the_two_ports_are_found():
-    assert start_demo.listening_processes(NETSTAT, (config.API_PORT, config.WEB_PORT)) == {2200, 4400}
+    assert start_dashboard.listening_processes(NETSTAT, (config.API_PORT, config.WEB_PORT)) == {2200, 4400}
 
 
 def test_the_program_name_is_read_from_tasklist(monkeypatch):
     answers = iter(['"node.exe","4400","Console","1","61,000 K"', "INFO: No tasks are running which match."])
-    monkeypatch.setattr(start_demo.subprocess, "run",
+    monkeypatch.setattr(start_dashboard.subprocess, "run",
                         lambda command, **_options: subprocess.CompletedProcess(command, 0, stdout=next(answers)))
-    assert start_demo.program_name(4400) == "node.exe"
-    assert start_demo.program_name(4400) == ""
+    assert start_dashboard.program_name(4400) == "node.exe"
+    assert start_dashboard.program_name(4400) == ""
 
 
 def test_stop_ends_only_python_and_node_listening_on_the_two_ports(monkeypatch):
@@ -110,26 +111,27 @@ def test_stop_ends_only_python_and_node_listening_on_the_two_ports(monkeypatch):
             killed.append(int(command[2]))
         return subprocess.CompletedProcess(command, 0, stdout=NETSTAT if command[0] == "netstat" else "")
 
-    monkeypatch.setattr(start_demo.subprocess, "run", stand_in_run)
-    monkeypatch.setattr(start_demo, "program_name", {2200: "python.exe", 4400: "other.exe"}.get)
-    assert start_demo.stop_servers() == [2200]
+    monkeypatch.setattr(start_dashboard.subprocess, "run", stand_in_run)
+    monkeypatch.setattr(start_dashboard, "program_name", {2200: "python.exe", 4400: "other.exe"}.get)
+    assert start_dashboard.stop_servers() == [2200]
     assert killed == [2200]
 
 
 def test_stopping_removes_the_container_but_keeps_its_data(monkeypatch):
     calls = []
-    monkeypatch.setattr(start_demo.shutil, "which", lambda name: name)
-    monkeypatch.setattr(start_demo.subprocess, "run",
+    monkeypatch.setattr(start_dashboard.shutil, "which", lambda name: name)
+    monkeypatch.setattr(start_dashboard.subprocess, "run",
                         lambda command, **_options: calls.append(command) or subprocess.CompletedProcess(command, 0))
-    start_demo.stop_database()
+    start_dashboard.stop_database()
     assert calls == [["docker", "compose", "down"]]
 
 
 def test_docker_that_cannot_stop_the_database_is_reported_with_what_to_do(monkeypatch):
-    monkeypatch.setattr(start_demo.shutil, "which", lambda name: name)
-    monkeypatch.setattr(start_demo.subprocess, "run", lambda *args, **_options: subprocess.CompletedProcess(args, 1))
-    with pytest.raises(start_demo.DemoError, match="Engine running"):
-        start_demo.stop_database()
+    monkeypatch.setattr(start_dashboard.shutil, "which", lambda name: name)
+    monkeypatch.setattr(start_dashboard.subprocess, "run",
+                        lambda *args, **_options: subprocess.CompletedProcess(args, 1))
+    with pytest.raises(start_dashboard.DashboardError, match="Engine running"):
+        start_dashboard.stop_database()
 
 
 def test_the_double_click_files_run_the_start_and_stop_commands_from_their_own_folder():
@@ -138,8 +140,8 @@ def test_the_double_click_files_run_the_start_and_stop_commands_from_their_own_f
     for text in (start, stop):
         assert 'cd /d "%~dp0"' in text
         assert 'if not exist ".venv\\Scripts\\python.exe"' in text
-    assert '".venv\\Scripts\\python.exe" -m scripts.start_demo %*' in start
-    assert '".venv\\Scripts\\python.exe" -m scripts.start_demo --stop' in stop
+    assert '".venv\\Scripts\\python.exe" -m scripts.start_dashboard %*' in start
+    assert '".venv\\Scripts\\python.exe" -m scripts.start_dashboard --stop' in stop
 
 
 def test_the_fyp1_database_has_its_own_project_container_port_and_volume():
