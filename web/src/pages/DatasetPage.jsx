@@ -8,7 +8,7 @@ import { ErrorMessage, Loading } from "../components/Status.jsx";
 const COLUMNS = [
   { key: "name", label: "District", text: true, value: (row) => row.name },
   { key: "latest", wide: true, value: (row) => row.latest_mm },
-  { key: "difference", label: "Against long-term average (mm)", value: (row) => row.difference_mm },
+  { key: "difference", label: "Against long term average (mm)", value: (row) => row.difference_mm },
   { key: "trend", label: "Trend (mm/year)", value: (row) => row.trend.sen_slope_mm_per_year },
   { key: "population", label: "Population", wide: true, value: (row) => row.demand.population_2023 },
   { key: "tubewells", label: "Tubewells", wide: true, value: (row) => row.demand.tubewells_total },
@@ -53,10 +53,10 @@ export default function DatasetPage({ meta, districts, districtId, onDistrict })
             <span className="fact-value">{mm(row.latest_mm)}</span>
           </div>
           <div className="fact">
-            <span className="fact-label">Last 12 months against the long-term average</span>
+            <span className="fact-label">Last 12 months against the long term average</span>
             <span className="fact-value">{signed(row.difference_mm, 1)} mm</span>
             <span className="fact-sub">
-              {row.below_long_term ? "Below the long-term average" : "At or above the long-term average"}
+              {row.below_long_term ? "Below the long term average" : "At or above the long term average"}
             </span>
           </div>
           <div className="fact">

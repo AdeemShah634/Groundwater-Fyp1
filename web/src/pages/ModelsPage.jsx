@@ -162,12 +162,12 @@ export default function ModelsPage({ meta, districts, districtId, onDistrict }) 
           ))}
         </div>
         <p className="plain-line">
-          {yardstick.label} is a simple baseline that uses the same month from the previous year. It helps us check
-          whether the forecasting models actually improve predictions.
+          {yardstick.label} uses the same month's value from the previous year. We use it as a simple reference to
+          check whether {forecasting.map((model) => model.label).join(" and ")} make better predictions.
         </p>
         <p className="note">
-          RMSE measures how far a model's predictions are from the actual values. MAE is the average size of a miss;
-          RMSE counts large misses more. Lower error means better predictions; ● marks the lowest.
+          RMSE and MAE measure prediction errors by comparing predicted values with actual values. Lower values mean
+          better predictions. RMSE gives more weight to large errors, and ● marks the lowest error.
         </p>
         <p className="callout">
           {shown.label} achieved the lowest prediction error in {reportingWins} out of {reporting.districts} districts in
@@ -231,8 +231,6 @@ export default function ModelsPage({ meta, districts, districtId, onDistrict }) 
           key={chosen.district_id}
           district={chosen}
           model={shown}
-          models={models}
-          scores={reporting.by_district.filter((row) => row.district_id === chosen.district_id)}
           horizonMonths={horizon.horizon_months}
           meta={meta}
         />
@@ -241,7 +239,7 @@ export default function ModelsPage({ meta, districts, districtId, onDistrict }) 
   );
 }
 
-function ShownForecast({ district, model, models, scores, horizonMonths, meta }) {
+function ShownForecast({ district, model, horizonMonths, meta }) {
   const answer = useAnswers([
     `/api/districts/${district.district_id}/monthly`,
     `/api/districts/${district.district_id}/forecast?model=${model.model}`,
@@ -263,16 +261,6 @@ function ShownForecast({ district, model, models, scores, horizonMonths, meta })
       <p className="chart-note">
         The chart shows {model.label}'s groundwater forecast for the selected district. The shaded area represents the{" "}
         {Math.round(meta.interval_width * 100)}% prediction range, showing the uncertainty in future estimates.
-      </p>
-      <p className="chart-note">
-        {district.name}'s test errors in the second test period:{" "}
-        {models
-          .map((item) => {
-            const row = scores.find((score) => score.model === item.model);
-            return `${item.label} RMSE ${mm(row.rmse_mm)}, MAE ${mm(row.mae_mm)}`;
-          })
-          .join("; ")}
-        .
       </p>
     </>
   );

@@ -1,5 +1,5 @@
 import { useAnswers } from "../api.js";
-import { monthLabel } from "../format.js";
+import { monthLabel, monthName } from "../format.js";
 import { routeHash } from "../route.js";
 import StudyAreaMap from "../components/StudyAreaMap.jsx";
 import { ErrorMessage, Loading } from "../components/Status.jsx";
@@ -24,7 +24,6 @@ export default function OverviewPage({ meta, districts, boundaries }) {
   const forecasting = meta.models.filter((model) => !model.is_yardstick);
   const yardstick = meta.models.find((model) => model.is_yardstick);
   const months = data.districts[0].quality.months;
-  const [periodStart, periodEnd] = data.latest_period;
 
   return (
     <div className="stack overview-page">
@@ -69,8 +68,8 @@ export default function OverviewPage({ meta, districts, boundaries }) {
 
       <section className="card headline">
         <p className="headline-text">
-          {data.below_long_term} of {data.districts.length} districts are below their long-term average groundwater
-          level ({monthLabel(periodStart)} – {monthLabel(periodEnd)})
+          {data.below_long_term} of {data.districts.length} districts are below their long term average groundwater
+          level ({monthName(data.latest_month)})
         </p>
       </section>
 

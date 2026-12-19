@@ -16,7 +16,7 @@ TABS = ["Overview", "Dataset Explorer", "Model comparison", "About"]
 DATASET_TITLE = "Dataset Explorer"
 MODELS_TITLE = "Model Comparison & Validation"
 ABOUT_TITLE = "About & data sources"
-TABLE_COLUMNS = ["District", "{month} (mm)", "Against long-term average (mm)", "Trend (mm/year)", "Population",
+TABLE_COLUMNS = ["District", "{month} (mm)", "Against long term average (mm)", "Trend (mm/year)", "Population",
                  "Tubewells"]
 FOOTER = "Source: NASA GLDAS-2.2 GRACE-DA, CHIRPS, PBS, FAO GAUL 2024."
 GROUNDWATER_SOURCE = re.compile(r"Source: NASA GLDAS-2\.2 GRACE-DA\.$")
@@ -24,7 +24,7 @@ P_VALUE = re.compile(r"\bp\s*[<>=≤≥]|\bp[\s-]?values?\b", re.IGNORECASE)
 REMOVED_TEXT = re.compile(
     r"Below means|7 newest|overconfident|corrected test|single snapshots|GRACE-FO|on the floor|more than 20%"
     r"|Limitations|blocks of|yardstick|simple guess|middle district|28 km"
-    r"|water table|chosen after|cut-off|seasonal\-naive|last updated|\(weak\)",
+    r"|water table|chosen after|cut-off|seasonal\-naive|last updated|\(weak\)|long-term|test errors",
     re.IGNORECASE)
 SETTINGS = (config.PROJECT_ROOT / "web" / "src" / "settings.js").read_text(encoding="utf-8")
 RECORD_CHART_PLACES = """() => {
@@ -54,6 +54,10 @@ def api(site, path):
 
 def month_label(month):
     return datetime.date.fromisoformat(f"{month}-01").strftime("%b %Y")
+
+
+def month_name(month):
+    return datetime.date.fromisoformat(f"{month}-01").strftime("%B %Y")
 
 
 def signed(value, digits):
@@ -186,11 +190,10 @@ def test_on_a_laptop_every_tab_fits_and_no_scroll_mark_shows(open_page, site):
 def test_the_overview_counts_the_districts_below_their_long_term_average_as_the_api_does(open_page, site):
     meta = api(site, "/api/meta")
     data = api(site, "/api/dataset")
-    first, last = data["latest_period"]
     page = open_page("#/overview", meta["title"])
     expect(page.locator(".headline-text")).to_have_text(
-        f"{data['below_long_term']} of {len(data['districts'])} districts are below their long-term average "
-        f"groundwater level ({month_label(first)} – {month_label(last)})")
+        f"{data['below_long_term']} of {len(data['districts'])} districts are below their long term average "
+        f"groundwater level ({month_name(data['latest_month'])})")
     expect(page.locator(".study-area path")).to_have_count(len(data["districts"]))
     page.get_by_role("link", name="Dataset Explorer →").click()
     expect(page.get_by_role("heading", name=DATASET_TITLE, exact=True)).to_be_visible()
@@ -358,10 +361,13 @@ def test_the_comparison_tables_name_every_method_with_the_api_scores(open_page, 
         expect(table).not_to_contain_text("yardstick")
     assert len(meta["models"]) == 3
     expect(page.get_by_role("heading", name="The 3 methods compared")).to_be_visible()
-    expect(page.get_by_text(f"{yardstick['label']} is a simple baseline that uses the same month from the previous "
-                            "year.")).to_be_visible()
-    expect(page.get_by_text("RMSE measures how far a model's predictions are from the actual values. MAE is the "
-                            "average size of a miss; RMSE counts large misses more.")).to_be_visible()
+    forecasting = [model["label"] for model in meta["models"] if not model["is_yardstick"]]
+    expect(page.get_by_text(f"{yardstick['label']} uses the same month's value from the previous year. We use it as "
+                            f"a simple reference to check whether {' and '.join(forecasting)} make better "
+                            "predictions.")).to_be_visible()
+    expect(page.get_by_text("RMSE and MAE measure prediction errors by comparing predicted values with actual values. "
+                            "Lower values mean better predictions. RMSE gives more weight to large errors, and ● "
+                            "marks the lowest error.")).to_be_visible()
 
 
 def test_the_baseline_is_named_in_full_in_the_legend_and_at_its_first_mention_only(open_page, site):
@@ -372,7 +378,7 @@ def test_the_baseline_is_named_in_full_in_the_legend_and_at_its_first_mention_on
     assert yardstick["plain_label"] in every_text_shown(page)
     text = page.locator("main").inner_text()
     assert text[text.index(yardstick["label"]):].startswith(yardstick["plain_label"])
-    sentences = text[text.index(f"{yardstick['label']} is a simple baseline"):]
+    sentences = text[text.index(f"{yardstick['label']} uses the same month's value"):]
     assert yardstick["label"] in sentences[len(yardstick["label"]):]
     assert yardstick["plain_label"] not in sentences
 
@@ -457,22 +463,16 @@ def test_the_reliable_horizon_card_gives_the_rules_and_the_result_of_the_api_in_
     assert page.page_errors == []
 
 
-def test_the_forecast_of_the_model_shown_has_a_short_note_and_the_districts_test_errors(open_page, site):
+def test_the_forecast_of_the_model_shown_is_drawn_with_one_short_note(open_page, site):
     meta = api(site, "/api/meta")
-    reporting = api(site, "/api/model-accuracy")["groups"][1]
-    name = next(district["name"] for district in api(site, "/api/districts") if district["district_id"] == EXAMPLE_ID)
-    scores = {row["model"]: row for row in reporting["by_district"] if row["district_id"] == EXAMPLE_ID}
-    errors = "; ".join(f"{model['label']} RMSE {scores[model['model']]['rmse_mm']:.1f} mm, MAE "
-                       f"{scores[model['model']]['mae_mm']:.1f} mm" for model in meta["models"])
     shown = next(model for model in meta["models"] if model["is_model_shown"])
     page = open_page(f"#/models?district={EXAMPLE_ID}", MODELS_TITLE)
     expect(page.get_by_role("heading", name=f"{shown['label']}'s forecast for the next "
                                             f"{meta['horizon_months'] // 12} years")).to_be_visible()
     expect(page.get_by_role("img", name=re.compile(r"monthly groundwater storage in mm, real from"))).to_be_visible()
-    expect(page.locator(".chart-note")).to_have_text([
+    expect(page.locator(".chart-note")).to_have_text(
         f"The chart shows {shown['label']}'s groundwater forecast for the selected district. The shaded area represents "
-        f"the {round(meta['interval_width'] * 100)}% prediction range, showing the uncertainty in future estimates.",
-        f"{name}'s test errors in the second test period: {errors}."])
+        f"the {round(meta['interval_width'] * 100)}% prediction range, showing the uncertainty in future estimates.")
     expect(page.get_by_text(meta["notes"]["forecast"])).to_have_count(0)
     assert page.page_errors == []
 
