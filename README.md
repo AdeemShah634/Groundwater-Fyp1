@@ -29,9 +29,10 @@ a final-year project (BS Information Technology).
 3. **Validated ARIMA/Prophet forecasting models**: a rolling-origin backtest with a strict split (settings chosen on
    the 2009–2012 cut-offs, accuracy reported only on the 2017–2021 cut-offs), compared with Seasonal naive. The
    **Model Comparison & Validation** page shows the errors, the districts won, ARIMA's 80% band and the reliable
-   horizon H: how many months ahead the forecast passes the test in `docs/reports/reliable-horizon.md`.
+   horizon H: how many months ahead the forecast passes both rules shown on that page.
 
 The dashboard has four pages: Overview, Dataset Explorer, Model Comparison & Validation, and About & data sources.
+Screenshots of them are in `docs/screenshots/`.
 
 ## How to run (Windows)
 
@@ -44,6 +45,9 @@ The first time only, in PowerShell in the project folder:
    `.\.venv\Scripts\python.exe -m pip install -r requirements.txt`
 3. Start the database and fill it from the raw files: `docker compose up -d --wait`, then
    `.\.venv\Scripts\python.exe -m scripts.run_pipeline`
+
+The pipeline also writes its reports and charts (data quality, trends, forecast accuracy and the reliable horizon) to
+`local_reports/`. That folder stays on your computer: git ignores it.
 
 After that:
 
@@ -64,8 +68,8 @@ tests/                pytest tests
 earthengine/          Google Earth Engine script that extracts the satellite data
 data/raw/             raw satellite, boundary and PBS files with checksums, never edited
 data/processed/       cleaned and joined files made by the pipeline
-docs/reports/         written reports: data quality, trends, forecast accuracy, the reliable horizon and more
-docs/figures/         charts and maps from the reports, and screenshots of the dashboard
+docs/screenshots/     screenshots of the four dashboard pages
+local_reports/        reports and charts written by the pipeline (on your computer only, not in git)
 docker-compose.yml    the PostgreSQL + PostGIS database
 start_fyp1.bat        starts the database, the API and the dashboard
 stop_fyp1.bat         stops them
