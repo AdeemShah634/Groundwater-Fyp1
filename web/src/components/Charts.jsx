@@ -18,6 +18,8 @@ const POINT_STYLES = { o: "circle", s: "rect", "^": "triangle", D: "rectRot", X:
   v: "triangle" };
 const POINT_ROTATION = { v: 180 };
 const NEAR_LOWEST = "Close to the lowest level on record";
+const GROUNDWATER_SOURCE = "Source: NASA GLDAS-2.2 GRACE-DA";
+const RAINFALL_SOURCE = "Source: CHIRPS";
 
 const pageStyle = getComputedStyle(document.documentElement);
 const token = (name) => pageStyle.getPropertyValue(name).trim();
@@ -231,7 +233,7 @@ export function GroundwaterChart({ name, monthly: record, forecast, model, meta,
         />
       </div>
       <p className="chart-source">
-        ▼ Close to or below the lowest level on record. Grey: between the GRACE missions. {meta.source_line}.
+        ▼ Close to or below the lowest level on record. Grey: between the GRACE missions. {GROUNDWATER_SOURCE}.
       </p>
     </figure>
   );
@@ -331,13 +333,13 @@ export function RecordChart({ name, monthly, row, meta }) {
         />
       </div>
       <p className="chart-source">
-        ▼ {NEAR_LOWEST}. Grey: between the GRACE missions. {meta.source_line}.
+        ▼ {NEAR_LOWEST}. Grey: between the GRACE missions. {GROUNDWATER_SOURCE}.
       </p>
     </figure>
   );
 }
 
-export function RainfallChart({ name, monthly, meta }) {
+export function RainfallChart({ name, monthly }) {
   const labels = monthly.months;
   const chartData = useMemo(
     () => ({
@@ -385,7 +387,7 @@ export function RainfallChart({ name, monthly, meta }) {
           aria-label={`Bar graph of ${name}'s monthly rainfall in mm, ${monthLabel(labels[0])} to ${monthLabel(labels[labels.length - 1])}.`}
         />
       </div>
-      <p className="chart-source">{meta.source_line}.</p>
+      <p className="chart-source">{RAINFALL_SOURCE}.</p>
     </figure>
   );
 }

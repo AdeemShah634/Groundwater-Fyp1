@@ -1,5 +1,5 @@
 import { useAnswers } from "../api.js";
-import { monthLabel, monthName } from "../format.js";
+import { monthLabel } from "../format.js";
 import { routeHash } from "../route.js";
 import StudyAreaMap from "../components/StudyAreaMap.jsx";
 import { ErrorMessage, Loading } from "../components/Status.jsx";
@@ -22,7 +22,9 @@ export default function OverviewPage({ meta, districts, boundaries }) {
 
   const [data] = answer.data;
   const forecasting = meta.models.filter((model) => !model.is_yardstick);
+  const yardstick = meta.models.find((model) => model.is_yardstick);
   const months = data.districts[0].quality.months;
+  const [periodStart, periodEnd] = data.latest_period;
 
   return (
     <div className="stack overview-page">
@@ -52,19 +54,23 @@ export default function OverviewPage({ meta, districts, boundaries }) {
         <div className="card summary-card">
           <p className="card-label">Datasets</p>
           <p className="summary-big">{meta.datasets.length}</p>
-          <p className="card-foot">{meta.datasets.join(" · ")}</p>
+          <p className="card-foot">
+            From {meta.sources.length} sources: {meta.datasets.join(" · ")}
+          </p>
         </div>
         <div className="card summary-card">
           <p className="card-label">Models compared</p>
           <p className="summary-big">{forecasting.length}</p>
-          <p className="card-foot">{forecasting.map((model) => model.label).join(" and ")}</p>
+          <p className="card-foot">
+            {forecasting.map((model) => model.label).join(" and ")}, plus {yardstick.plain_label} as a simple baseline
+          </p>
         </div>
       </section>
 
       <section className="card headline">
         <p className="headline-text">
           {data.below_long_term} of {data.districts.length} districts are below their long-term average groundwater
-          level ({monthName(data.latest_month)})
+          level ({monthLabel(periodStart)} – {monthLabel(periodEnd)})
         </p>
       </section>
 

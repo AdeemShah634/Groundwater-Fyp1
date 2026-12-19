@@ -1,16 +1,9 @@
 const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const FULL_MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September",
-  "October", "November", "December"];
 const TREND_WORDS = { decreasing: "Falling", increasing: "Rising", "no trend": "No clear trend" };
 
 export function monthLabel(month) {
   const [year, number] = month.split("-");
   return `${MONTH_NAMES[Number(number) - 1]} ${year}`;
-}
-
-export function monthName(month) {
-  const [year, number] = month.split("-");
-  return `${FULL_MONTH_NAMES[Number(number) - 1]} ${year}`;
 }
 
 export function count(value) {

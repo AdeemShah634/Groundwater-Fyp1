@@ -81,7 +81,7 @@ function Dashboard({ route, answers }) {
         {route.page === "about" && <AboutPage />}
       </main>
       <footer className="footer">
-        <p>{data.meta.source_line}.</p>
+        <p>Source: NASA GLDAS-2.2 GRACE-DA, CHIRPS, PBS, FAO GAUL 2024.</p>
       </footer>
     </div>
   );

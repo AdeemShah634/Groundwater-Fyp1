@@ -7,7 +7,7 @@ import { ErrorMessage, Loading } from "../components/Status.jsx";
 
 const COLUMNS = [
   { key: "name", label: "District", text: true, value: (row) => row.name },
-  { key: "latest", label: "Newest (mm)", wide: true, value: (row) => row.latest_mm },
+  { key: "latest", wide: true, value: (row) => row.latest_mm },
   { key: "difference", label: "Against long-term average (mm)", value: (row) => row.difference_mm },
   { key: "trend", label: "Trend (mm/year)", value: (row) => row.trend.sen_slope_mm_per_year },
   { key: "population", label: "Population", wide: true, value: (row) => row.demand.population_2023 },
@@ -40,10 +40,10 @@ export default function DatasetPage({ meta, districts, districtId, onDistrict })
           <DistrictPicker districts={districts} selectedId={row.district_id} onSelect={onDistrict} />
           <div className="downloads" aria-label="Downloads">
             <a className="button" href="/api/download/monthly.csv" download>
-              Download the months (CSV)
+              Download monthly data (CSV)
             </a>
             <a className="button" href="/api/download/demand.csv" download>
-              Download the demand figures (CSV)
+              Download demand data (CSV)
             </a>
           </div>
         </div>
@@ -86,7 +86,7 @@ function DistrictMonths({ row, meta }) {
   return (
     <div className="explorer-charts">
       <RecordChart name={row.name} monthly={monthly} row={row} meta={meta} />
-      <RainfallChart name={row.name} monthly={monthly} meta={meta} />
+      <RainfallChart name={row.name} monthly={monthly} />
     </div>
   );
 }
@@ -163,6 +163,7 @@ function DistrictTable({ data, chosenId, onDistrict }) {
 
   const sortBy = (key) =>
     setSort((previous) => ({ key, ascending: previous.key === key ? !previous.ascending : true }));
+  const headings = { latest: `${monthLabel(data.latest_month)} (mm)` };
 
   const choose = (districtId) => {
     onDistrict(districtId);
@@ -197,7 +198,7 @@ function DistrictTable({ data, chosenId, onDistrict }) {
                     aria-sort={active ? (sort.ascending ? "ascending" : "descending") : "none"}
                   >
                     <button type="button" className="sort-button" onClick={() => sortBy(column.key)}>
-                      {column.label}
+                      {headings[column.key] ?? column.label}
                       <span className="sort-mark" aria-hidden="true">
                         {active ? (sort.ascending ? "▲" : "▼") : "↕"}
                       </span>

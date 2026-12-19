@@ -1,38 +1,56 @@
+import { Fragment } from "react";
+
 const SOURCES = [
   {
     name: "NASA GLDAS-2.2 CLSM GRACE-DA",
     gives: "Monthly groundwater storage for each district",
     via: "Google Earth Engine",
-    link: "Earth Engine catalogue",
-    url: "https://developers.google.com/earth-engine/datasets/catalog/NASA_GLDAS_V022_CLSM_G025_DA1D",
+    links: [
+      {
+        label: "Earth Engine catalogue",
+        url: "https://developers.google.com/earth-engine/datasets/catalog/NASA_GLDAS_V022_CLSM_G025_DA1D",
+      },
+    ],
   },
   {
     name: "CHIRPS",
     gives: "Monthly rainfall for each district",
     via: "Google Earth Engine",
-    link: "Earth Engine catalogue",
-    url: "https://developers.google.com/earth-engine/datasets/catalog/UCSB-CHG_CHIRPS_PENTAD",
+    links: [
+      {
+        label: "Earth Engine catalogue",
+        url: "https://developers.google.com/earth-engine/datasets/catalog/UCSB-CHG_CHIRPS_PENTAD",
+      },
+    ],
   },
   {
     name: "PBS 7th Population & Housing Census 2023, Table 1",
     gives: "Population of each district in 2023",
     via: "Pakistan Bureau of Statistics",
-    link: "Table 1 (PDF)",
-    url: "https://www.pbs.gov.pk/wp-content/uploads/census_tables/tables/table_1_balochistan_districts.pdf",
+    links: [
+      {
+        label: "Table 1 (PDF)",
+        url: "https://www.pbs.gov.pk/wp-content/uploads/census_tables/tables/table_1_balochistan_districts.pdf",
+      },
+    ],
   },
   {
-    name: "PBS Agricultural Census 2024, Balochistan Table 8.11",
-    gives: "Number of tubewells in each district in 2024",
+    name: "PBS Agricultural Census 2024, Balochistan Tables 8.11 and 8.12",
+    gives:
+      "Number of tubewells in each district in 2024 (Table 8.11), and the share of them individually owned "
+      + "(Table 8.12)",
+    note: "Table 8.11 lists tubewells and lift pumps together; only the tubewells are counted.",
     via: "Pakistan Bureau of Statistics",
-    link: "Table 8.11 (Excel)",
-    url: "https://www.pbs.gov.pk/wp-content/uploads/2020/07/Table-8.11.xlsx",
+    links: [
+      { label: "Table 8.11 (Excel)", url: "https://www.pbs.gov.pk/wp-content/uploads/2020/07/Table-8.11.xlsx" },
+      { label: "Table 8.12 (Excel)", url: "https://www.pbs.gov.pk/wp-content/uploads/2020/07/Table-8.12.xlsx" },
+    ],
   },
   {
     name: "FAO GAUL 2024, level 2",
     gives: "District boundaries for the map",
     via: "Google Earth Engine community catalogue",
-    link: "Catalogue page",
-    url: "https://gee-community-catalog.org/projects/gaul/",
+    links: [{ label: "Catalogue page", url: "https://gee-community-catalog.org/projects/gaul/" }],
   },
 ];
 
@@ -89,11 +107,17 @@ export default function AboutPage() {
             <li key={source.name}>
               <strong>{source.name}</strong>
               <span>{source.gives}.</span>
+              {source.note && <span className="note">{source.note}</span>}
               <span className="note">
-                {source.via} ·{" "}
-                <a href={source.url} target="_blank" rel="noreferrer">
-                  {source.link}
-                </a>
+                {source.via}
+                {source.links.map((link) => (
+                  <Fragment key={link.url}>
+                    {" · "}
+                    <a href={link.url} target="_blank" rel="noreferrer">
+                      {link.label}
+                    </a>
+                  </Fragment>
+                ))}
               </span>
             </li>
           ))}

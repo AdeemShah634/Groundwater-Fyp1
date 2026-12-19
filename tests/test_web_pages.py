@@ -16,13 +16,15 @@ TABS = ["Overview", "Dataset Explorer", "Model comparison", "About"]
 DATASET_TITLE = "Dataset Explorer"
 MODELS_TITLE = "Model Comparison & Validation"
 ABOUT_TITLE = "About & data sources"
-TABLE_COLUMNS = ["District", "Newest (mm)", "Against long-term average (mm)", "Trend (mm/year)", "Population",
+TABLE_COLUMNS = ["District", "{month} (mm)", "Against long-term average (mm)", "Trend (mm/year)", "Population",
                  "Tubewells"]
+FOOTER = "Source: NASA GLDAS-2.2 GRACE-DA, CHIRPS, PBS, FAO GAUL 2024."
+GROUNDWATER_SOURCE = re.compile(r"Source: NASA GLDAS-2\.2 GRACE-DA\.$")
 TREND_WORDS = config.TREND_WORDS
 P_VALUE = re.compile(r"\bp\s*[<>=≤≥]|\bp[\s-]?values?\b", re.IGNORECASE)
 REMOVED_TEXT = re.compile(
     r"Below means|7 newest|overconfident|corrected test|single snapshots|GRACE-FO|on the floor|more than 20%"
-    r"|Limitations|blocks of|8\.12|individually owned|yardstick|simple guess|middle district|28 km"
+    r"|Limitations|blocks of|yardstick|simple guess|middle district|28 km"
     r"|water table|chosen after|cut-off|seasonal\-naive|last updated",
     re.IGNORECASE)
 SETTINGS = (config.PROJECT_ROOT / "web" / "src" / "settings.js").read_text(encoding="utf-8")
@@ -178,9 +180,11 @@ def test_on_a_laptop_every_tab_fits_and_no_scroll_mark_shows(open_page, site):
 def test_the_overview_counts_the_districts_below_their_long_term_average_as_the_api_does(open_page, site):
     meta = api(site, "/api/meta")
     data = api(site, "/api/dataset")
+    first, last = data["latest_period"]
     page = open_page("#/overview", meta["title"])
-    expect(page.locator(".headline-text")).to_contain_text(
-        f"{data['below_long_term']} of {len(data['districts'])} districts are below their long-term average")
+    expect(page.locator(".headline-text")).to_have_text(
+        f"{data['below_long_term']} of {len(data['districts'])} districts are below their long-term average "
+        f"groundwater level ({month_label(first)} – {month_label(last)})")
     expect(page.locator(".study-area path")).to_have_count(len(data["districts"]))
     page.get_by_role("link", name="Dataset Explorer →").click()
     expect(page.get_by_role("heading", name=DATASET_TITLE, exact=True)).to_be_visible()
@@ -188,9 +192,18 @@ def test_the_overview_counts_the_districts_below_their_long_term_average_as_the_
 
 @pytest.mark.parametrize("viewport", [LAPTOP, PHONE], ids=["laptop", "phone"])
 def test_the_overview_has_four_cards_in_one_row_on_a_laptop_and_one_per_row_on_a_phone(open_page, site, viewport):
-    page = open_page("#/overview", api(site, "/api/meta")["title"], viewport=viewport)
+    meta = api(site, "/api/meta")
+    forecasting = [model["label"] for model in meta["models"] if not model["is_yardstick"]]
+    yardstick = next(model for model in meta["models"] if model["is_yardstick"])
+    page = open_page("#/overview", meta["title"], viewport=viewport)
     cards = page.locator(".overview-cards .summary-card")
     expect(cards.locator(".card-label")).to_have_text(["Districts", "Months", "Datasets", "Models compared"])
+    expect(cards.locator(".summary-big").nth(2)).to_have_text(str(len(meta["datasets"])))
+    expect(cards.locator(".card-foot").nth(2)).to_have_text(
+        f"From {len(meta['sources'])} sources: {' · '.join(meta['datasets'])}")
+    expect(cards.locator(".summary-big").nth(3)).to_have_text(str(len(forecasting)))
+    expect(cards.locator(".card-foot").nth(3)).to_have_text(
+        f"{' and '.join(forecasting)}, plus {yardstick['plain_label']} as a simple baseline")
     boxes = [card.bounding_box() for card in cards.all()]
     if viewport == LAPTOP:
         assert len({round(box["y"]) for box in boxes}) == 1
@@ -221,11 +234,13 @@ def test_the_dataset_explorer_shows_the_chosen_district_and_every_district_in_it
 
 
 def test_the_district_table_has_the_six_columns_and_the_api_values_in_all_35_rows(open_page, site):
-    districts = api(site, "/api/dataset")["districts"]
+    data = api(site, "/api/dataset")
+    districts = data["districts"]
+    columns = [column.format(month=month_label(data["latest_month"])) for column in TABLE_COLUMNS]
     page = open_page("#/dataset", DATASET_TITLE)
     table = page.locator(".dataset-table")
     headings = [re.sub(r"\s*[▲▼↕]$", "", text) for text in table.locator("thead th").all_inner_texts()]
-    assert [heading.lower() for heading in headings] == [column.lower() for column in TABLE_COLUMNS]
+    assert [heading.lower() for heading in headings] == [column.lower() for column in columns]
     rows = [[cell.strip() for cell in row.locator("td").all_inner_texts()] for row in table.locator("tbody tr").all()]
     assert len(rows) == len(districts) == 35
     for cells, row in zip(rows, districts):
@@ -307,8 +322,8 @@ def test_no_page_shows_the_explanations_taken_off_the_dashboard(open_page, site)
 
 def test_the_download_buttons_give_the_two_csv_files(open_page):
     page = open_page("#/dataset", DATASET_TITLE)
-    for button, name in (("Download the months (CSV)", config.DOWNLOAD_NAMES["monthly"]),
-                         ("Download the demand figures (CSV)", config.DOWNLOAD_NAMES["demand"])):
+    for button, name in (("Download monthly data (CSV)", config.DOWNLOAD_NAMES["monthly"]),
+                         ("Download demand data (CSV)", config.DOWNLOAD_NAMES["demand"])):
         with page.expect_download() as download:
             page.get_by_role("link", name=button).click()
         assert download.value.suggested_filename == name
@@ -497,14 +512,28 @@ def test_the_district_list_is_in_the_forecast_card_and_changes_its_district(open
 def test_the_about_page_lists_the_sources_with_the_api_links_and_no_limitations(open_page, site):
     meta = api(site, "/api/meta")
     page = open_page("#/about", ABOUT_TITLE)
+    expect(page.get_by_role("heading", name=f"The {len(meta['sources'])} data sources")).to_be_visible()
     sources = page.locator(".sources li")
     expect(sources).to_have_count(len(meta["sources"]))
     for item, source in zip(sources.all(), meta["sources"]):
-        expect(item).to_contain_text(source["name"].replace("Tables 8.11 and 8.12", "Table 8.11"))
-        links = [link for link in source["links"] if "8.12" not in link["label"]]
-        expect(item.get_by_role("link")).to_have_count(len(links))
-        for link in links:
+        expect(item).to_contain_text(source["name"])
+        expect(item.get_by_role("link")).to_have_count(len(source["links"]))
+        for link in source["links"]:
             expect(item.get_by_role("link", name=link["label"])).to_have_attribute("href", link["url"])
+    tubewells = sources.filter(has_text="Table 8.11")
+    expect(tubewells).to_contain_text("the share of them individually owned (Table 8.12)")
+    expect(tubewells.locator(".note").first).to_have_text(
+        "Table 8.11 lists tubewells and lift pumps together; only the tubewells are counted.")
     expect(page.locator(".pipeline li")).to_have_count(4)
     expect(page.get_by_role("heading", name="Limitations")).to_have_count(0)
-    expect(page.locator(".footer")).to_have_text(f"{meta['source_line']}.")
+    expect(page.locator(".footer")).to_have_text(FOOTER)
+
+
+def test_each_chart_names_only_its_own_source(open_page):
+    page = open_page(f"#/dataset?district={EXAMPLE_ID}", DATASET_TITLE)
+    expect(page.locator(".explorer-charts .chart-source")).to_have_text([GROUNDWATER_SOURCE, "Source: CHIRPS."])
+    expect(page.locator(".footer")).to_have_text(FOOTER)
+    page = open_page(f"#/models?district={EXAMPLE_ID}", MODELS_TITLE)
+    forecast = page.locator("figure", has=page.locator("canvas[aria-label*='then the forecast']"))
+    expect(forecast.locator(".chart-source")).to_have_text(GROUNDWATER_SOURCE)
+    expect(page.locator(".chart-source", has_text="CHIRPS")).to_have_count(0)
