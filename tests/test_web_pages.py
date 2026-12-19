@@ -20,6 +20,11 @@ TABLE_COLUMNS = ["District", "{month} (mm)", "Against long term average (mm)", "
                  "Tubewells"]
 FOOTER = "Source: NASA GLDAS-2.2 GRACE-DA, CHIRPS, PBS, FAO GAUL 2024."
 GROUNDWATER_SOURCE = re.compile(r"Source: NASA GLDAS-2\.2 GRACE-DA\.$")
+PRODUCER_LINKS = {
+    "NASA GLDAS-2.2 CLSM GRACE-DA": [("NASA dataset page",
+                                      "https://www.earthdata.nasa.gov/data/catalog/ges-disc-gldas-clsm025-da1-d-2.2")],
+    "CHIRPS": [("CHIRPS dataset page", "https://www.chc.ucsb.edu/data/chirps")],
+}
 P_VALUE = re.compile(r"\bp\s*[<>=≤≥]|\bp[\s-]?values?\b", re.IGNORECASE)
 REMOVED_TEXT = re.compile(
     r"Below means|7 newest|overconfident|corrected test|single snapshots|GRACE-FO|on the floor|more than 20%"
@@ -511,7 +516,7 @@ def test_the_district_list_is_in_the_forecast_card_and_changes_its_district(open
     assert page.page_errors == []
 
 
-def test_the_about_page_lists_the_sources_with_the_api_links_and_no_limitations(open_page, site):
+def test_the_about_page_lists_the_sources_with_the_producer_and_api_links_and_no_limitations(open_page, site):
     meta = api(site, "/api/meta")
     page = open_page("#/about", ABOUT_TITLE)
     expect(page.get_by_role("heading", name=f"The {len(meta['sources'])} data sources")).to_be_visible()
@@ -519,9 +524,10 @@ def test_the_about_page_lists_the_sources_with_the_api_links_and_no_limitations(
     expect(sources).to_have_count(len(meta["sources"]))
     for item, source in zip(sources.all(), meta["sources"]):
         expect(item).to_contain_text(source["name"])
-        expect(item.get_by_role("link")).to_have_count(len(source["links"]))
-        for link in source["links"]:
-            expect(item.get_by_role("link", name=link["label"])).to_have_attribute("href", link["url"])
+        links = PRODUCER_LINKS.get(source["name"], []) + [(link["label"], link["url"]) for link in source["links"]]
+        expect(item.get_by_role("link")).to_have_text([label for label, url in links])
+        for link, (label, url) in zip(item.get_by_role("link").all(), links):
+            expect(link).to_have_attribute("href", url)
     tubewells = sources.filter(has_text="Table 8.11")
     expect(tubewells).to_contain_text("the share of them individually owned (Table 8.12)")
     expect(tubewells.locator(".note").first).to_have_text(
