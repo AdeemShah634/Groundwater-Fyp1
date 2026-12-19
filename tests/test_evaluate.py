@@ -512,10 +512,3 @@ def test_saved_below_floor_flags_match_a_comparison_by_hand_and_no_forecast_is_c
     assert any(row["below_floor"] == "True" for row in rows)
     shown_flagged = [row for row in rows if row["below_floor"] == "True" and row["model"] == config.MODEL_SHOWN]
     assert all(float(row["yhat_mm"]) < lowest[int(row["district_id"])] for row in shown_flagged)
-
-
-def test_the_saved_report_is_exactly_what_the_saved_results_produce():
-    groundwater, _ = clean.split_combined()
-    report = evaluate.build_report(clean.build_backtest_rows(), clean.build_accuracy_rows(),
-                                   clean.build_forecast_rows(), clean.read_forecast_run(), groundwater)
-    assert config.ACCURACY_REPORT.read_text(encoding="utf-8") == report

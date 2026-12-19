@@ -5,8 +5,8 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 RAW_DIR = PROJECT_ROOT / "data" / "raw"
 PROCESSED_DIR = PROJECT_ROOT / "data" / "processed"
-REPORTS_DIR = PROJECT_ROOT / "docs" / "reports"
-FIGURES_DIR = PROJECT_ROOT / "docs" / "figures"
+REPORTS_DIR = PROJECT_ROOT / "local_reports"
+FIGURES_DIR = REPORTS_DIR / "figures"
 
 
 def newest_saved_update(updates_dir):
@@ -33,10 +33,10 @@ FORECAST_CSV = PROCESSED_DIR / "forecasts.csv"
 BACKTEST_CSV = PROCESSED_DIR / "backtest_results.csv"
 ACCURACY_CSV = PROCESSED_DIR / "model_accuracy.csv"
 FORECAST_RUN_FILE = PROCESSED_DIR / "forecast_run.json"
-DATA_QUALITY_REPORT = REPORTS_DIR / "part-01-data-quality.md"
-TREND_REPORT = REPORTS_DIR / "part-04-trends.md"
-ACCURACY_REPORT = REPORTS_DIR / "part-05-accuracy.md"
-UPDATE_REPORT = REPORTS_DIR / "part-07-satellite-update.md"
+DATA_QUALITY_REPORT = REPORTS_DIR / "data-quality.md"
+TREND_REPORT = REPORTS_DIR / "trends.md"
+ACCURACY_REPORT = REPORTS_DIR / "forecast-accuracy.md"
+UPDATE_REPORT = REPORTS_DIR / "satellite-update.md"
 RELIABLE_HORIZON_REPORT = REPORTS_DIR / "reliable-horizon.md"
 
 DISTRICT_NAMES = (

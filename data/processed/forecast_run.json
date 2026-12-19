@@ -1,5 +1,5 @@
 {
-  "fingerprint": "26548a80ba2f2556f8929f2430523c7bd1e9d46d988cf8bc06d923d228cbf5bf",
+  "fingerprint": "1c79c007bbfe4a75986cdad124fbef0c1737b8e5842a2ad5df88d3b260b19a34",
   "run_at": "2026-12-14T13:54:24+00:00",
   "chosen": {
     "prophet": "changepoint_prior_scale=0.01",

@@ -17,9 +17,9 @@ logger = logging.getLogger(__name__)
 
 MODELS = [config.MODEL_SHOWN, *(model for model in config.FORECAST_MODELS if model != config.MODEL_SHOWN)]
 BAND_MODELS = [model for model in MODELS if model in config.MODELS_WITH_BAND]
-ERROR_CHART = "part-05-error-by-horizon-year.png"
-COVERAGE_CHART = "part-05-band-coverage.png"
-EXAMPLE_CHART = "part-05-example-forecast.png"
+ERROR_CHART = "error-by-horizon-year.png"
+COVERAGE_CHART = "band-coverage.png"
+EXAMPLE_CHART = "example-forecast.png"
 
 
 def to_periods(months):
@@ -419,7 +419,7 @@ def build_report(backtest, accuracy, forecasts, run, groundwater):
         f"| All {horizon} months | {per_model(whole.median())} | "
         f"{per_model(district_errors(reported, 'mae_mm').median())} |",
         "",
-        f"![Typical forecast error by horizon year](../figures/{ERROR_CHART})",
+        f"![Typical forecast error by horizon year](figures/{ERROR_CHART})",
         "",
         "Districts in which each model has the lowest RMSE:",
         "",
@@ -464,7 +464,7 @@ def build_report(backtest, accuracy, forecasts, run, groundwater):
         "",
         "Seasonal naive gives no band.",
         "",
-        f"![Share of real values inside {name}'s band](../figures/{COVERAGE_CHART})",
+        f"![Share of real values inside {name}'s band](figures/{COVERAGE_CHART})",
         "",
         "## Accuracy by district",
         "",
@@ -487,7 +487,7 @@ def build_report(backtest, accuracy, forecasts, run, groundwater):
         "‡ The forecast is under the district's lowest real value in at least one month. Those months are flagged "
         "`below_floor` in the `forecasts` table.",
         "",
-        f"![Real values and {name}'s forecasts for {config.EXAMPLE_DISTRICT}](../figures/{EXAMPLE_CHART})",
+        f"![Real values and {name}'s forecasts for {config.EXAMPLE_DISTRICT}](figures/{EXAMPLE_CHART})",
         "",
         f"{config.EXAMPLE_DISTRICT} was named as the example before any result was seen, because it is the "
         "provincial capital. It was not picked for how its forecast looks.",

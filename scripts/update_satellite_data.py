@@ -293,6 +293,7 @@ def update(check_only=False):
             folder = save_update(staging, record).relative_to(config.PROJECT_ROOT).as_posix()
             outcome = (f"Saved as `{folder}/`, then the pipeline was started on it; the `pipeline_runs` table records "
                        "how that run ended.")
+    config.UPDATE_REPORT.parent.mkdir(parents=True, exist_ok=True)
     config.UPDATE_REPORT.write_text(build_report(record, outcome), encoding="utf-8", newline="\n")
     logger.info("Wrote the report to %s", config.UPDATE_REPORT)
     if not check_only:

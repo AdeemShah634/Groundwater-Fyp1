@@ -65,7 +65,9 @@ def test_the_model_shown_comes_first(result):
 
 
 def test_the_two_sentences_are_the_accuracy_reports_own(result):
-    report = config.ACCURACY_REPORT.read_text(encoding="utf-8")
+    groundwater, _ = clean.split_combined()
+    report = evaluate.build_report(clean.build_backtest_rows(), clean.build_accuracy_rows(),
+                                   clean.build_forecast_rows(), clean.read_forecast_run(), groundwater)
     assert result["verdict"] in report
     assert result["choice_check"] in report
 
@@ -305,9 +307,8 @@ def test_the_flood_check_keeps_the_official_figures_and_only_leaves_months_out(r
     assert (flood["forecasts_without_floods"] > 0).all()
 
 
-def test_the_saved_report_is_the_one_the_saved_results_give(rows, result, reliability):
+def test_the_report_gives_h_and_its_reason_from_the_saved_results(rows, result, reliability):
     horizon = model_choice.reliable_horizon(reliability)
     text = model_choice.build_horizon_report(reliability, model_choice.flood_check(rows[0]), horizon)
-    assert config.RELIABLE_HORIZON_REPORT.read_text(encoding="utf-8") == text
     assert f"**H = {horizon} months.**" in text
     assert result["reliable_horizon"]["reason"] in text

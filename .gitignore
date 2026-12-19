@@ -10,6 +10,8 @@ __pycache__/
 web/node_modules/
 web/dist/
 
+/local_reports/
+
 .claude/
 
 /docs/FYP PROPOSAL Ground water sustainability completed.doc

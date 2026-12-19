@@ -18,18 +18,18 @@ EVIDENCE_COLUMNS = ["test_name", "n_districts", "spearman_rho", "p_value", "excl
 DISTRICT_BY_ID = {district_id: name for name, district_id in clean.district_ids().items()}
 
 EVIDENCE_CHARTS = (
-    {"test": config.TEST_TUBEWELLS, "x": "tubewells_per_100_km2", "file": "part-04-tubewells.png", "log_x": True,
+    {"test": config.TEST_TUBEWELLS, "x": "tubewells_per_100_km2", "file": "trend-vs-tubewells.png", "log_x": True,
      "title": "Groundwater trend against tubewell density", "x_label": "Tubewells per 100 km² (log scale)"},
-    {"test": config.TEST_POPULATION, "x": "pop_density_per_km2", "file": "part-04-population.png", "log_x": True,
+    {"test": config.TEST_POPULATION, "x": "pop_density_per_km2", "file": "trend-vs-population.png", "log_x": True,
      "title": "Groundwater trend against population density", "x_label": "People per km² (log scale)"},
-    {"test": config.TEST_RAINFALL_ANNUAL, "x": config.VARIABLE_RAINFALL_ANNUAL, "file": "part-04-rainfall-annual.png",
+    {"test": config.TEST_RAINFALL_ANNUAL, "x": config.VARIABLE_RAINFALL_ANNUAL, "file": "trend-vs-rainfall-annual.png",
      "log_x": False, "title": "Groundwater trend against whole-year rainfall trend",
      "x_label": "Change in the 12-month rainfall total (mm per year)"},
     {"test": config.TEST_RAINFALL_MONTHLY, "x": config.VARIABLE_RAINFALL_MONTHLY,
-     "file": "part-04-rainfall-monthly.png", "log_x": False,
+     "file": "trend-vs-rainfall-monthly.png", "log_x": False,
      "title": "Groundwater trend against monthly rainfall trend",
      "x_label": "Change in a typical month's rainfall total (mm per year)"},
-    {"test": config.TEST_SLOPE_LATITUDE, "x": "latitude", "file": "part-04-latitude.png", "log_x": False,
+    {"test": config.TEST_SLOPE_LATITUDE, "x": "latitude", "file": "trend-vs-latitude.png", "log_x": False,
      "title": "Groundwater trend against north-south position",
      "x_label": "Latitude of the district's centre (degrees north)"},
 )
@@ -361,7 +361,7 @@ def build_report(trends, checks, evidence, facts, groundwater_lines, rainfall_li
     population = evidence_row(evidence, config.TEST_POPULATION)
     rainfall_annual = evidence_row(evidence, config.TEST_RAINFALL_ANNUAL)
     rainfall_monthly = evidence_row(evidence, config.TEST_RAINFALL_MONTHLY)
-    charts = {chart["test"]: f"![{chart['title']}](../figures/{chart['file']})" for chart in EVIDENCE_CHARTS}
+    charts = {chart["test"]: f"![{chart['title']}](figures/{chart['file']})" for chart in EVIDENCE_CHARTS}
     return "\n".join([
         "# Part 04 — Trends and evidence test",
         "",

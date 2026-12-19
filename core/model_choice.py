@@ -307,5 +307,6 @@ def write_horizon_report(backtest_csv=config.BACKTEST_CSV, report_path=config.RE
     backtest = clean.build_backtest_rows(backtest_csv)
     blocks = reliability_blocks(backtest)
     horizon = reliable_horizon(blocks)
+    report_path.parent.mkdir(parents=True, exist_ok=True)
     report_path.write_text(build_horizon_report(blocks, flood_check(backtest), horizon), encoding="utf-8")
     return horizon
