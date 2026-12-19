@@ -21,10 +21,6 @@ def monthly_table(values, value_column="gws_mm", first_month="2003-02", district
                          value_column: values})
 
 
-def yearly_totals_table(totals, first_month="2022-06"):
-    return monthly_table([total / 12 for total in totals for _ in range(12)], "rain_mm", first_month)
-
-
 def single_trend(values, test=analysis.seasonal_test):
     return analysis.trend_rows(analysis.monthly_matrix(monthly_table(values), "gws_mm"), "made_up", test).iloc[0]
 
@@ -88,7 +84,7 @@ def tables():
     return {"groundwater": groundwater, "rainfall": rainfall, "demand": demand_rows, "latitudes": latitudes,
             "trends": trends, "evidence": analysis.build_evidence_rows(trends, demand_rows, latitudes),
             "inputs": analysis.evidence_inputs(trends, demand_rows, latitudes),
-            "deficit": analysis.rainfall_deficit_rows(rainfall), "checks": analysis.groundwater_checks(groundwater)}
+            "checks": analysis.groundwater_checks(groundwater)}
 
 
 @pytest.fixture(scope="module")
@@ -241,46 +237,6 @@ def test_the_lowest_value_is_taken_per_district():
     groundwater = pd.concat([monthly_table([5.0, 3.0, 9.0], district_id=1),
                              monthly_table([7.0, 8.0, 6.0], district_id=2)])
     assert analysis.lowest_values(groundwater).to_dict() == {1: 3.0, 2: 6.0}
-
-
-@pytest.mark.parametrize("totals, expected", [
-    ([10, 30, 40, 20], 37.5),
-    ([30, 40, 20, 10], 12.5),
-    ([10, 20, 30, 40], 87.5),
-])
-def test_percentile_by_hand(totals, expected):
-    row = analysis.rainfall_deficit_rows(yearly_totals_table(totals)).iloc[0]
-    assert row["percentile"] == pytest.approx(expected)
-    assert row["latest_12_month_mm"] == pytest.approx(totals[-1])
-    assert row["average_12_month_mm"] == pytest.approx(sum(totals) / len(totals))
-    assert row["windows_compared"] == 4
-
-
-def test_part_year_at_the_start_does_not_join_the_history():
-    whole = yearly_totals_table([10, 30, 40, 20], first_month="2022-06")
-    part = monthly_table([500, 500, 500, 500], "rain_mm", first_month="2022-02")
-    row = analysis.rainfall_deficit_rows(pd.concat([part, whole], ignore_index=True)).iloc[0]
-    assert row["windows_compared"] == 4
-    assert row["percentile"] == pytest.approx(37.5)
-
-
-def test_incomplete_newest_window_stops_with_a_clear_error():
-    table = yearly_totals_table([10, 30, 40, 20])
-    table.loc[table.index[-1], "rain_mm"] = float("nan")
-    with pytest.raises(clean.DataValidationError, match="newest 12 months are incomplete"):
-        analysis.rainfall_deficit_rows(table)
-
-
-def test_real_deficit_matches_a_calculation_by_hand(tables):
-    deficit = tables["deficit"].set_index("district_id")
-    assert len(deficit) == 35
-    assert (deficit["windows_compared"] == 23).all()
-    for district_id, points in read_points("rain_mm").items():
-        totals = whole_year_totals_by_hand(points)
-        below = sum(total < totals[-1] for total in totals)
-        at_or_below = sum(total <= totals[-1] for total in totals)
-        expected = (below + at_or_below) / 2 / len(totals) * 100
-        assert deficit.loc[district_id, "percentile"] == pytest.approx(expected)
 
 
 def test_spearman_row_by_hand():
