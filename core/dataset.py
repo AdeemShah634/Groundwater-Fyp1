@@ -1,7 +1,7 @@
 import numpy as np
 import pandas as pd
 
-from core import analysis, config, stress
+from core import analysis, config
 
 MONTHLY_COLUMNS = ["district_id", "district", "month", "gws_mm", "rain_mm", "grace_gap", "gws_flag", "rain_flag"]
 DEMAND_COLUMNS = ["district_id", "district", "population_2023", "tubewells_total", "pop_density_per_km2",
@@ -44,9 +44,9 @@ def latest_and_long_term(values):
 def district_rows(groundwater, rainfall, trends, demand, districts):
     matrix = analysis.monthly_matrix(groundwater, "gws_mm")
     newest = matrix.columns[-1]
-    lowest = stress.lowest_values(groundwater)
+    lowest = analysis.lowest_values(groundwater)
     by_district = groundwater["district_id"]
-    floor_months = stress.on_floor(groundwater["gws_mm"], by_district, lowest).groupby(by_district).sum()
+    floor_months = analysis.on_floor(groundwater["gws_mm"], by_district, lowest).groupby(by_district).sum()
     missing_groundwater = groundwater["gws_mm"].isna().groupby(by_district).sum()
     missing_rainfall = rainfall["rain_mm"].isna().groupby(rainfall["district_id"]).sum()
     grace_gap_months = (groundwater["grace_gap"] == 1).groupby(by_district).sum()

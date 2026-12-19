@@ -10,8 +10,7 @@ from sqlalchemy import (Boolean, Column, Date, DateTime, Double, ForeignKey, Int
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import OperationalError
 
-from core import analysis, clean, config, stress
-from core import risk_index as risk
+from core import analysis, clean, config
 
 logger = logging.getLogger(__name__)
 
@@ -114,28 +113,6 @@ model_accuracy = Table(
     Column("coverage_pct", Double),
     Column("used_for_tuning", Boolean, nullable=False),
     PrimaryKeyConstraint("district_id", "model", "horizon_year", "used_for_tuning"),
-)
-
-stress_monthly = Table(
-    "stress_monthly", metadata,
-    Column("district_id", SmallInteger, ForeignKey("districts.district_id"), primary_key=True),
-    Column("month", Date, primary_key=True),
-    Column("value_mm", Double, nullable=False),
-    Column("percentile", Double, nullable=False),
-    Column("stress_level", Text, nullable=False),
-    Column("is_forecast", Boolean, nullable=False),
-    Column("on_floor", Boolean, nullable=False),
-)
-
-risk_index = Table(
-    "risk_index", metadata,
-    Column("district_id", SmallInteger, ForeignKey("districts.district_id"), primary_key=True, autoincrement=False),
-    Column("as_of_month", Date, primary_key=True),
-    Column("depletion_score", Double, nullable=False),
-    Column("rainfall_deficit_score", Double, nullable=False),
-    Column("extraction_score", Double, nullable=False),
-    Column("composite_score", Double, nullable=False),
-    Column("rank", SmallInteger, nullable=False),
 )
 
 run_log = MetaData()
@@ -290,18 +267,6 @@ def read_model_accuracy(connection):
     return pd.DataFrame(rows)
 
 
-def read_stress_monthly(connection):
-    rows = connection.execute(select(stress_monthly).order_by(
-        stress_monthly.c.district_id, stress_monthly.c.month)).mappings().all()
-    return pd.DataFrame(rows)
-
-
-def read_risk_index(connection):
-    rows = connection.execute(select(risk_index).order_by(
-        risk_index.c.district_id, risk_index.c.as_of_month)).mappings().all()
-    return pd.DataFrame(rows)
-
-
 def read_pipeline_runs(connection):
     rows = connection.execute(select(pipeline_runs).order_by(pipeline_runs.c.run_id)).mappings().all()
     return pd.DataFrame(rows, columns=list(pipeline_runs.c.keys()))
@@ -319,12 +284,12 @@ def read_latest_run(connection):
 
 def read_coverage(connection):
     return dict(connection.execute(text("""
-        SELECT to_char(MIN(month) FILTER (WHERE NOT is_forecast), 'YYYY-MM') AS first_month,
-               to_char(MAX(month) FILTER (WHERE NOT is_forecast), 'YYYY-MM') AS last_month,
-               to_char(MIN(month) FILTER (WHERE is_forecast), 'YYYY-MM') AS first_forecast_month,
-               to_char(MAX(month) FILTER (WHERE is_forecast), 'YYYY-MM') AS last_forecast_month
-        FROM stress_monthly
-    """)).mappings().one())
+        SELECT (SELECT to_char(MIN(month), 'YYYY-MM') FROM groundwater_monthly) AS first_month,
+               (SELECT to_char(MAX(month), 'YYYY-MM') FROM groundwater_monthly) AS last_month,
+               to_char(MIN(month), 'YYYY-MM') AS first_forecast_month,
+               to_char(MAX(month), 'YYYY-MM') AS last_forecast_month
+        FROM forecasts WHERE model = :shown
+    """), {"shown": config.MODEL_SHOWN}).mappings().one())
 
 
 def read_district_list(connection):
@@ -356,12 +321,12 @@ def read_district_monthly(connection, district_id):
                array_agg(g.grace_gap = 1 ORDER BY g.month) AS grace_gap,
                array_agg(g.quality_flag ORDER BY g.month) AS gws_flag,
                array_agg(r.quality_flag ORDER BY g.month) AS rain_flag,
-               array_agg(s.on_floor ORDER BY g.month) AS on_floor
+               array_agg(g.gws_mm - lowest.gws_mm <= :margin ORDER BY g.month) AS on_floor
         FROM groundwater_monthly AS g
         LEFT JOIN rainfall_monthly AS r ON r.district_id = g.district_id AND r.month = g.month
-        LEFT JOIN stress_monthly AS s ON s.district_id = g.district_id AND s.month = g.month AND NOT s.is_forecast
+        CROSS JOIN (SELECT MIN(gws_mm) AS gws_mm FROM groundwater_monthly WHERE district_id = :district_id) AS lowest
         WHERE g.district_id = :district_id
-    """), {"district_id": district_id}).mappings().one()
+    """), {"district_id": district_id, "margin": config.FLOOR_MARGIN_MM}).mappings().one()
     return dict(row) if row["months"] else None
 
 
@@ -373,14 +338,15 @@ def read_district_forecast(connection, district_id, model):
                array_agg(f.lower_mm ORDER BY f.month) AS lower_mm,
                array_agg(f.upper_mm ORDER BY f.month) AS upper_mm,
                array_agg(f.below_floor ORDER BY f.month) AS below_floor,
-               array_agg(s.on_floor ORDER BY f.month) AS on_floor,
+               array_agg(CASE WHEN f.model = :shown THEN f.yhat_mm - lowest.gws_mm <= :margin END
+                         ORDER BY f.month) AS on_floor,
                to_char(MIN(f.trained_until), 'YYYY-MM') AS trained_until,
                MIN(f.run_at) AS run_at
         FROM forecasts AS f
-        LEFT JOIN stress_monthly AS s
-               ON s.district_id = f.district_id AND s.month = f.month AND s.is_forecast AND f.model = :shown
+        CROSS JOIN (SELECT MIN(gws_mm) AS gws_mm FROM groundwater_monthly WHERE district_id = :district_id) AS lowest
         WHERE f.district_id = :district_id AND f.model = :model
-    """), {"district_id": district_id, "model": model, "shown": config.MODEL_SHOWN}).mappings().one()
+    """), {"district_id": district_id, "model": model, "shown": config.MODEL_SHOWN,
+           "margin": config.FLOOR_MARGIN_MM}).mappings().one()
     return dict(row) if row["months"] else None
 
 
@@ -394,8 +360,6 @@ def stored_rows(connection):
         "forecasts": read_forecasts(connection),
         "backtest_results": read_backtest_results(connection),
         "model_accuracy": read_model_accuracy(connection),
-        "stress_monthly": read_stress_monthly(connection),
-        "risk_index": read_risk_index(connection),
     }
 
 
@@ -442,18 +406,11 @@ def database_summary(connection):
         FROM backtest_results AS backtest
         LEFT JOIN groundwater_monthly AS groundwater USING (district_id, month)
     """), {"shown": config.MODEL_SHOWN}).mappings().one()
-    stress_counts = connection.execute(text("""
-        SELECT COUNT(*) AS stress_rows,
-               COUNT(*) FILTER (WHERE is_forecast) AS stress_forecast_rows,
-               COUNT(*) FILTER (WHERE on_floor) AS stress_on_floor_rows,
-               (SELECT COUNT(*) FROM risk_index) AS risk_rows
-        FROM stress_monthly
-    """)).mappings().one()
     indexes = connection.execute(text("""
         SELECT indexname FROM pg_indexes WHERE tablename = ANY(:tables) ORDER BY indexname
     """), {"tables": list(metadata.tables)}).scalars().all()
     return {**shapes, **groundwater, "rainfall_rows": rainfall_rows, **demand_counts, "trend_rows": trend_rows,
-            "evidence_test_rows": evidence_test_rows, **forecasting, **stress_counts, "indexes": list(indexes)}
+            "evidence_test_rows": evidence_test_rows, **forecasting, "indexes": list(indexes)}
 
 
 def load_problems(connection, loaded):
@@ -464,8 +421,6 @@ def load_problems(connection, loaded):
         "districts": district_count, "valid_shapes": district_count, "valid_simplified_shapes": district_count,
         "multipolygons": district_count, "correct_srid": district_count,
         "groundwater_rows": expected_rows, "rainfall_rows": expected_rows, "demand_rows": district_count,
-        "stress_rows": expected_rows + district_count * config.FORECAST_HORIZON_MONTHS,
-        "stress_forecast_rows": district_count * config.FORECAST_HORIZON_MONTHS, "risk_rows": district_count,
     }
     problems = [f"{name}: expected {expected}, found {summary[name]}"
                 for name, expected in expected_counts.items() if summary[name] != expected]
@@ -505,20 +460,15 @@ def load_database(database_url=None, districts_geojson=config.DISTRICTS_GEOJSON,
     demand_rows = clean.build_demand_rows(demand_csv)
     trend_rows = analysis.build_trend_rows(groundwater, rainfall)
     evidence_rows = analysis.build_evidence_rows(trend_rows, demand_rows, analysis.district_latitudes(district_rows))
-    forecast_rows = clean.build_forecast_rows(forecast_csv, forecast_run_file)
-    risk_rows = risk.build_risk_rows(trend_rows, analysis.rainfall_deficit_rows(rainfall), demand_rows,
-                                     groundwater["month"].max())
     loaded = {
         "groundwater_monthly": groundwater,
         "rainfall_monthly": rainfall,
         "demand": demand_rows,
         "trends": trend_rows,
         "evidence_tests": evidence_rows,
-        "forecasts": forecast_rows,
+        "forecasts": clean.build_forecast_rows(forecast_csv, forecast_run_file),
         "backtest_results": clean.build_backtest_rows(backtest_csv),
         "model_accuracy": clean.build_accuracy_rows(accuracy_csv),
-        "stress_monthly": stress.build_stress_rows(groundwater, forecast_rows),
-        "risk_index": risk_rows,
     }
 
     create_database_if_missing(database_url)

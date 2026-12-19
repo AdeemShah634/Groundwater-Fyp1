@@ -5,7 +5,7 @@ import sys
 import time
 from datetime import datetime, timezone
 
-from core import analysis, clean, config, db, evaluate, model_choice, risk_index, stress
+from core import analysis, clean, config, db, evaluate, model_choice
 
 logger = logging.getLogger(__name__)
 
@@ -35,18 +35,9 @@ def step_reliable_horizon():
     return f"H = {model_choice.write_horizon_report()} months"
 
 
-def step_stress():
-    stress.run_stress()
-
-
-def step_risk():
-    risk_index.run_risk_index()
-
-
 def step_database(started_at, notes, database_url):
     summary = db.load_database(database_url, run={"started_at": started_at, "notes": notes})
-    return (f"{summary['groundwater_rows']:,} groundwater rows, {summary['forecast_rows']:,} forecast rows, "
-            f"{summary['stress_rows']:,} stress rows, {summary['risk_rows']} risk rows")
+    return f"{summary['groundwater_rows']:,} groundwater rows, {summary['forecast_rows']:,} forecast rows"
 
 
 def pipeline_steps(fresh, started_at, finished, database_url):
@@ -56,8 +47,6 @@ def pipeline_steps(fresh, started_at, finished, database_url):
         ("Trends and evidence test (Part 4)", step_trends),
         ("Forecasts and backtest (Part 5)", lambda: step_forecasts(fresh)),
         ("Reliable horizon H (step S3)", step_reliable_horizon),
-        ("Stress levels (Part 6)", step_stress),
-        ("Risk index (Part 6)", step_risk),
         ("Rebuild the database and record the run (Part 2)",
          lambda: step_database(started_at, run_notes(fresh, finished), database_url)),
     ]

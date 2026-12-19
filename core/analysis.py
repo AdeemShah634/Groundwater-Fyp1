@@ -101,6 +101,14 @@ def groundwater_checks(groundwater):
                          "slope_without_gap_months": gap_free["sen_slope_mm_per_year"]})
 
 
+def lowest_values(groundwater):
+    return groundwater.groupby("district_id")["gws_mm"].min()
+
+
+def on_floor(values, district_ids, lowest):
+    return values - district_ids.map(lowest) <= config.FLOOR_MARGIN_MM
+
+
 def start_month_counts(groundwater, trends):
     matrix = monthly_matrix(groundwater, "gws_mm")
     slopes = trends[trends["variable"] == config.VARIABLE_GROUNDWATER].set_index("district_id")
@@ -432,7 +440,7 @@ def build_report(trends, checks, deficit, evidence, facts, groundwater_lines, ra
         "only, so it leaves out the newest part-year. The exact count depends a little on which month is taken as the "
         f"start of the year: across the {config.MONTHS_PER_YEAR} possible starts, the data give "
         f"{facts['start_month_falls']} falls and {facts['start_month_rises']} rises. The slope column is the same for "
-        "both tests. The risk index in Part 6 uses the slope, not the p-value.",
+        "both tests.",
         "",
         "## Rainfall trends",
         "",

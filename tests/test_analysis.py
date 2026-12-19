@@ -230,6 +230,19 @@ def test_gap_free_slope_ignores_the_gap_months():
     assert row["slope_without_gap_months"] == pytest.approx(1.0)
 
 
+def test_on_floor_means_within_the_margin_of_the_lowest_real_value_or_under_it():
+    assert config.FLOOR_MARGIN_MM == 0.5
+    values = pd.Series([100.0, 100.5, 100.51, 99.0])
+    flags = analysis.on_floor(values, pd.Series([1, 1, 1, 1]), pd.Series({1: 100.0}))
+    assert flags.tolist() == [True, True, False, True]
+
+
+def test_the_lowest_value_is_taken_per_district():
+    groundwater = pd.concat([monthly_table([5.0, 3.0, 9.0], district_id=1),
+                             monthly_table([7.0, 8.0, 6.0], district_id=2)])
+    assert analysis.lowest_values(groundwater).to_dict() == {1: 3.0, 2: 6.0}
+
+
 @pytest.mark.parametrize("totals, expected", [
     ([10, 30, 40, 20], 37.5),
     ([30, 40, 20, 10], 12.5),

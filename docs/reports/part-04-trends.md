@@ -66,7 +66,7 @@ Sen's slope and the Seasonal Mann-Kendall test, plain and corrected, using all m
 
 † Map and PBS areas differ by more than 20%. Such districts are marked, and their per-km² figures are approximate.
 
-The plain test treats the 12 calendar months as separate pieces of evidence, but groundwater storage changes slowly, so neighbouring months are nearly the same measurement. The corrected test (the library's correlated seasonal test, following Hirsch and Slack) allows for this, so the labels come from it. It uses whole years only, so it leaves out the newest part-year. The exact count depends a little on which month is taken as the start of the year: across the 12 possible starts, the data give 10 to 12 falls and 0 to 1 rises. The slope column is the same for both tests. The risk index in Part 6 uses the slope, not the p-value.
+The plain test treats the 12 calendar months as separate pieces of evidence, but groundwater storage changes slowly, so neighbouring months are nearly the same measurement. The corrected test (the library's correlated seasonal test, following Hirsch and Slack) allows for this, so the labels come from it. It uses whole years only, so it leaves out the newest part-year. The exact count depends a little on which month is taken as the start of the year: across the 12 possible starts, the data give 10 to 12 falls and 0 to 1 rises. The slope column is the same for both tests.
 
 ## Rainfall trends
 

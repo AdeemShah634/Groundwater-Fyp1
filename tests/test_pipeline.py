@@ -80,18 +80,18 @@ def test_database_step_records_the_run_with_the_notes(monkeypatch):
 
     def fake_load(database_url=None, run=None):
         seen.update(run)
-        return {"groundwater_rows": 9800, "forecast_rows": 6300, "stress_rows": 11900, "risk_rows": 35}
+        return {"groundwater_rows": 9800, "forecast_rows": 6300}
 
     monkeypatch.setattr(db, "load_database", fake_load)
     note = run_pipeline.step_database("start time", "the notes", None)
     assert seen == {"started_at": "start time", "notes": "the notes"}
-    assert note == "9,800 groundwater rows, 6,300 forecast rows, 11,900 stress rows, 35 risk rows"
+    assert note == "9,800 groundwater rows, 6,300 forecast rows"
 
 
 def test_the_real_steps_come_in_the_expected_order():
     steps = run_pipeline.pipeline_steps(fresh=False, started_at=None, finished=[], database_url=None)
     parts = [re.search(r"\((Part \d+|step S\d+)\)$", description).group(1) for description, _ in steps]
-    assert parts == ["Part 1", "Part 3", "Part 4", "Part 5", "step S3", "Part 6", "Part 6", "Part 2"]
+    assert parts == ["Part 1", "Part 3", "Part 4", "Part 5", "step S3", "Part 2"]
 
 
 def test_run_notes_list_each_step_time():

@@ -1,18 +1,10 @@
-import math
 from pathlib import Path
 
 import pandas as pd
-import shapely
 from matplotlib.backends.backend_agg import FigureCanvasAgg
-from matplotlib.cm import ScalarMappable
-from matplotlib.colors import LinearSegmentedColormap, Normalize, to_rgb
 from matplotlib.figure import Figure
-from matplotlib.lines import Line2D
-from matplotlib.patches import Patch, PathPatch
-from matplotlib.path import Path as MatplotlibPath
 from matplotlib.ticker import FuncFormatter
 from matplotlib.transforms import Bbox
-from shapely import wkt
 
 from core import config
 
@@ -154,148 +146,6 @@ def forecast_example(actual, test_forecast, final_forecast, model, title, subtit
     axes.set_ylim(low - (high - low) * 0.06, high + (high - low) * 0.22)
     label_axes(axes, "Month", "Groundwater storage (mm of stored water)")
     axes.legend(frameon=False, fontsize=8.5, labelcolor=config.CHART_TEXT_SECONDARY, loc="upper left", ncols=2)
-    add_titles(figure, axes, title, subtitle, note)
-    return figure
-
-
-def district_shapes(district_rows):
-    return {row["district_id"]: wkt.loads(row["geometry_wkt"]) for row in district_rows}
-
-
-def label_positions(shapes, labels):
-    points = {district_id: shapes[district_id].representative_point() for district_id in labels}
-    return pd.DataFrame({"district": list(labels.values()), "x": [point.x for point in points.values()],
-                         "y": [point.y for point in points.values()]})
-
-
-def shape_path(shape):
-    vertices, codes = [], []
-    for polygon in shapely.get_parts(shape):
-        for ring in (polygon.exterior, *polygon.interiors):
-            points = list(ring.coords)
-            vertices += points
-            codes += [MatplotlibPath.MOVETO] + [MatplotlibPath.LINETO] * (len(points) - 2) + [MatplotlibPath.CLOSEPOLY]
-    return MatplotlibPath(vertices, codes)
-
-
-def contrast(first, second):
-    def luminance(colour):
-        channels = [value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4 for value in to_rgb(colour)]
-        return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
-
-    lighter, darker = sorted((luminance(first), luminance(second)), reverse=True)
-    return (lighter + 0.05) / (darker + 0.05)
-
-
-def ink_on(fill):
-    return max((config.CHART_TEXT, config.CHART_SURFACE), key=lambda ink: contrast(fill, ink))
-
-
-def new_map_figure(size):
-    figure = Figure(figsize=size, layout="constrained", facecolor=config.CHART_SURFACE)
-    return figure, figure.subplots()
-
-
-def frame_map(axes, shapes):
-    style_axes(axes)
-    axes.grid(False)
-    province = shapely.union_all(list(shapes.values()))
-    west, south, east, north = province.bounds
-    axes.set_xlim(west - config.MAP_MARGIN_DEGREES, east + config.MAP_MARGIN_DEGREES)
-    axes.set_ylim(south - config.MAP_MARGIN_DEGREES, north + config.MAP_MARGIN_DEGREES)
-    axes.set_aspect(1 / math.cos(math.radians((south + north) / 2)))
-    axes.add_patch(PathPatch(shape_path(province), facecolor="none", edgecolor=config.CHART_TEXT_SECONDARY,
-                             linewidth=0.8, zorder=3))
-
-
-def draw_stress(axes, shapes, levels, on_floor, marker_size):
-    for district_id, shape in shapes.items():
-        fill = config.STRESS_COLOURS[levels[district_id]]
-        axes.add_patch(PathPatch(shape_path(shape), facecolor=fill, edgecolor=config.CHART_SURFACE, linewidth=0.6,
-                                 hatch=config.STRESS_HATCHES[levels[district_id]], hatchcolor=ink_on(fill), zorder=2))
-    points = [shapes[district_id].representative_point() for district_id in on_floor]
-    axes.scatter([point.x for point in points], [point.y for point in points], s=marker_size,
-                 marker=config.FLOOR_MARKER, c=config.CHART_TEXT, edgecolors=config.CHART_SURFACE, linewidths=1,
-                 zorder=4)
-
-
-def stress_legend(level_labels, floor_label):
-    handles = [Patch(facecolor=config.STRESS_COLOURS[level], edgecolor=config.CHART_SURFACE,
-                     hatch=config.STRESS_HATCHES[level], hatchcolor=ink_on(config.STRESS_COLOURS[level]),
-                     label=label) for level, label in level_labels.items()]
-    handles.append(Line2D([], [], linestyle="none", marker=config.FLOOR_MARKER, markersize=8,
-                          markerfacecolor=config.CHART_TEXT, markeredgecolor=config.CHART_SURFACE, label=floor_label))
-    return handles
-
-
-def stress_map(shapes, levels, on_floor, named, title, subtitle, note, level_labels, floor_label):
-    figure, axes = new_map_figure(config.MAP_SIZE_INCHES)
-    frame_map(axes, shapes)
-    draw_stress(axes, shapes, levels, on_floor, marker_size=48)
-    label_axes(axes, "Longitude (degrees east)", "Latitude (degrees north)")
-    axes.legend(handles=stress_legend(level_labels, floor_label), loc="upper left", frameon=False, fontsize=8.5,
-                labelcolor=config.CHART_TEXT_SECONDARY)
-    add_titles(figure, axes, title, subtitle, note)
-    name_points(figure, axes, named, named, "x", "y")
-    return figure
-
-
-def stress_map_grid(shapes, panels, title, note, level_labels, floor_label):
-    figure = Figure(figsize=config.MAP_GRID_SIZE_INCHES, layout="constrained", facecolor=config.CHART_SURFACE)
-    header, body = figure.subfigures(2, 1, height_ratios=(1, 9))
-    grid = body.subplots(2, 3, sharex=True, sharey=True)
-    for axes, (panel_title, levels, on_floor) in zip(grid.flat, panels):
-        frame_map(axes, shapes)
-        draw_stress(axes, shapes, levels, on_floor, marker_size=22)
-        axes.set_title(panel_title, loc="left", fontsize=10, color=config.CHART_TEXT)
-    for axes in grid[:, 0]:
-        axes.set_ylabel("Latitude (degrees north)", color=config.CHART_TEXT_SECONDARY, fontsize=9)
-    for axes in grid[-1, :]:
-        axes.set_xlabel("Longitude (degrees east)", color=config.CHART_TEXT_SECONDARY, fontsize=9)
-    header.suptitle(title, x=0.01, ha="left", fontsize=13, fontweight="bold", color=config.CHART_TEXT)
-    header.legend(handles=stress_legend(level_labels, floor_label), loc="lower center", ncols=3, frameon=False,
-                  fontsize=8.5, labelcolor=config.CHART_TEXT_SECONDARY)
-    body.supxlabel(f"{config.SOURCE_LINE}. {note}", x=0.01, ha="left", fontsize=7.5,
-                   color=config.CHART_TEXT_SECONDARY)
-    return figure
-
-
-def risk_map(shapes, scores, named, title, subtitle, note, scale_label):
-    colour_scale = LinearSegmentedColormap.from_list("risk", config.RISK_MAP_RAMP)
-    figure, axes = new_map_figure(config.MAP_SIZE_INCHES)
-    frame_map(axes, shapes)
-    for district_id, shape in shapes.items():
-        axes.add_patch(PathPatch(shape_path(shape), facecolor=colour_scale(scores[district_id] / 100),
-                                 edgecolor=config.CHART_SURFACE, linewidth=0.6, zorder=2))
-    scale = figure.colorbar(ScalarMappable(norm=Normalize(0, 100), cmap=colour_scale), ax=axes, shrink=0.7, pad=0.02)
-    scale.set_label(scale_label, color=config.CHART_TEXT_SECONDARY, fontsize=9)
-    scale.outline.set_visible(False)
-    scale.ax.tick_params(colors=config.CHART_TEXT_SECONDARY, labelsize=8.5, length=0)
-    label_axes(axes, "Longitude (degrees east)", "Latitude (degrees north)")
-    add_titles(figure, axes, title, subtitle, note)
-    name_points(figure, axes, named, named, "x", "y")
-    return figure
-
-
-def ranking_bars(table, title, subtitle, note):
-    figure = Figure(figsize=config.RANKING_CHART_SIZE_INCHES, layout="constrained", facecolor=config.CHART_SURFACE)
-    axes = figure.subplots()
-    style_axes(axes)
-    axes.grid(False, axis="y")
-    positions = list(range(len(table)))[::-1]
-    left = pd.Series(0.0, index=table.index)
-    for component in config.RISK_COMPONENTS:
-        axes.barh(positions, table[component], left=left, height=0.72, color=config.RISK_COMPONENT_COLOURS[component],
-                  edgecolor=config.CHART_SURFACE, linewidth=1, label=config.RISK_COMPONENT_LABELS[component], zorder=3)
-        left = left + table[component]
-    for position, total in zip(positions, left):
-        axes.annotate(f"{total:.1f}", (total, position), xytext=(4, 0), textcoords="offset points", va="center",
-                      fontsize=8, color=config.CHART_TEXT)
-    axes.set_yticks(positions, table["label"], fontsize=8.5, color=config.CHART_TEXT)
-    axes.set_xlim(0, 100)
-    axes.set_ylim(-0.6, len(table) - 0.4)
-    label_axes(axes, "Composite risk score (0 to 100; higher means more urgent)", "District, most urgent first")
-    axes.legend(frameon=False, fontsize=8.5, labelcolor=config.CHART_TEXT_SECONDARY, loc="lower right")
     add_titles(figure, axes, title, subtitle, note)
     return figure
 

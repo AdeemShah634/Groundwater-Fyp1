@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.engine import make_url
 
 from api.main import create_app
-from core import clean, config, dataset, db, model_choice
+from core import analysis, clean, config, dataset, db, model_choice
 
 DISTRICTS = len(config.DISTRICT_NAMES)
 REAL_MONTHS = len(clean.expected_months())
@@ -97,14 +97,15 @@ def test_monthly_series_gives_one_districts_stored_values_in_month_order(client,
     series = client.get(f"/api/districts/{EXAMPLE_ID}/monthly").json()
     groundwater = stored["groundwater_monthly"].query("district_id == @EXAMPLE_ID")
     rainfall = stored["rainfall_monthly"].query("district_id == @EXAMPLE_ID")
-    stress = stored["stress_monthly"].query("district_id == @EXAMPLE_ID and not is_forecast")
     assert series["months"] == [month.strftime("%Y-%m") for month in groundwater["month"]]
     assert len(series["months"]) == REAL_MONTHS
     assert series["gws_mm"] == groundwater["gws_mm"].tolist()
     assert series["rain_mm"] == rainfall["rain_mm"].tolist()
     assert series["grace_gap"] == (groundwater["grace_gap"] == 1).tolist()
     assert series["gws_flag"] == groundwater["quality_flag"].tolist()
-    assert series["on_floor"] == stress["on_floor"].tolist()
+    lowest = analysis.lowest_values(stored["groundwater_monthly"])
+    assert series["on_floor"] == analysis.on_floor(groundwater["gws_mm"], groundwater["district_id"],
+                                                   lowest).tolist()
 
 
 def test_forecast_shows_the_model_shown_by_default(client, stored):
@@ -119,7 +120,9 @@ def test_forecast_shows_the_model_shown_by_default(client, stored):
     assert forecast["below_floor"] == expected["below_floor"].tolist()
     assert all(low <= middle <= high for low, middle, high in
                zip(forecast["lower_mm"], forecast["yhat_mm"], forecast["upper_mm"]))
-    assert None not in forecast["on_floor"]
+    lowest = analysis.lowest_values(stored["groundwater_monthly"])
+    assert forecast["on_floor"] == analysis.on_floor(expected["yhat_mm"], expected["district_id"],
+                                                     lowest).tolist()
 
 
 @pytest.mark.parametrize("model", [model for model in config.FORECAST_MODELS if model != config.MODEL_SHOWN])
