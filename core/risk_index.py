@@ -122,8 +122,9 @@ def extraction_wording(evidence):
         return ("Where a fast fall comes with a high extraction score, the pattern is consistent with over-extraction. "
                 "The index cannot show what lies behind a fall.")
     return ('Part 4\'s evidence test did not meet the project\'s rule for the words "consistent with over-extraction" '
-            "(CLAUDE.md section 3), so this report does not use them. A high extraction score means more tubewells "
-            "and people per km², not proof that pumping is behind a fall.")
+            "(a significant link between more tubewells and faster falls, and no significant link with whole-year "
+            "rainfall), so this report does not use them. A high extraction score means more tubewells and people per "
+            "km², not proof that pumping is behind a fall.")
 
 
 def build_report(risk_rows, inputs, deficit, evidence):
@@ -167,7 +168,7 @@ def build_report(risk_rows, inputs, deficit, evidence):
         f"| {labels[config.RISK_EXTRACTION]} | Mean of the percent ranks of tubewells per 100 km² (PBS 2024) and "
         "people per km² (PBS 2023) | Higher | Part 3 |",
         "",
-        f"The composite score is the average of the three with equal weights, as CLAUDE.md sets out. Rank 1 is the "
+        f"The composite score is the average of the three, with equal weights. Rank 1 is the "
         f"most urgent, and tied districts share the better rank. Composite scores are rounded to "
         f"{config.RISK_SCORE_DECIMALS} decimal places before ranking: districts that are equal on paper can differ in "
         "the computer's last digit, which would otherwise split their tie by chance.",

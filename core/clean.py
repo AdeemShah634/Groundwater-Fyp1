@@ -332,8 +332,8 @@ def completeness_lines(version):
                 f"pentads is flagged `{config.FLAG_INCOMPLETE}`, and the pipeline stops on it."]
     return [f"`{config.FLAG_UNVERIFIED}` means the row cannot be proven complete, not that it is wrong. The v2 files "
             f"have no `days_in_data` or `pentads_in_data` columns, so the newest month ({config.LAST_MONTH}) is "
-            "marked. Older months have the same missing columns, but CLAUDE.md records incomplete months as usually "
-            "only the newest one, so they are marked `ok`."]
+            "marked. Older months have the same missing columns, but an incomplete month is usually only the newest "
+            "one, so they are marked `ok`."]
 
 
 def method_line(version):
@@ -397,7 +397,7 @@ def build_report(combined, version, file_count, boundaries, demand):
         f"`grace_gap` = 1 for {config.GRACE_GAP_FIRST_MONTH} to {config.GRACE_GAP_LAST_MONTH}: {gap_months} months "
         f"across {combined['district_id'].nunique()} districts, {gap_rows:,} rows.",
         "",
-        "CLAUDE.md asks for these months to be confirmed from NASA's GLDAS-2.2 documentation. The GLDAS-2 README was "
+        "The project's rule is to confirm these months from NASA's GLDAS-2.2 documentation. The GLDAS-2 README was "
         "read and does not name them. The months come from a review co-written by Matthew Rodell, which describes "
         '"an 11-month gap from July 2017 to May 2018 between GRACE and GRACE Follow-On" (see Sources). That the '
         "values in these months come from the model alone is an inference: neither mission was supplying data to "

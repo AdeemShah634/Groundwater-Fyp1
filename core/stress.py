@@ -251,7 +251,8 @@ def build_report(stress_rows, rated, below_floor_rows):
         "",
         "## Colours",
         "",
-        "The four colours are fixed by CLAUDE.md. A colour-blindness check (16 November 2026, with the chart "
+        "The four colours are fixed for the project: brown for Severe, red for Critical, yellow for Moderate and green "
+        "for Stable. A colour-blindness check (16 November 2026, with the chart "
         "validator used in Part 5) found Severe's brown and Critical's red hard to tell apart for red-blind readers, "
         "and close even with full colour vision; Critical against Stable is borderline, and yellow is faint on white. "
         "The colours were not changed. On the maps, Critical districts also carry diagonal lines and Severe districts "

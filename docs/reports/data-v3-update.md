@@ -26,7 +26,7 @@ and the dashboard still show the v2 data.
 Earth Engine's newest images when the update ran: daily groundwater 2026-09-30, rainfall pentad 2026-09-26, so
 September 2026 is the newest month that is whole in both datasets.
 
-## 2. The checks (CLAUDE.md section 9: stop if any fails)
+## 2. The checks (the update stops if any of them fails)
 
 | Check | Result |
 |---|---|
@@ -155,7 +155,8 @@ September 2026, so they include this year's monsoon (largest change of a distric
 score moved by at most 8.8 points and the extraction score not at all (the PBS figures are unchanged). The method is
 the same; the newest data changed. Four districts now tie for the highest rainfall deficit (Jaffarabad, Kohlu, Lasbela
 and Panjgur: their latest 12 months sit at the 15.2nd percentile of their own 23 years, about the fourth-driest), so
-they share the score 95.6 instead of one district scoring 100, as CLAUDE.md's rule for ties says.
+they share the score 95.6 instead of one district scoring 100, as the project's rule for ties says: equal values get
+equal scores.
 
 ## 6. Tests changed, and why
 
@@ -193,7 +194,7 @@ failures, all tests that pinned v2 facts; each was fixed as listed above, never 
   processed files, reports and figures that the pipeline remade, the code that names the script, the tests above,
   and the documents.
 
-## 8. Proposed removal (CLAUDE.md section 8) — needs the owner's "ok"
+## 8. Proposed removal — needs the owner's "ok", because nothing is deleted without it
 
 | Item | Where | Why it is dead | Evidence |
 |---|---|---|---|

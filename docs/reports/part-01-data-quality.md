@@ -34,7 +34,7 @@ The v3 files count what went into each month, so completeness is proven: a month
 
 `grace_gap` = 1 for 2017-07 to 2018-05: 11 months across 35 districts, 385 rows.
 
-CLAUDE.md asks for these months to be confirmed from NASA's GLDAS-2.2 documentation. The GLDAS-2 README was read and does not name them. The months come from a review co-written by Matthew Rodell, which describes "an 11-month gap from July 2017 to May 2018 between GRACE and GRACE Follow-On" (see Sources). That the values in these months come from the model alone is an inference: neither mission was supplying data to assimilate. The README does not state it directly.
+The project's rule is to confirm these months from NASA's GLDAS-2.2 documentation. The GLDAS-2 README was read and does not name them. The months come from a review co-written by Matthew Rodell, which describes "an 11-month gap from July 2017 to May 2018 between GRACE and GRACE Follow-On" (see Sources). That the values in these months come from the model alone is an inference: neither mission was supplying data to assimilate. The README does not state it directly.
 
 ## Largest month-to-month groundwater changes
 

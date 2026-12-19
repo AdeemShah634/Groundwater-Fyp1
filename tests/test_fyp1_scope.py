@@ -44,6 +44,14 @@ def test_the_website_has_no_interactive_map_library():
         assert "leaflet" not in path.read_text(encoding="utf-8").lower(), path.name
 
 
+def test_no_code_or_report_names_a_rules_file_that_is_not_in_the_repository():
+    folders = [config.PROJECT_ROOT / folder for folder in ("api", "core", "scripts", "web/src", "docs/reports")]
+    paths = [config.PROJECT_ROOT / "README.md", *(path for folder in folders for path in folder.rglob("*")
+                                                   if path.suffix in {".py", ".js", ".jsx", ".md"})]
+    assert len(paths) > 20
+    assert not [path.name for path in paths if "CLAUDE.md" in path.read_text(encoding="utf-8")]
+
+
 def test_the_long_term_outlook_is_not_here():
     assert not (config.PROJECT_ROOT / "core" / "outlook.py").exists()
     assert not [name for name in vars(config) if "OUTLOOK" in name or name.startswith("MAP_FORECAST")]

@@ -204,9 +204,10 @@ def evidence_conclusion(evidence):
         return ("Districts with more tubewells tend to be losing groundwater more slowly, not faster, so this test "
                 "gives no support for extraction as an explanation.")
     return ("Districts with more tubewells tend to be losing groundwater faster, but whole-year rainfall shows a "
-            "matching pattern as well. The project's rule (CLAUDE.md section 3) therefore does not allow this result "
-            "to be presented as evidence of extraction alone. Both links are reported, and this test cannot single "
-            "out either.")
+            "matching pattern as well. The project's rule allows the words \"consistent with over-extraction\" only "
+            "when the tubewell link is significant and whole-year rainfall shows no significant link, so this result "
+            "cannot be presented as evidence of extraction alone. Both links are reported, and this test cannot "
+            "single out either.")
 
 
 def geography_conclusion(evidence):
@@ -421,7 +422,8 @@ def build_report(trends, checks, deficit, evidence, facts, groundwater_lines, ra
         "|---|---:|---:|---:|---|---:|",
         *groundwater_table(trends, checks),
         "",
-        "† Map and PBS areas differ by more than 20% (CLAUDE.md section 3).",
+        "† Map and PBS areas differ by more than 20%. Such districts are marked, and their per-km² figures are "
+        "approximate.",
         "",
         "The plain test treats the 12 calendar months as separate pieces of evidence, but groundwater storage changes "
         "slowly, so neighbouring months are nearly the same measurement. The corrected test (the library's correlated "
@@ -493,8 +495,8 @@ def build_report(trends, checks, deficit, evidence, facts, groundwater_lines, ra
         "",
         "## Geography check",
         "",
-        "This check goes beyond the three tests in CLAUDE.md. It asks whether districts' north-south position could "
-        "account for test 1.",
+        "This check goes beyond the three planned tests (tubewells, population and rainfall). It asks whether "
+        "districts' north-south position could account for test 1.",
         "",
         "| Check | rho | p-value | Districts | Result |",
         "|---|---:|---:|---:|---|",
@@ -526,12 +528,13 @@ def build_report(trends, checks, deficit, evidence, facts, groundwater_lines, ra
         f"- **Districts are not independent.** The typical correlation between two districts' groundwater series is "
         f"{facts['median_district_correlation']:.2f}. The p-values in the evidence test assume independent districts, "
         "so they are likely to look stronger than they should.",
-        "- **The plain trend test is overconfident,** as the corrected p-values above show, so the labels come from the "
-        "corrected test. The `trends` table stores both p-values.",
+        "- **The plain trend test is overconfident,** as the corrected p-values above show, so the labels come from "
+        "the corrected test. The `trends` table stores both p-values.",
         "- **Demand data are snapshots** (population 2023, tubewells 2024) compared with trends from 2003 onward. They "
         "cannot show when tubewells were added.",
         "- **Shared and estimated figures.** Lehri and Sibi share one PBS figure, and Sohbatpur's tubewell figure is "
-        "an estimate. All 35 districts are included, as CLAUDE.md asks.",
+        "an estimate. All 35 districts are included: no district is left out because of its figures, which are "
+        "marked instead.",
         newest_month_line(facts),
         "- **GRACE gaps.** Months between the two missions are included; the table shows their effect. Shorter missing "
         "months during 2011-2017 are not marked in the data.",
