@@ -364,9 +364,12 @@ def test_the_short_summary_lines_carry_the_api_numbers(open_page, site):
     expect(summary).to_contain_text(
         f"in all {reporting['districts']} districts from {len(choosing['cutoffs']) + len(reporting['cutoffs'])} "
         "test dates")
-    expect(summary).to_contain_text(f"the error was {years_ahead[0]['median_rmse_mm']:.1f} mm in year 1 and "
-                                    f"{years_ahead[1]['median_rmse_mm']:.1f} mm in year 2")
-    expect(summary).to_contain_text(f"in {min(coverage):.0f}% to {max(coverage):.0f}% of months")
+    expect(summary).to_contain_text(
+        f"{shown['label']} predictions are more accurate for the near future and become less certain over time. The "
+        f"typical prediction error was {years_ahead[0]['median_rmse_mm']:.1f} mm in the first year and "
+        f"{years_ahead[1]['median_rmse_mm']:.1f} mm in the second year. {shown['label']}'s "
+        f"{round(meta['interval_width'] * 100)}% prediction range included the actual groundwater values in "
+        f"{min(coverage):.0f}% to {max(coverage):.0f}% of cases, depending on the year ahead.")
     expect(page.get_by_text(f"Two test periods: {years(choosing)} to set up the models, and {years(reporting)} to "
                             "measure their accuracy.")).to_be_visible()
     callout = page.locator(".callout")

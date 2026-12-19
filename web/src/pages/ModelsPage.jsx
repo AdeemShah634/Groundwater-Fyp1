@@ -83,10 +83,11 @@ export default function ModelsPage({ meta, districts, districtId, onDistrict }) 
           <li>
             <p>
               <strong>Forecast accuracy.</strong>
-              Forecasts are most accurate in the near term and less certain further ahead. In a typical district, the
-              error was {mm(firstYear.median_rmse_mm)} in year 1 and {mm(secondYear.median_rmse_mm)} in year 2. The
-              actual value fell inside {shown.label}'s {band} in {Math.min(...coverage).toFixed(0)}% to{" "}
-              {Math.max(...coverage).toFixed(0)}% of months, depending on the year ahead.
+              {shown.label} predictions are more accurate for the near future and become less certain over time. The
+              typical prediction error was {mm(firstYear.median_rmse_mm)} in the first year and{" "}
+              {mm(secondYear.median_rmse_mm)} in the second year. {shown.label}'s {percent}% prediction range included
+              the actual groundwater values in {Math.min(...coverage).toFixed(0)}% to{" "}
+              {Math.max(...coverage).toFixed(0)}% of cases, depending on the year ahead.
             </p>
           </li>
         </ol>
