@@ -20,7 +20,8 @@ TABLE_COLUMNS = ["District", "{month} (mm)", "Against long-term average (mm)", "
                  "Tubewells"]
 FOOTER = "Source: NASA GLDAS-2.2 GRACE-DA, CHIRPS, PBS, FAO GAUL 2024."
 GROUNDWATER_SOURCE = re.compile(r"Source: NASA GLDAS-2\.2 GRACE-DA\.$")
-TREND_WORDS = config.TREND_WORDS
+TREND_NOTE = ("(weak) means the change is small compared with the district's normal ups and downs, so the trend "
+              "test cannot confirm it.")
 P_VALUE = re.compile(r"\bp\s*[<>=≤≥]|\bp[\s-]?values?\b", re.IGNORECASE)
 REMOVED_TEXT = re.compile(
     r"Below means|7 newest|overconfident|corrected test|single snapshots|GRACE-FO|on the floor|more than 20%"
@@ -60,6 +61,14 @@ def month_label(month):
 def signed(value, digits):
     text = f"{abs(value):.{digits}f}"
     return text if float(text) == 0 else ("−" if value < 0 else "+") + text
+
+
+def trend_word(trend):
+    slope = trend["sen_slope_mm_per_year"]
+    if float(f"{abs(slope):.2f}") == 0:
+        return "Neutral"
+    word = "Falling" if slope < 0 else "Rising"
+    return word if trend["corrected_p_value"] < 0.05 else f"{word} (weak)"
 
 
 def every_text_shown(page):
@@ -245,14 +254,13 @@ def test_the_district_table_has_the_six_columns_and_the_api_values_in_all_35_row
     assert len(rows) == len(districts) == 35
     for cells, row in zip(rows, districts):
         slope = row["trend"]["sen_slope_mm_per_year"]
-        corrected = row["trend"]["corrected_p_value"] < 0.05
-        word = "No clear trend" if not corrected else "Falling" if slope < 0 else "Rising"
-        assert word == TREND_WORDS[row["trend"]["corrected_trend"]]
+        word = trend_word(row["trend"])
         estimated = " (estimated)" if row["demand"]["tubewells_estimated"] else ""
         assert cells[0] == row["name"]
         assert cells[1:] == [f"{row['latest_mm']:.1f}", signed(row["difference_mm"], 1), f"{signed(slope, 2)} {word}",
                              f"{row['demand']['population_2023']:,}",
                              f"{row['demand']['tubewells_total']:,}{estimated}"], row["name"]
+    expect(page.locator("section.card", has=table).locator("p.note")).to_have_text(TREND_NOTE)
 
 
 def test_the_data_quality_card_shows_its_four_facts_without_a_note(open_page, site):
@@ -285,12 +293,9 @@ def test_the_demand_card_shows_population_and_tubewells_only(open_page, site, na
     expect(card).not_to_contain_text(re.compile("people per km²|per 100 km²|owned|ownership", re.IGNORECASE))
 
 
-def test_the_card_and_the_charts_legend_show_the_trend_label_of_the_corrected_test(open_page, site):
+def test_the_card_and_the_charts_legend_show_the_trend_word_of_each_kind(open_page, site):
     districts = api(site, "/api/dataset")["districts"]
-    examples = list({row["trend"]["corrected_trend"]: row for row in districts}.values())
-    examples += [row for row in districts if row["trend"]["trend"] != row["trend"]["corrected_trend"]][:1]
-    for row in examples:
-        word = TREND_WORDS[row["trend"]["corrected_trend"]]
+    for word, row in {trend_word(row["trend"]): row for row in districts}.items():
         page = open_page(f"#/dataset?district={row['district_id']}", DATASET_TITLE)
         expect(page.locator(".explorer-charts canvas")).to_have_count(2)
         slope = signed(row["trend"]["sen_slope_mm_per_year"], 2)

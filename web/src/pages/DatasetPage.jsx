@@ -233,6 +233,10 @@ function DistrictTable({ data, chosenId, onDistrict }) {
         </table>
         {rows.length === 0 && <p className="empty">No district matches “{query}”.</p>}
       </div>
+      <p className="note">
+        (weak) means the change is small compared with the district's normal ups and downs, so the trend test cannot
+        confirm it.
+      </p>
     </section>
   );
 }

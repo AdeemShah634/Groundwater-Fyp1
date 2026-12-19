@@ -316,7 +316,7 @@ def groundwater_summary(trends, checks, groundwater, facts):
     largest_gap_change = (rows["sen_slope_mm_per_year"] - rows["slope_without_gap_months"]).abs().max()
     words = config.TREND_WORDS
     return [
-        f"- **Groundwater trend labels (corrected test, as on the dashboard):** {labels['decreasing']} districts are "
+        f"- **Groundwater trend labels (corrected test):** {labels['decreasing']} districts are "
         f"labelled {words['decreasing']}, {labels['increasing']} {words['increasing']} and {labels['no trend']} "
         f"{words['no trend']}.",
         f"- **Plain Seasonal Mann-Kendall test, for comparison:** {plain['decreasing']} significant falls, "
@@ -405,7 +405,8 @@ def build_report(trends, checks, deficit, evidence, facts, groundwater_lines, ra
         "version compares each calendar month only with the same month in other years.",
         f"- **Trend label:** {config.TREND_WORDS['decreasing']} or {config.TREND_WORDS['increasing']} when the "
         f"corrected test's p-value is below {config.SIGNIFICANCE_LEVEL}, with the direction taken from Sen's slope; "
-        f"otherwise {config.TREND_WORDS['no trend']}. The dashboard shows the same labels.",
+        f"otherwise {config.TREND_WORDS['no trend']}. The dashboard word shows the direction of Sen's slope, marked "
+        "\"(weak)\" when the corrected test is not significant.",
         f"- **Significant:** a p-value below {config.SIGNIFICANCE_LEVEL}, meaning a pattern this strong would rarely "
         "appear by chance alone. It does not say why the pattern exists.",
         "- **Spearman rho:** a number from -1 to +1 showing whether two values put the districts in the same order. "
@@ -415,7 +416,7 @@ def build_report(trends, checks, deficit, evidence, facts, groundwater_lines, ra
         "## Groundwater trends",
         "",
         "Sen's slope and the Seasonal Mann-Kendall test, plain and corrected, using all months of the record. The "
-        "label comes from the corrected test, as on the dashboard.",
+        "label comes from the corrected test.",
         "",
         "| District | Sen's slope (mm/year) | Plain p-value | Corrected p-value | Label | "
         "Slope without GRACE gap months (mm/year) |",

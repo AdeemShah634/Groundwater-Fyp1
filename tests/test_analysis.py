@@ -376,10 +376,13 @@ def test_results_recorded_for_the_current_data(tables):
     assert analysis.count_labels(groundwater["corrected_trend"]) == recorded["corrected_labels"]
 
 
-def test_report_gives_the_dashboard_labels_from_the_corrected_test(tables, report):
+def test_report_gives_the_corrected_labels_and_says_what_the_dashboard_word_shows(tables, report):
     labels = analysis.count_labels(analysis.groundwater_rows(tables["trends"], tables["checks"])["corrected_trend"])
     assert (f"{labels['decreasing']} districts are labelled Falling, {labels['increasing']} Rising and "
             f"{labels['no trend']} No clear trend.") in report
+    assert ('The dashboard word shows the direction of Sen\'s slope, marked "(weak)" when the corrected test is '
+            "not significant.") in report
+    assert "as on the dashboard" not in report
 
 
 @pytest.mark.parametrize("arguments, allowed", [

@@ -1,5 +1,4 @@
 const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const TREND_WORDS = { decreasing: "Falling", increasing: "Rising", "no trend": "No clear trend" };
 
 export function monthLabel(month) {
   const [year, number] = month.split("-");
@@ -22,7 +21,10 @@ export function signed(value, digits = 2) {
 }
 
 export function trendWord(row) {
-  return TREND_WORDS[row.trend.corrected_trend];
+  const slope = row.trend.sen_slope_mm_per_year;
+  if (Number(Math.abs(slope).toFixed(2)) === 0) return "Neutral";
+  const word = slope < 0 ? "Falling" : "Rising";
+  return row.trend.corrected_trend === "no trend" ? `${word} (weak)` : word;
 }
 
 export function bandName(meta) {
