@@ -10,23 +10,13 @@ const SOURCES = [
         label: "NASA dataset page",
         url: "https://www.earthdata.nasa.gov/data/catalog/ges-disc-gldas-clsm025-da1-d-2.2",
       },
-      {
-        label: "Earth Engine catalogue",
-        url: "https://developers.google.com/earth-engine/datasets/catalog/NASA_GLDAS_V022_CLSM_G025_DA1D",
-      },
     ],
   },
   {
     name: "CHIRPS",
     gives: "Monthly rainfall for each district",
     via: "Google Earth Engine",
-    links: [
-      { label: "CHIRPS dataset page", url: "https://www.chc.ucsb.edu/data/chirps" },
-      {
-        label: "Earth Engine catalogue",
-        url: "https://developers.google.com/earth-engine/datasets/catalog/UCSB-CHG_CHIRPS_PENTAD",
-      },
-    ],
+    links: [{ label: "CHIRPS dataset page", url: "https://www.chc.ucsb.edu/data/chirps" }],
   },
   {
     name: "PBS 7th Population & Housing Census 2023, Table 1",

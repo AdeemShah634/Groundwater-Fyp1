@@ -516,7 +516,7 @@ def test_the_district_list_is_in_the_forecast_card_and_changes_its_district(open
     assert page.page_errors == []
 
 
-def test_the_about_page_lists_the_sources_with_the_producer_and_api_links_and_no_limitations(open_page, site):
+def test_the_about_page_lists_the_sources_with_their_links_and_no_limitations(open_page, site):
     meta = api(site, "/api/meta")
     page = open_page("#/about", ABOUT_TITLE)
     expect(page.get_by_role("heading", name=f"The {len(meta['sources'])} data sources")).to_be_visible()
@@ -524,10 +524,11 @@ def test_the_about_page_lists_the_sources_with_the_producer_and_api_links_and_no
     expect(sources).to_have_count(len(meta["sources"]))
     for item, source in zip(sources.all(), meta["sources"]):
         expect(item).to_contain_text(source["name"])
-        links = PRODUCER_LINKS.get(source["name"], []) + [(link["label"], link["url"]) for link in source["links"]]
+        links = PRODUCER_LINKS.get(source["name"]) or [(link["label"], link["url"]) for link in source["links"]]
         expect(item.get_by_role("link")).to_have_text([label for label, url in links])
         for link, (label, url) in zip(item.get_by_role("link").all(), links):
             expect(link).to_have_attribute("href", url)
+    expect(page.get_by_role("link", name="Earth Engine catalogue")).to_have_count(0)
     tubewells = sources.filter(has_text="Table 8.11")
     expect(tubewells).to_contain_text("the share of them individually owned (Table 8.12)")
     expect(tubewells.locator(".note").first).to_have_text(
