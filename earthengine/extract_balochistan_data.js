@@ -20,7 +20,7 @@
 
 var START        = '2003-02-01';
 var END_OVERRIDE = null;
-var FOLDER       = 'FYP_Groundwater_v3_latest';
+var FOLDER       = 'FYP_Groundwater';
 var GW_SCALE     = 27830;
 var RAIN_SCALE   = 5566;
 
