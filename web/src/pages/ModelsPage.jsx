@@ -27,7 +27,7 @@ export default function ModelsPage({ meta, districts, districtId, onDistrict }) 
   const shown = models.find((model) => model.is_model_shown);
   const rival = forecasting.find((model) => !model.is_model_shown);
   const scoreOf = (group, model) => group.models.find((row) => row.model === model.model);
-  const lowest = (group) => Math.min(...group.models.map((row) => row.score_mm));
+  const lowest = (group, measure = "score_mm") => Math.min(...group.models.map((row) => row[measure]));
   const band = bandName(meta);
   const percent = Math.round(meta.interval_width * 100);
   const horizon = comparison.reliable_horizon;
@@ -126,6 +126,7 @@ export default function ModelsPage({ meta, districts, districtId, onDistrict }) 
                   <tr>
                     <th scope="col">Method</th>
                     <th scope="col" className="num">Typical error, RMSE (mm)</th>
+                    <th scope="col" className="num">MAE (mm)</th>
                     <th scope="col" className="num">Districts won</th>
                   </tr>
                 </thead>
@@ -133,6 +134,7 @@ export default function ModelsPage({ meta, districts, districtId, onDistrict }) 
                   {models.map((model) => {
                     const row = scoreOf(group, model);
                     const best = row.score_mm === lowest(group);
+                    const bestMae = row.mae_mm === lowest(group, "mae_mm");
                     return (
                       <tr key={model.model} className={model.is_model_shown ? "row-shown" : undefined}>
                         <th scope="row">
@@ -143,6 +145,10 @@ export default function ModelsPage({ meta, districts, districtId, onDistrict }) 
                         <td className={best ? "num best" : "num"}>
                           {row.score_mm.toFixed(2)}
                           {best && <span className="visually-hidden"> (lowest)</span>}
+                        </td>
+                        <td className={bestMae ? "num best" : "num"}>
+                          {row.mae_mm.toFixed(2)}
+                          {bestMae && <span className="visually-hidden"> (lowest)</span>}
                         </td>
                         <td className="num">
                           {row.district_wins} of {group.districts}
@@ -160,8 +166,8 @@ export default function ModelsPage({ meta, districts, districtId, onDistrict }) 
           whether the forecasting models actually improve predictions.
         </p>
         <p className="note">
-          RMSE measures how far a model's predictions are from the actual values. Lower error means better
-          predictions; ● marks the lowest.
+          RMSE measures how far a model's predictions are from the actual values. MAE is the average size of a miss;
+          RMSE counts large misses more. Lower error means better predictions; ● marks the lowest.
         </p>
         <p className="callout">
           {shown.label} achieved the lowest prediction error in {reportingWins} out of {reporting.districts} districts in
@@ -221,13 +227,20 @@ export default function ModelsPage({ meta, districts, districtId, onDistrict }) 
         <div className="district-tools">
           <DistrictPicker districts={districts} selectedId={chosen.district_id} onSelect={onDistrict} />
         </div>
-        <ShownForecast key={chosen.district_id} district={chosen} model={shown} meta={meta} />
+        <ShownForecast
+          key={chosen.district_id}
+          district={chosen}
+          model={shown}
+          models={models}
+          scores={reporting.by_district.filter((row) => row.district_id === chosen.district_id)}
+          meta={meta}
+        />
       </section>
     </div>
   );
 }
 
-function ShownForecast({ district, model, meta }) {
+function ShownForecast({ district, model, models, scores, meta }) {
   const answer = useAnswers([
     `/api/districts/${district.district_id}/monthly`,
     `/api/districts/${district.district_id}/forecast?model=${model.model}`,
@@ -248,6 +261,16 @@ function ShownForecast({ district, model, meta }) {
       <p className="chart-note">
         The chart shows {model.label}'s groundwater forecast for the selected district. The shaded area represents the{" "}
         {Math.round(meta.interval_width * 100)}% prediction range, showing the uncertainty in future estimates.
+      </p>
+      <p className="chart-note">
+        {district.name}'s test errors in the second test period:{" "}
+        {models
+          .map((item) => {
+            const row = scores.find((score) => score.model === item.model);
+            return `${item.label} RMSE ${mm(row.rmse_mm)}, MAE ${mm(row.mae_mm)}`;
+          })
+          .join("; ")}
+        .
       </p>
     </>
   );

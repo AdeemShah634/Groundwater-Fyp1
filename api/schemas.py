@@ -95,7 +95,16 @@ class ModelScore(BaseModel):
     model: str
     score_mm: float = Field(description="RMSE in each district over every forecast of the group, averaged over "
                                         "the districts")
+    mae_mm: float = Field(description="MAE in each district over every forecast of the group, averaged over the "
+                                      "districts, the same way as score_mm")
     district_wins: int = Field(description="Districts where this model has the lowest RMSE")
+
+
+class DistrictScore(BaseModel):
+    district_id: int
+    model: str
+    rmse_mm: float = Field(description="RMSE over every forecast of the group in this district")
+    mae_mm: float = Field(description="MAE over every forecast of the group in this district")
 
 
 class CutoffGroup(BaseModel):
@@ -106,6 +115,8 @@ class CutoffGroup(BaseModel):
     last_forecast_month: str
     districts: int
     models: list[ModelScore]
+    by_district: list[DistrictScore] = Field(description="Each district's RMSE and MAE for every model, in "
+                                                         "district_id order")
 
 
 class YearAccuracy(BaseModel):

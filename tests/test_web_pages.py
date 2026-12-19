@@ -313,19 +313,27 @@ def test_the_comparison_tables_name_every_method_with_the_api_scores(open_page, 
     for table, group, period in zip(tables.all(), comparison["groups"], ("First", "Second")):
         expect(table.locator("caption")).to_have_text(
             f"{period} test period, {month_label(group['cutoffs'][0])}–{group['cutoffs'][-1][:4]}")
+        expect(table.locator("thead th")).to_have_text(["Method", "Typical error, RMSE (mm)", "MAE (mm)",
+                                                        "Districts won"])
         rows = table.locator("tbody tr")
         expect(rows).to_have_count(len(meta["models"]))
         for row, model in zip(rows.all(), meta["models"]):
+            item = score(group, model)
+            cells = row.locator("td")
             expect(row.get_by_role("rowheader")).to_contain_text(model["plain_label"])
-            expect(row).to_contain_text(f"{score(group, model)['score_mm']:.2f}")
-            expect(row).to_contain_text(f"{score(group, model)['district_wins']} of {group['districts']}")
+            expect(cells).to_have_text([re.compile("^" + re.escape(f"{item['score_mm']:.2f}")),
+                                        re.compile("^" + re.escape(f"{item['mae_mm']:.2f}")),
+                                        f"{item['district_wins']} of {group['districts']}"])
+            lowest = [item[key] == min(other[key] for other in group["models"]) for key in ("score_mm", "mae_mm")]
+            assert ["best" in cells.nth(index).get_attribute("class") for index in (0, 1)] == lowest, model["model"]
         expect(rows.filter(has_text="model shown")).to_have_count(1)
         expect(table).not_to_contain_text("yardstick")
     assert len(meta["models"]) == 3
     expect(page.get_by_role("heading", name="The 3 methods compared")).to_be_visible()
     expect(page.get_by_text(f"{yardstick['label']} is a simple baseline that uses the same month from the previous "
                             "year.")).to_be_visible()
-    expect(page.get_by_text("RMSE measures how far a model's predictions are from the actual values.")).to_be_visible()
+    expect(page.get_by_text("RMSE measures how far a model's predictions are from the actual values. MAE is the "
+                            "average size of a miss; RMSE counts large misses more.")).to_be_visible()
 
 
 def test_the_baseline_is_named_in_full_in_the_legend_and_at_its_first_mention_only(open_page, site):
@@ -421,16 +429,22 @@ def test_the_reliable_horizon_card_gives_the_rules_and_the_result_of_the_api_in_
     assert page.page_errors == []
 
 
-def test_the_forecast_of_the_model_shown_is_drawn_with_one_short_note(open_page, site):
+def test_the_forecast_of_the_model_shown_has_a_short_note_and_the_districts_test_errors(open_page, site):
     meta = api(site, "/api/meta")
+    reporting = api(site, "/api/model-accuracy")["groups"][1]
+    name = next(district["name"] for district in api(site, "/api/districts") if district["district_id"] == EXAMPLE_ID)
+    scores = {row["model"]: row for row in reporting["by_district"] if row["district_id"] == EXAMPLE_ID}
+    errors = "; ".join(f"{model['label']} RMSE {scores[model['model']]['rmse_mm']:.1f} mm, MAE "
+                       f"{scores[model['model']]['mae_mm']:.1f} mm" for model in meta["models"])
     shown = next(model for model in meta["models"] if model["is_model_shown"])
     page = open_page(f"#/models?district={EXAMPLE_ID}", MODELS_TITLE)
     expect(page.get_by_role("heading", name=f"{shown['label']}'s forecast for the next "
                                             f"{meta['horizon_months'] // 12} years")).to_be_visible()
     expect(page.get_by_role("img", name=re.compile(r"monthly groundwater storage in mm, real from"))).to_be_visible()
-    expect(page.locator(".chart-note")).to_have_text(
+    expect(page.locator(".chart-note")).to_have_text([
         f"The chart shows {shown['label']}'s groundwater forecast for the selected district. The shaded area represents "
-        f"the {round(meta['interval_width'] * 100)}% prediction range, showing the uncertainty in future estimates.")
+        f"the {round(meta['interval_width'] * 100)}% prediction range, showing the uncertainty in future estimates.",
+        f"{name}'s test errors in the second test period: {errors}."])
     expect(page.get_by_text(meta["notes"]["forecast"])).to_have_count(0)
     assert page.page_errors == []
 

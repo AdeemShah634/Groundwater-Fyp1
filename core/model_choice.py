@@ -11,7 +11,9 @@ SHOWN, YARDSTICK = config.MODEL_SHOWN, config.RELIABLE_YARDSTICK
 
 def group_summary(rows, name):
     errors = evaluate.district_errors(rows)
+    misses = evaluate.district_errors(rows, "mae_mm")
     scores = errors.mean()
+    mae = misses.mean()
     wins = evaluate.wins(errors)
     summary = {
         "group": name,
@@ -20,8 +22,12 @@ def group_summary(rows, name):
         "first_forecast_month": evaluate.month_text(rows["month"].min()),
         "last_forecast_month": evaluate.month_text(rows["month"].max()),
         "districts": len(errors),
-        "models": [{"model": model, "score_mm": float(scores[model]), "district_wins": int(wins[model])}
-                   for model in MODELS],
+        "models": [{"model": model, "score_mm": float(scores[model]), "mae_mm": float(mae[model]),
+                    "district_wins": int(wins[model])} for model in MODELS],
+        "by_district": [{"district_id": int(district_id), "model": model,
+                         "rmse_mm": float(errors.at[district_id, model]),
+                         "mae_mm": float(misses.at[district_id, model])}
+                        for district_id in errors.index for model in MODELS],
     }
     return summary, errors
 

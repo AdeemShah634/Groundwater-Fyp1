@@ -42,6 +42,23 @@ def test_every_district_is_won_by_exactly_one_model(result):
         assert group["districts"] == len(config.DISTRICT_NAMES)
 
 
+def test_mae_is_worked_out_like_the_rmse_score_and_districts_are_still_won_on_rmse(rows, result):
+    backtest = rows[0]
+    for group, group_rows in zip(result["groups"], (backtest[evaluate.from_tuning_cutoff(backtest)],
+                                                    evaluate.reported_rows(backtest))):
+        mae = evaluate.district_errors(group_rows, "mae_mm").mean()
+        by_district = pd.DataFrame(group["by_district"])
+        assert len(by_district) == group["districts"] * len(model_choice.MODELS)
+        means = by_district.groupby("model")[["rmse_mm", "mae_mm"]].mean()
+        winners = by_district.loc[by_district.groupby("district_id")["rmse_mm"].idxmin(), "model"].value_counts()
+        for model in group["models"]:
+            assert model["mae_mm"] == mae[model["model"]]
+            assert means.at[model["model"], "rmse_mm"] == pytest.approx(model["score_mm"], rel=1e-12)
+            assert means.at[model["model"], "mae_mm"] == pytest.approx(model["mae_mm"], rel=1e-12)
+            assert winners.get(model["model"], 0) == model["district_wins"]
+        assert (by_district["mae_mm"] <= by_district["rmse_mm"] + 1e-9).all()
+
+
 def test_the_model_shown_comes_first(result):
     for group in result["groups"]:
         assert group["models"][0]["model"] == config.MODEL_SHOWN
