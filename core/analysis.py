@@ -405,8 +405,8 @@ def build_report(trends, checks, deficit, evidence, facts, groundwater_lines, ra
         "version compares each calendar month only with the same month in other years.",
         f"- **Trend label:** {config.TREND_WORDS['decreasing']} or {config.TREND_WORDS['increasing']} when the "
         f"corrected test's p-value is below {config.SIGNIFICANCE_LEVEL}, with the direction taken from Sen's slope; "
-        f"otherwise {config.TREND_WORDS['no trend']}. The dashboard word shows the direction of Sen's slope, marked "
-        "\"(weak)\" when the corrected test is not significant.",
+        f"otherwise {config.TREND_WORDS['no trend']}. The dashboard word shows only the direction of Sen's slope; "
+        "whether a trend is statistically significant is shown in this report.",
         f"- **Significant:** a p-value below {config.SIGNIFICANCE_LEVEL}, meaning a pattern this strong would rarely "
         "appear by chance alone. It does not say why the pattern exists.",
         "- **Spearman rho:** a number from -1 to +1 showing whether two values put the districts in the same order. "

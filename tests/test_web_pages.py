@@ -20,13 +20,11 @@ TABLE_COLUMNS = ["District", "{month} (mm)", "Against long-term average (mm)", "
                  "Tubewells"]
 FOOTER = "Source: NASA GLDAS-2.2 GRACE-DA, CHIRPS, PBS, FAO GAUL 2024."
 GROUNDWATER_SOURCE = re.compile(r"Source: NASA GLDAS-2\.2 GRACE-DA\.$")
-TREND_NOTE = ("(weak) means the change is small compared with the district's normal ups and downs, so the trend "
-              "test cannot confirm it.")
 P_VALUE = re.compile(r"\bp\s*[<>=≤≥]|\bp[\s-]?values?\b", re.IGNORECASE)
 REMOVED_TEXT = re.compile(
     r"Below means|7 newest|overconfident|corrected test|single snapshots|GRACE-FO|on the floor|more than 20%"
     r"|Limitations|blocks of|yardstick|simple guess|middle district|28 km"
-    r"|water table|chosen after|cut-off|seasonal\-naive|last updated",
+    r"|water table|chosen after|cut-off|seasonal\-naive|last updated|\(weak\)",
     re.IGNORECASE)
 SETTINGS = (config.PROJECT_ROOT / "web" / "src" / "settings.js").read_text(encoding="utf-8")
 RECORD_CHART_PLACES = """() => {
@@ -67,8 +65,7 @@ def trend_word(trend):
     slope = trend["sen_slope_mm_per_year"]
     if float(f"{abs(slope):.2f}") == 0:
         return "Neutral"
-    word = "Falling" if slope < 0 else "Rising"
-    return word if trend["corrected_p_value"] < 0.05 else f"{word} (weak)"
+    return "Falling" if slope < 0 else "Rising"
 
 
 def every_text_shown(page):
@@ -260,7 +257,7 @@ def test_the_district_table_has_the_six_columns_and_the_api_values_in_all_35_row
         assert cells[1:] == [f"{row['latest_mm']:.1f}", signed(row["difference_mm"], 1), f"{signed(slope, 2)} {word}",
                              f"{row['demand']['population_2023']:,}",
                              f"{row['demand']['tubewells_total']:,}{estimated}"], row["name"]
-    expect(page.locator("section.card", has=table).locator("p.note")).to_have_text(TREND_NOTE)
+    expect(page.locator("section.card", has=table).locator("p.note")).to_have_count(0)
 
 
 def test_the_data_quality_card_shows_its_four_facts_without_a_note(open_page, site):

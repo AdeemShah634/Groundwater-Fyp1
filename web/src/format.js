@@ -23,8 +23,7 @@ export function signed(value, digits = 2) {
 export function trendWord(row) {
   const slope = row.trend.sen_slope_mm_per_year;
   if (Number(Math.abs(slope).toFixed(2)) === 0) return "Neutral";
-  const word = slope < 0 ? "Falling" : "Rising";
-  return row.trend.corrected_trend === "no trend" ? `${word} (weak)` : word;
+  return slope < 0 ? "Falling" : "Rising";
 }
 
 export function bandName(meta) {

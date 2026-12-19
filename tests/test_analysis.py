@@ -380,8 +380,9 @@ def test_report_gives_the_corrected_labels_and_says_what_the_dashboard_word_show
     labels = analysis.count_labels(analysis.groundwater_rows(tables["trends"], tables["checks"])["corrected_trend"])
     assert (f"{labels['decreasing']} districts are labelled Falling, {labels['increasing']} Rising and "
             f"{labels['no trend']} No clear trend.") in report
-    assert ('The dashboard word shows the direction of Sen\'s slope, marked "(weak)" when the corrected test is '
-            "not significant.") in report
+    assert ("The dashboard word shows only the direction of Sen's slope; whether a trend is statistically "
+            "significant is shown in this report.") in report
+    assert "(weak)" not in report
     assert "as on the dashboard" not in report
 
 
