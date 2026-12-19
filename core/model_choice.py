@@ -284,11 +284,12 @@ def build_horizon_report(blocks, flood, horizon):
         "- H is the end of the last reliable block, counting from month 1 without a gap. H can be 0.",
         f"- A district's RMSE in a block comes from only {forecasts_each[CHOOSING]} forecasts on the choosing cut-offs "
         f"and {forecasts_each[REPORTING]} on the reporting ones, so the district counts move with chance.",
-        f"- {shown}'s setting was chosen on the choosing cut-offs (Part 5), which if anything favours it there.", "",
+        f"- {shown}'s setting was chosen on the choosing cut-offs, which if anything favours it there.", "",
         "## Result per block", "",
         *rule_table(blocks, horizon), "",
         "## Errors per block", "",
-        "Part 5's score: each district's RMSE in the block, averaged over the districts (mm).", "",
+        "The score used to choose the settings, per block: each district's RMSE in the block, averaged over the "
+        "districts (mm).", "",
         f"**The {cutoffs_text(CHOOSING)} cut-offs**", "",
         *error_table(blocks, CHOOSING), "",
         f"**The {cutoffs_text(REPORTING)} cut-offs**", "",

@@ -119,7 +119,7 @@ FORECASTING_MODELS = (MODEL_ARIMA, MODEL_PROPHET)
 MODEL_LABELS = {MODEL_PROPHET: "Prophet", MODEL_ARIMA: "ARIMA", MODEL_SEASONAL_NAIVE: "Seasonal naive"}
 MODEL_PLAIN_LABELS = {**MODEL_LABELS, MODEL_SEASONAL_NAIVE: "Seasonal naive (same month last year)"}
 MODEL_SHOWN = MODEL_ARIMA
-MODEL_SHOWN_CHOICE = ("chosen by the Part 5 rule: of ARIMA and Prophet, the lower score on the choosing cut-offs, "
+MODEL_SHOWN_CHOICE = ("chosen by this rule: of ARIMA and Prophet, the lower score on the choosing cut-offs, "
                       "confirmed on the reporting cut-offs; both scores were already known when the rule was applied")
 MODEL_SHOWN_CAUTION = (f"{MODEL_LABELS[MODEL_SHOWN]} was chosen after the results on the reporting cut-offs had been "
                        "seen, so its accuracy there may look a little better than it really is.")

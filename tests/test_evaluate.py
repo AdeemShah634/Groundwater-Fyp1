@@ -292,7 +292,7 @@ def test_unchanged_inputs_skip_the_fitting_but_still_write_the_report(saved, tmp
     ran = evaluate.run_forecasting(combined, saved["backtest.csv"], saved["accuracy.csv"], saved["forecasts.csv"],
                                    saved["run.json"], tmp_path / "report.md", tmp_path / "figures")
     assert ran is False
-    assert (tmp_path / "report.md").read_text(encoding="utf-8").startswith("# Part 05")
+    assert (tmp_path / "report.md").read_text(encoding="utf-8").startswith("# Forecast accuracy report")
     assert sorted(path.name for path in (tmp_path / "figures").iterdir()) == sorted(
         [evaluate.ERROR_CHART, evaluate.COVERAGE_CHART, evaluate.EXAMPLE_CHART])
 
@@ -315,7 +315,7 @@ def test_the_report_says_plainly_when_the_model_shown_is_not_the_most_accurate(s
     assert "- **What was tested:** 3 models on 35 districts." in report
     assert "Seasonal naive is only the yardstick, never a candidate." in report
     assert "ARIMA was chosen after the results on the reporting cut-offs had been seen" in report
-    assert "- **Model shown:** ARIMA, chosen by the Part 5 rule: of ARIMA and Prophet" in report
+    assert "- **Model shown:** ARIMA, chosen by this rule: of ARIMA and Prophet" in report
     assert "the model with the lowest error in the most districts is Seasonal naive (35 of 35), not ARIMA (0)" in report
     assert "**No lower limit for `GWS_tavg` is stated**" in report
     assert "**No forecast was capped or changed.**" in report
