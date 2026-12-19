@@ -64,16 +64,22 @@ const monthMarks = {
     }
   },
   afterDatasetsDraw(chart, _args, options) {
-    if (options.selected == null) return;
+    if (options.horizon == null) return;
     const { ctx, chartArea, scales } = chart;
-    const x = scales.x.getPixelForValue(options.selected);
+    const half = (scales.x.getPixelForValue(1) - scales.x.getPixelForValue(0)) / 2;
+    const x = Math.min(scales.x.getPixelForValue(options.horizon.after) + half, chartArea.right);
     ctx.save();
     ctx.strokeStyle = INK_COLOUR;
-    ctx.setLineDash([3, 3]);
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([4, 3]);
     ctx.beginPath();
     ctx.moveTo(x, chartArea.top);
     ctx.lineTo(x, chartArea.bottom);
     ctx.stroke();
+    ctx.fillStyle = INK_COLOUR;
+    ctx.font = `11px ${ChartJS.defaults.font.family}`;
+    const width = ctx.measureText(options.horizon.label).width;
+    ctx.fillText(options.horizon.label, x + 4 + width > chartArea.right ? x - 4 - width : x + 4, chartArea.top + 26);
     ctx.restore();
   },
 };
@@ -98,7 +104,7 @@ function newestMonths(monthly, count) {
   );
 }
 
-export function GroundwaterChart({ name, monthly: record, forecast, model, meta, contextMonths }) {
+export function GroundwaterChart({ name, monthly: record, forecast, model, meta, contextMonths, horizonMonths }) {
   const monthly = useMemo(() => newestMonths(record, contextMonths), [record, contextMonths]);
   const tickStep = contextMonths ? TRACK_RECORD_YEAR_TICK_STEP : YEAR_TICK_STEP;
   const realCount = monthly.months.length;
@@ -162,6 +168,8 @@ export function GroundwaterChart({ name, monthly: record, forecast, model, meta,
     const gapTo = labels.indexOf(meta.grace_gap[1]);
     const stretches = [{ from: realCount, to: labels.length - 1, colour: SHADE_FORECAST, label: "Forecast" }];
     if (gapFrom >= 0 && gapTo >= 0) stretches.unshift({ from: gapFrom, to: gapTo, colour: SHADE_GAP });
+    const horizon =
+      horizonMonths == null ? null : { after: realCount + horizonMonths - 1, label: `H = ${horizonMonths} months` };
     return {
       responsive: true,
       maintainAspectRatio: false,
@@ -205,10 +213,10 @@ export function GroundwaterChart({ name, monthly: record, forecast, model, meta,
             },
           },
         },
-        monthMarks: { stretches },
+        monthMarks: { stretches, horizon },
       },
     };
-  }, [labels, meta.grace_gap, realCount, forecast, monthly, band, tickStep]);
+  }, [labels, meta.grace_gap, realCount, forecast, monthly, band, tickStep, horizonMonths]);
 
   return (
     <figure className="chart">
@@ -219,7 +227,7 @@ export function GroundwaterChart({ name, monthly: record, forecast, model, meta,
           options={options}
           plugins={[monthMarks]}
           role="img"
-          aria-label={`Line graph of ${name}'s monthly groundwater storage in mm, real from ${monthLabel(monthly.months[0])} to ${monthLabel(monthly.months[realCount - 1])}, then the forecast (${model.label}) with its ${band} to ${monthLabel(labels[labels.length - 1])}.`}
+          aria-label={`Line graph of ${name}'s monthly groundwater storage in mm, real from ${monthLabel(monthly.months[0])} to ${monthLabel(monthly.months[realCount - 1])}, then the forecast (${model.label}) with its ${band} to ${monthLabel(labels[labels.length - 1])}.${horizonMonths == null ? "" : ` A dashed line marks H = ${horizonMonths} months, where the reliable horizon ends.`}`}
         />
       </div>
       <p className="chart-source">

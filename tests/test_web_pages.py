@@ -25,6 +25,17 @@ REMOVED_TEXT = re.compile(
     r"|Limitations|blocks of|8\.12|individually owned|yardstick|simple guess|middle district|28 km"
     r"|water table|chosen after|cut-off|seasonal\-naive|last updated",
     re.IGNORECASE)
+SETTINGS = (config.PROJECT_ROOT / "web" / "src" / "settings.js").read_text(encoding="utf-8")
+RECORD_CHART_PLACES = """() => {
+    window.chartPlaces = [];
+    const draw = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText = function (text, x, y, ...rest) {
+        const place = this.getTransform().transformPoint(new DOMPoint(x, y));
+        window.chartPlaces.push({ text: String(text), x: place.x / window.devicePixelRatio,
+                                  width: this.measureText(text).width, chart: this.canvas.getAttribute("aria-label") });
+        return draw.call(this, text, x, y, ...rest);
+    };
+}"""
 RECORD_CHART_TEXT = """
     window.chartText = new Set();
     const draw = CanvasRenderingContext2D.prototype.fillText;
@@ -446,6 +457,29 @@ def test_the_forecast_of_the_model_shown_has_a_short_note_and_the_districts_test
         f"the {round(meta['interval_width'] * 100)}% prediction range, showing the uncertainty in future estimates.",
         f"{name}'s test errors in the second test period: {errors}."])
     expect(page.get_by_text(meta["notes"]["forecast"])).to_have_count(0)
+    assert page.page_errors == []
+
+
+def test_the_forecast_chart_has_a_dashed_line_where_the_reliable_horizon_ends(open_page, site):
+    months = api(site, "/api/model-accuracy")["reliable_horizon"]["horizon_months"]
+    context = int(re.search(r"FORECAST_CONTEXT_MONTHS = (\d+)", SETTINGS).group(1))
+    forecast = api(site, f"/api/districts/{EXAMPLE_ID}/forecast")["months"]
+    labels = api(site, f"/api/districts/{EXAMPLE_ID}/monthly")["months"][-context:] + forecast
+    page = open_page(f"#/models?district={EXAMPLE_ID}", MODELS_TITLE)
+    chart = page.get_by_role("img", name=re.compile(f"A dashed line marks H = {months} months, where the reliable "
+                                                    "horizon ends"))
+    expect(chart).to_be_visible()
+    page.evaluate(RECORD_CHART_PLACES)
+    page.set_viewport_size({"width": LAPTOP["width"] - 40, "height": LAPTOP["height"]})
+    page.wait_for_timeout(500)
+    drawn = [item for item in page.evaluate("window.chartPlaces") if item["chart"] == chart.get_attribute("aria-label")]
+    ticks = {item["text"]: item["x"] for item in drawn if re.fullmatch(r"\d{4}", item["text"])}
+    first, last = min(ticks), max(ticks)
+    step = (ticks[last] - ticks[first]) / (labels.index(f"{last}-01") - labels.index(f"{first}-01"))
+    line = ticks[first] + (len(labels) - len(forecast) + months - 0.5 - labels.index(f"{first}-01")) * step
+    label = [item for item in drawn if item["text"] == f"H = {months} months"][-1]
+    beside = label["x"] - 4 if label["x"] > line else label["x"] + label["width"] + 4
+    assert beside == pytest.approx(line, abs=1.5)
     assert page.page_errors == []
 
 

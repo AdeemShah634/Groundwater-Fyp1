@@ -233,6 +233,7 @@ export default function ModelsPage({ meta, districts, districtId, onDistrict }) 
           model={shown}
           models={models}
           scores={reporting.by_district.filter((row) => row.district_id === chosen.district_id)}
+          horizonMonths={horizon.horizon_months}
           meta={meta}
         />
       </section>
@@ -240,7 +241,7 @@ export default function ModelsPage({ meta, districts, districtId, onDistrict }) 
   );
 }
 
-function ShownForecast({ district, model, models, scores, meta }) {
+function ShownForecast({ district, model, models, scores, horizonMonths, meta }) {
   const answer = useAnswers([
     `/api/districts/${district.district_id}/monthly`,
     `/api/districts/${district.district_id}/forecast?model=${model.model}`,
@@ -257,6 +258,7 @@ function ShownForecast({ district, model, models, scores, meta }) {
         model={model}
         meta={meta}
         contextMonths={FORECAST_CONTEXT_MONTHS}
+        horizonMonths={horizonMonths}
       />
       <p className="chart-note">
         The chart shows {model.label}'s groundwater forecast for the selected district. The shaded area represents the{" "}
