@@ -181,7 +181,7 @@ def compare_set(folder):
 def extraction_record(last_month, newest_daily_image, newest_pentad, comparison):
     return {
         "made_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "made_by": "scripts/update_satellite_data.py, with the method of earthengine/extract_balochistan_gee_v3_latest.js",
+        "made_by": "scripts/update_satellite_data.py, with the method of earthengine/extract_balochistan_data.js",
         "first_month": config.FIRST_MONTH,
         "last_month": last_month,
         "newest_daily_groundwater_image": newest_daily_image,

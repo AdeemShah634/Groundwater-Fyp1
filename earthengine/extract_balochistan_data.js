@@ -1,3 +1,23 @@
+// Monthly groundwater storage and rainfall for the 35 mapped districts of Balochistan, from Google Earth Engine.
+//
+// For every month from START to the newest month that is complete in both datasets, it makes:
+// - balochistan_groundwater_monthly.csv: NASA GLDAS-2.2 CLSM GRACE-DA (NASA/GLDAS/V022/CLSM/G025/DA1D, band
+//   GWS_tavg), the mean of the month's daily images, averaged over each district at GW_SCALE metres.
+//   days_in_data counts the daily images.
+// - balochistan_rainfall_monthly.csv: CHIRPS (UCSB-CHG/CHIRPS/PENTAD, band precipitation), the month's 5-day totals
+//   added up and averaged over each district at RAIN_SCALE metres. pentads_in_data counts the 5-day totals.
+// - balochistan_districts.geojson: the district shapes from FAO GAUL 2024, level 2
+//   (projects/sat-io/open-datasets/FAO/GAUL/GAUL_2024_L2), Pakistan, Balochistan; each district's pieces are joined
+//   into one shape.
+// Every CSV row carries the district name, its GAUL code and the month.
+//
+// How to run: open the Earth Engine Code Editor (https://code.earthengine.google.com), paste this script and press
+// Run. The Console shows the last month exported and the number of rows to expect (35 x months). Then start the
+// three exports in the Tasks tab: they save the files to the Google Drive folder named in FOLDER. To stop at an
+// earlier month, set END_OVERRIDE to the first day of the month after it, for example '2026-10-01'.
+//
+// scripts/update_satellite_data.py downloads the same data with the same method directly from Python.
+
 var START        = '2003-02-01';
 var END_OVERRIDE = null;
 var FOLDER       = 'FYP_Groundwater_v3_latest';

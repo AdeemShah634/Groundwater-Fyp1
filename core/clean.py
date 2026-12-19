@@ -339,7 +339,7 @@ def completeness_lines(version):
 def method_line(version):
     if version == "v3":
         return ("- The v3 files were made by `scripts/update_satellite_data.py`, with the method of "
-                "`earthengine/extract_balochistan_gee_v3_latest.js`.")
+                "`earthengine/extract_balochistan_data.js`.")
     return ("- `02_extract_earthengine_30plus.js`, the script that made the v2 files, is not in the project. Their "
             "method was checked another way: Earth Engine averages at "
             f"{config.EE_GROUNDWATER_SCALE_M:,} m (groundwater) and {config.EE_RAINFALL_SCALE_M:,} m (rainfall) "
