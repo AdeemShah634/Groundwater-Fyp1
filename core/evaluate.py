@@ -257,6 +257,14 @@ def month_text(month):
     return f"{month:%Y-%m}"
 
 
+def newest_month_line(groundwater):
+    newest = groundwater[groundwater["month"] == groundwater["month"].max()]
+    month = month_text(newest["month"].iloc[0])
+    if (newest["quality_flag"] == config.FLAG_OK).all():
+        return f"- **Newest month.** {month} is complete by its count of daily groundwater images."
+    return f"- **Newest month.** {month} cannot be proven complete with the files in use and is included."
+
+
 def per_model(values, decimals=1):
     return " | ".join(f"{values[model]:.{decimals}f}" for model in MODELS)
 
@@ -573,8 +581,7 @@ def build_report(backtest, accuracy, forecasts, run, groundwater):
         "policy or an unusually wet or dry year.",
         "- **GRACE months missing during 2011-2017** for battery management are not marked in the data, so their "
         "effect cannot be checked the way the gap between missions was.",
-        f"- **Newest month.** {month_text(trained_until)} cannot be proven complete with the v2 files and is "
-        "included.",
+        newest_month_line(groundwater),
         "",
         "## Sources",
         "",

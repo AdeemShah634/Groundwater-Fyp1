@@ -307,7 +307,7 @@ def test_the_report_says_plainly_when_the_model_shown_is_not_the_most_accurate(s
     report = evaluate.build_report(
         clean.build_backtest_rows(saved["backtest.csv"]), clean.build_accuracy_rows(saved["accuracy.csv"]),
         clean.build_forecast_rows(saved["forecasts.csv"], saved["run.json"]),
-        clean.read_forecast_run(saved["run.json"]), as_table(made_up_matrix()))
+        clean.read_forecast_run(saved["run.json"]), as_table(made_up_matrix()).assign(quality_flag=config.FLAG_OK))
     assert ("ARIMA, the model shown, is not the most accurate model in this test. Seasonal naive has the lowest error "
             "in 35 of 35 districts, against 0 for ARIMA.") in report
     assert "ARIMA in 0, Prophet in 0, Seasonal naive in 35 of 35 districts" in report
@@ -319,8 +319,17 @@ def test_the_report_says_plainly_when_the_model_shown_is_not_the_most_accurate(s
     assert "the model with the lowest error in the most districts is Seasonal naive (35 of 35), not ARIMA (0)" in report
     assert "**No lower limit for `GWS_tavg` is stated**" in report
     assert "**No forecast was capped or changed.**" in report
+    assert f"- **Newest month.** {config.LAST_MONTH} is complete by its count of daily groundwater images." in report
     assert "stored water in mm, not depth to the water table" in report
     assert "not a single-well measurement" in report
+
+
+def test_the_newest_month_line_says_whether_that_month_is_proven_complete():
+    table = as_table(made_up_matrix(districts=2)).assign(quality_flag=config.FLAG_OK)
+    assert evaluate.newest_month_line(table).endswith("is complete by its count of daily groundwater images.")
+    table.loc[table["month"] == table["month"].max(), "quality_flag"] = config.FLAG_UNVERIFIED
+    assert evaluate.newest_month_line(table).endswith(
+        "cannot be proven complete with the files in use and is included.")
 
 
 def errors_table(prophet, arima, naive):
