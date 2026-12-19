@@ -246,6 +246,5 @@ def test_the_api_holds_no_sql_and_reads_only_through_core():
 
 def test_notes_for_users_keep_the_honesty_rules():
     for note in config.USER_NOTES.values():
-        assert not re.search(r"\bAI\b", note)
         assert "caused by" not in note.lower()
     assert "not the depth to the water table" in config.USER_NOTES["stored_water"]

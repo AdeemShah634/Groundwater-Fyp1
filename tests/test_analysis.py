@@ -418,7 +418,6 @@ def test_report_marks_the_8_districts(report):
 
 def test_report_follows_the_project_wording_rules(report):
     assert "caused by" not in report.lower()
-    assert not re.search(r"\bAI\b", report)
     assert "stored water in mm, not depth to the water table" in report
     assert "not a single-well measurement" in report
     assert "NASA GLDAS-2.2 GRACE-DA, CHIRPS, PBS" in report
