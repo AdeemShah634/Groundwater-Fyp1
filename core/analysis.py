@@ -12,7 +12,8 @@ from core import clean, config, plots
 
 logger = logging.getLogger(__name__)
 
-TREND_COLUMNS = ["district_id", "variable", "sen_slope_mm_per_year", "mk_p_value", "trend"]
+TREND_COLUMNS = ["district_id", "variable", "sen_slope_mm_per_year", "mk_p_value", "trend", "corrected_p_value"]
+TREND_LABELS = ("decreasing", "increasing", "no trend")
 EVIDENCE_COLUMNS = ["test_name", "n_districts", "spearman_rho", "p_value", "excludes_boundary_mismatch"]
 DISTRICT_BY_ID = {district_id: name for name, district_id in clean.district_ids().items()}
 
@@ -57,6 +58,16 @@ def annual_test(values):
     return pymannkendall.original_test(values, alpha=config.SIGNIFICANCE_LEVEL)
 
 
+def corrected_test(values):
+    return pymannkendall.correlated_seasonal_test(values, period=config.MONTHS_PER_YEAR)
+
+
+def corrected_trend(slope, corrected_p_value):
+    if corrected_p_value < config.SIGNIFICANCE_LEVEL and slope != 0:
+        return "decreasing" if slope < 0 else "increasing"
+    return "no trend"
+
+
 def trend_rows(matrix, variable, test):
     results = [test(values) for values in matrix.to_numpy()]
     return pd.DataFrame({
@@ -68,9 +79,15 @@ def trend_rows(matrix, variable, test):
     })
 
 
+def groundwater_trend_rows(groundwater):
+    matrix = monthly_matrix(groundwater, "gws_mm")
+    rows = trend_rows(matrix, config.VARIABLE_GROUNDWATER, seasonal_test)
+    return rows.assign(corrected_p_value=[corrected_test(values).p for values in matrix.to_numpy()])
+
+
 def build_trend_rows(groundwater, rainfall):
     rows = pd.concat([
-        trend_rows(monthly_matrix(groundwater, "gws_mm"), config.VARIABLE_GROUNDWATER, seasonal_test),
+        groundwater_trend_rows(groundwater),
         trend_rows(twelve_month_totals(rainfall), config.VARIABLE_RAINFALL_ANNUAL, annual_test),
         trend_rows(monthly_matrix(rainfall, "rain_mm"), config.VARIABLE_RAINFALL_MONTHLY, seasonal_test),
     ])
@@ -79,13 +96,18 @@ def build_trend_rows(groundwater, rainfall):
 
 def groundwater_checks(groundwater):
     without_gap = groundwater.assign(gws_mm=groundwater["gws_mm"].where(groundwater["grace_gap"] == 0))
-    matrix = monthly_matrix(groundwater, "gws_mm")
-    corrected = [pymannkendall.correlated_seasonal_test(values, period=config.MONTHS_PER_YEAR)
-                 for values in matrix.to_numpy()]
     gap_free = trend_rows(monthly_matrix(without_gap, "gws_mm"), config.VARIABLE_GROUNDWATER, seasonal_test)
-    return pd.DataFrame({"district_id": matrix.index,
-                         "corrected_p_value": [result.p for result in corrected],
+    return pd.DataFrame({"district_id": gap_free["district_id"],
                          "slope_without_gap_months": gap_free["sen_slope_mm_per_year"]})
+
+
+def start_month_counts(groundwater, trends):
+    matrix = monthly_matrix(groundwater, "gws_mm")
+    slopes = trends[trends["variable"] == config.VARIABLE_GROUNDWATER].set_index("district_id")
+    slopes = slopes["sen_slope_mm_per_year"].reindex(matrix.index).to_numpy()
+    return [count_labels(pd.Series([corrected_trend(slope, corrected_test(values).p)
+                                    for slope, values in zip(slopes, matrix.iloc[:, start:].to_numpy())]))
+            for start in range(config.MONTHS_PER_YEAR)]
 
 
 def rainfall_deficit_rows(rainfall):
@@ -232,12 +254,21 @@ def plain_reading(row, measure):
     return f"Districts with higher {measure} tend to have {direction} groundwater trends."
 
 
+def count_labels(labels):
+    counts = labels.value_counts()
+    return {label: int(counts.get(label, 0)) for label in TREND_LABELS}
+
+
 def count_trends(trends, variable):
-    counts = trends.loc[trends["variable"] == variable, "trend"].value_counts()
-    return {label: int(counts.get(label, 0)) for label in ("decreasing", "increasing", "no trend")}
+    return count_labels(trends.loc[trends["variable"] == variable, "trend"])
 
 
-def report_facts(groundwater, rainfall):
+def count_range(values):
+    low, high = min(values), max(values)
+    return str(low) if low == high else f"{low} to {high}"
+
+
+def report_facts(groundwater, rainfall, trends):
     pairs = monthly_matrix(groundwater, "gws_mm").T.corr().stack()
     different_districts = pairs.index.get_level_values(0) != pairs.index.get_level_values(1)
     calendar_month = pd.to_datetime(rainfall["month"]).dt.month.rename("calendar_month")
@@ -247,7 +278,10 @@ def report_facts(groundwater, rainfall):
     totals = twelve_month_totals(rainfall)
     newest_flags = set(pd.concat([table.loc[table["month"] == table["month"].max(), "quality_flag"]
                                   for table in (groundwater, rainfall)])) - {config.FLAG_OK}
+    starts = start_month_counts(groundwater, trends)
     return {
+        "start_month_falls": count_range([counts["decreasing"] for counts in starts]),
+        "start_month_rises": count_range([counts["increasing"] for counts in starts]),
         "newest_month_flag": ", ".join(sorted(newest_flags)) or config.FLAG_OK,
         "record_years": rain.shape[1] / config.MONTHS_PER_YEAR,
         "median_district_correlation": pairs[different_districts].median(),
@@ -266,21 +300,27 @@ def newest_month_line(facts):
             "so an incomplete month would change the deficit little.")
 
 
-def groundwater_summary(trends, checks, groundwater, facts):
+def groundwater_rows(trends, checks):
     rows = trends[trends["variable"] == config.VARIABLE_GROUNDWATER].merge(checks, on="district_id")
-    counts = count_trends(trends, config.VARIABLE_GROUNDWATER)
-    still_significant = rows[rows["corrected_p_value"] < config.SIGNIFICANCE_LEVEL]
-    still_falling = int((still_significant["sen_slope_mm_per_year"] < 0).sum())
-    still_rising = int((still_significant["sen_slope_mm_per_year"] > 0).sum())
+    return rows.assign(corrected_trend=[corrected_trend(slope, p_value) for slope, p_value
+                                        in zip(rows["sen_slope_mm_per_year"], rows["corrected_p_value"])])
+
+
+def groundwater_summary(trends, checks, groundwater, facts):
+    rows = groundwater_rows(trends, checks)
+    labels = count_labels(rows["corrected_trend"])
+    plain = count_trends(trends, config.VARIABLE_GROUNDWATER)
     fastest = rows.nsmallest(1, "sen_slope_mm_per_year").iloc[0]
     fastest_values = groundwater.loc[groundwater["district_id"] == fastest["district_id"], "gws_mm"]
     largest_gap_change = (rows["sen_slope_mm_per_year"] - rows["slope_without_gap_months"]).abs().max()
+    words = config.TREND_WORDS
     return [
-        f"- **Groundwater, Seasonal Mann-Kendall test:** {counts['decreasing']} districts show a significant fall, "
-        f"{counts['increasing']} a significant rise and {counts['no trend']} no significant trend.",
-        f"- **Groundwater, after correcting for neighbouring months being alike:** {still_falling} significant falls "
-        f"and {still_rising} significant rises remain. The plain test is overconfident, so these lower counts are the "
-        "safer reading.",
+        f"- **Groundwater trend labels (corrected test, as on the dashboard):** {labels['decreasing']} districts are "
+        f"labelled {words['decreasing']}, {labels['increasing']} {words['increasing']} and {labels['no trend']} "
+        f"{words['no trend']}.",
+        f"- **Plain Seasonal Mann-Kendall test, for comparison:** {plain['decreasing']} significant falls, "
+        f"{plain['increasing']} significant rises and {plain['no trend']} no significant trend. It is overconfident, "
+        "because neighbouring months are nearly the same measurement, so the labels do not use it.",
         f"- **Size:** the middle district's slope is {rows['sen_slope_mm_per_year'].median():+.3f} mm/year. The "
         f"fastest fall is {DISTRICT_BY_ID[fastest['district_id']]} at {fastest['sen_slope_mm_per_year']:+.3f} mm/year, "
         f"about {fastest['sen_slope_mm_per_year'] * facts['record_years']:+.0f} mm over {facts['record_years']:.1f} "
@@ -310,13 +350,13 @@ def rainfall_summary(trends, deficit, facts):
 
 
 def groundwater_table(trends, checks):
-    rows = trends[trends["variable"] == config.VARIABLE_GROUNDWATER].merge(checks, on="district_id")
     lines = []
-    for row in rows.sort_values("sen_slope_mm_per_year").itertuples():
+    for row in groundwater_rows(trends, checks).sort_values("sen_slope_mm_per_year").itertuples():
         district = DISTRICT_BY_ID[row.district_id]
         marker = " †" if district in config.BOUNDARY_MISMATCH_DISTRICTS else ""
         lines.append(f"| {district}{marker} | {row.sen_slope_mm_per_year:+.3f} | {format_p(row.mk_p_value)} | "
-                     f"{row.trend} | {format_p(row.corrected_p_value)} | {row.slope_without_gap_months:+.3f} |")
+                     f"{format_p(row.corrected_p_value)} | {config.TREND_WORDS[row.corrected_trend]} | "
+                     f"{row.slope_without_gap_months:+.3f} |")
     return lines
 
 
@@ -362,6 +402,9 @@ def build_report(trends, checks, deficit, evidence, facts, groundwater_lines, ra
         "one unusual year cannot distort it.",
         "- **Mann-Kendall test:** checks whether a series really rises or falls rather than only varying. The seasonal "
         "version compares each calendar month only with the same month in other years.",
+        f"- **Trend label:** {config.TREND_WORDS['decreasing']} or {config.TREND_WORDS['increasing']} when the "
+        f"corrected test's p-value is below {config.SIGNIFICANCE_LEVEL}, with the direction taken from Sen's slope; "
+        f"otherwise {config.TREND_WORDS['no trend']}. The dashboard shows the same labels.",
         f"- **Significant:** a p-value below {config.SIGNIFICANCE_LEVEL}, meaning a pattern this strong would rarely "
         "appear by chance alone. It does not say why the pattern exists.",
         "- **Spearman rho:** a number from -1 to +1 showing whether two values put the districts in the same order. "
@@ -370,21 +413,23 @@ def build_report(trends, checks, deficit, evidence, facts, groundwater_lines, ra
         "",
         "## Groundwater trends",
         "",
-        "Seasonal Mann-Kendall test and Sen's slope, using all months of the record.",
+        "Sen's slope and the Seasonal Mann-Kendall test, plain and corrected, using all months of the record. The "
+        "label comes from the corrected test, as on the dashboard.",
         "",
-        "| District | Sen's slope (mm/year) | p-value | Trend | Corrected p-value | "
+        "| District | Sen's slope (mm/year) | Plain p-value | Corrected p-value | Label | "
         "Slope without GRACE gap months (mm/year) |",
-        "|---|---:|---:|---|---:|---:|",
+        "|---|---:|---:|---:|---|---:|",
         *groundwater_table(trends, checks),
         "",
         "† Map and PBS areas differ by more than 20% (CLAUDE.md section 3).",
         "",
         "The plain test treats the 12 calendar months as separate pieces of evidence, but groundwater storage changes "
         "slowly, so neighbouring months are nearly the same measurement. The corrected test (the library's correlated "
-        "seasonal test, following Hirsch and Slack) allows for this. It uses whole years only, so it leaves out the "
-        "newest part-year. The exact count depends a little on which month is taken as the start of the year: a "
-        "one-off check on the data to 2026-05 found 9 to 12 falls and 0 to 1 rises across the 12 possible starts. The "
-        "slope column is the same for both tests. The risk index in Part 6 uses the slope, not the p-value.",
+        "seasonal test, following Hirsch and Slack) allows for this, so the labels come from it. It uses whole years "
+        "only, so it leaves out the newest part-year. The exact count depends a little on which month is taken as the "
+        f"start of the year: across the {config.MONTHS_PER_YEAR} possible starts, the data give "
+        f"{facts['start_month_falls']} falls and {facts['start_month_rises']} rises. The slope column is the same for "
+        "both tests. The risk index in Part 6 uses the slope, not the p-value.",
         "",
         "## Rainfall trends",
         "",
@@ -481,8 +526,8 @@ def build_report(trends, checks, deficit, evidence, facts, groundwater_lines, ra
         f"- **Districts are not independent.** The typical correlation between two districts' groundwater series is "
         f"{facts['median_district_correlation']:.2f}. The p-values in the evidence test assume independent districts, "
         "so they are likely to look stronger than they should.",
-        "- **The plain trend test is overconfident,** as the corrected p-values above show. The `trends` table stores "
-        "the plain test, as CLAUDE.md specifies, so later parts must not present its labels without this caveat.",
+        "- **The plain trend test is overconfident,** as the corrected p-values above show, so the labels come from the "
+        "corrected test. The `trends` table stores both p-values.",
         "- **Demand data are snapshots** (population 2023, tubewells 2024) compared with trends from 2003 onward. They "
         "cannot show when tubewells were added.",
         "- **Shared and estimated figures.** Lehri and Sibi share one PBS figure, and Sohbatpur's tubewell figure is "
@@ -529,7 +574,7 @@ def run_analysis(combined_csv=config.COMBINED_CSV, demand_csv=config.DEMAND_CSV,
     evidence = build_evidence_rows(trends, demand_rows, latitudes)
     checks = groundwater_checks(groundwater)
     deficit = rainfall_deficit_rows(rainfall)
-    facts = report_facts(groundwater, rainfall)
+    facts = report_facts(groundwater, rainfall, trends)
 
     save_evidence_charts(evidence_inputs(trends, demand_rows, latitudes), evidence, figures_dir)
     report = build_report(trends, checks, deficit, evidence, facts,

@@ -18,7 +18,7 @@ MODELS_TITLE = "Model Comparison & Validation"
 ABOUT_TITLE = "About & data sources"
 TABLE_COLUMNS = ["District", "Newest (mm)", "Against long-term average (mm)", "Trend (mm/year)", "Population",
                  "Tubewells"]
-TREND_WORDS = {"decreasing": "Falling", "increasing": "Rising", "no trend": "No clear trend"}
+TREND_WORDS = config.TREND_WORDS
 P_VALUE = re.compile(r"\bp\s*[<>=≤≥]|\bp[\s-]?values?\b", re.IGNORECASE)
 REMOVED_TEXT = re.compile(
     r"Below means|7 newest|overconfident|corrected test|single snapshots|GRACE-FO|on the floor|more than 20%"
@@ -219,8 +219,9 @@ def test_the_district_table_has_the_six_columns_and_the_api_values_in_all_35_row
     assert len(rows) == len(districts) == 35
     for cells, row in zip(rows, districts):
         slope = row["trend"]["sen_slope_mm_per_year"]
-        word = "No clear trend" if not row["trend"]["significant"] else "Falling" if slope < 0 else "Rising"
-        assert word == TREND_WORDS[row["trend"]["trend"]]
+        corrected = row["trend"]["corrected_p_value"] < 0.05
+        word = "No clear trend" if not corrected else "Falling" if slope < 0 else "Rising"
+        assert word == TREND_WORDS[row["trend"]["corrected_trend"]]
         estimated = " (estimated)" if row["demand"]["tubewells_estimated"] else ""
         assert cells[0] == row["name"]
         assert cells[1:] == [f"{row['latest_mm']:.1f}", signed(row["difference_mm"], 1), f"{signed(slope, 2)} {word}",
@@ -258,16 +259,19 @@ def test_the_demand_card_shows_population_and_tubewells_only(open_page, site, na
     expect(card).not_to_contain_text(re.compile("people per km²|per 100 km²|owned|ownership", re.IGNORECASE))
 
 
-@pytest.mark.parametrize("trend", TREND_WORDS)
-def test_a_trend_is_shown_as_a_word_in_the_card_and_in_the_charts_legend(open_page, site, trend):
-    row = next(row for row in api(site, "/api/dataset")["districts"] if row["trend"]["trend"] == trend)
-    page = open_page(f"#/dataset?district={row['district_id']}", DATASET_TITLE)
-    expect(page.locator(".explorer-charts canvas")).to_have_count(2)
-    slope = signed(row["trend"]["sen_slope_mm_per_year"], 2)
-    fact = page.locator(".fact", has_text="Sen's slope")
-    expect(fact.locator(".fact-value")).to_have_text(f"{slope} mm/year")
-    expect(fact.locator(".fact-sub")).to_have_text(TREND_WORDS[trend])
-    assert f"Trend (Sen's slope): {slope} mm/year, {TREND_WORDS[trend]}" in every_text_shown(page)
+def test_the_card_and_the_charts_legend_show_the_trend_label_of_the_corrected_test(open_page, site):
+    districts = api(site, "/api/dataset")["districts"]
+    examples = list({row["trend"]["corrected_trend"]: row for row in districts}.values())
+    examples += [row for row in districts if row["trend"]["trend"] != row["trend"]["corrected_trend"]][:1]
+    for row in examples:
+        word = TREND_WORDS[row["trend"]["corrected_trend"]]
+        page = open_page(f"#/dataset?district={row['district_id']}", DATASET_TITLE)
+        expect(page.locator(".explorer-charts canvas")).to_have_count(2)
+        slope = signed(row["trend"]["sen_slope_mm_per_year"], 2)
+        fact = page.locator(".fact", has_text="Sen's slope")
+        expect(fact.locator(".fact-value")).to_have_text(f"{slope} mm/year")
+        expect(fact.locator(".fact-sub")).to_have_text(word)
+        assert f"Trend (Sen's slope): {slope} mm/year, {word}" in every_text_shown(page), row["name"]
 
 
 def test_no_page_shows_a_p_value_in_its_text_its_charts_or_its_tooltips(open_page, site):

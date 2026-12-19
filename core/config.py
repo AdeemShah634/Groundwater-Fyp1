@@ -83,6 +83,7 @@ LARGEST_JUMPS_TO_REPORT = 5
 
 MONTHS_PER_YEAR = 12
 SIGNIFICANCE_LEVEL = 0.05
+TREND_WORDS = {"decreasing": "Falling", "increasing": "Rising", "no trend": "No clear trend"}
 WETTEST_MONTHS = 3
 
 VARIABLE_GROUNDWATER = "groundwater"
@@ -282,9 +283,9 @@ USER_NOTES = {
               f"{MODEL_LABELS[RELIABLE_YARDSTICK]} is the yardstick, a simple forecast a model must beat: it repeats "
               "the same month of the year before.",
     "choice": MODEL_SHOWN_CAUTION,
-    "trend": "Read the rising and falling labels with care: the plain trend test used for them is overconfident, "
-             "because neighbouring months are nearly the same measurement. A corrected test finds about half as "
-             "many significant falls.",
+    "trend": "The rising and falling labels come from the corrected trend test, which allows for neighbouring months "
+             "being nearly the same measurement. The plain test, also given, is overconfident, so the labels do not "
+             "use it.",
     "boundary_mismatch": "This district's map border and its census (PBS) border differ by more than 20% in area, so "
                          "its per-km² figures are approximate.",
     "grace_gap": f"{GRACE_GAP_FIRST_MONTH} to {GRACE_GAP_LAST_MONTH}: between the GRACE and GRACE-FO satellite "

@@ -196,9 +196,29 @@ def test_corrected_test_treats_identical_months_as_one_piece_of_evidence_per_yea
     count = len(yearly)
     z_value = s / math.sqrt(count * (count - 1) * (2 * count + 5) / 18)
     expected = 2 * (1 - statistics.NormalDist().cdf(abs(z_value)))
-    found = analysis.groundwater_checks(groundwater).iloc[0]["corrected_p_value"]
+    found = analysis.groundwater_trend_rows(groundwater).iloc[0]["corrected_p_value"]
     assert found == pytest.approx(expected, abs=1e-9)
     assert single_trend([value for value in yearly for _ in range(12)])["mk_p_value"] < found
+
+
+@pytest.mark.parametrize("slope, p_value, label", [(-0.2, 0.01, "decreasing"), (0.2, 0.01, "increasing"),
+                                                   (-0.2, 0.05, "no trend"), (0.2, 0.3, "no trend"),
+                                                   (0.0, 0.01, "no trend")])
+def test_corrected_label_needs_a_corrected_p_value_below_005_and_takes_the_sign_of_the_slope(slope, p_value, label):
+    assert analysis.corrected_trend(slope, p_value) == label
+
+
+def test_only_the_groundwater_rows_carry_a_corrected_p_value(tables):
+    trends = tables["trends"]
+    groundwater = trends["variable"] == config.VARIABLE_GROUNDWATER
+    assert trends.loc[groundwater, "corrected_p_value"].notna().all()
+    assert trends.loc[~groundwater, "corrected_p_value"].isna().all()
+
+
+def test_every_start_of_the_year_finds_a_steady_fall():
+    groundwater = monthly_table([YEARLY_CYCLE[month % 12] - 3.0 * month / 12 for month in range(MONTHS_IN_RECORD)])
+    counts = analysis.start_month_counts(groundwater, analysis.groundwater_trend_rows(groundwater))
+    assert counts == [{"decreasing": 1, "increasing": 0, "no trend": 0}] * 12
 
 
 def test_gap_free_slope_ignores_the_gap_months():
@@ -324,6 +344,7 @@ RECORDED_RESULTS = {
         "groundwater_labels": {"decreasing": 21, "increasing": 4, "no trend": 10},
         "rainfall_labels": {"decreasing": 0, "increasing": 7, "no trend": 28},
         "corrected": 10,
+        "corrected_labels": {"decreasing": 10, "increasing": 0, "no trend": 25},
     },
     "2026-09": {
         "evidence": [(config.TEST_TUBEWELLS, False, -0.463, 0.0051), (config.TEST_TUBEWELLS, True, -0.447, 0.0194),
@@ -336,6 +357,7 @@ RECORDED_RESULTS = {
         "groundwater_labels": {"decreasing": 22, "increasing": 3, "no trend": 10},
         "rainfall_labels": {"decreasing": 0, "increasing": 1, "no trend": 34},
         "corrected": 10,
+        "corrected_labels": {"decreasing": 10, "increasing": 0, "no trend": 25},
     },
 }
 
@@ -349,7 +371,15 @@ def test_results_recorded_for_the_current_data(tables):
         assert row["p_value"] == pytest.approx(p_value, abs=0.0001), test_name
     assert analysis.count_trends(tables["trends"], config.VARIABLE_GROUNDWATER) == recorded["groundwater_labels"]
     assert analysis.count_trends(tables["trends"], config.VARIABLE_RAINFALL_ANNUAL) == recorded["rainfall_labels"]
-    assert int((tables["checks"]["corrected_p_value"] < config.SIGNIFICANCE_LEVEL).sum()) == recorded["corrected"]
+    groundwater = analysis.groundwater_rows(tables["trends"], tables["checks"])
+    assert int((groundwater["corrected_p_value"] < config.SIGNIFICANCE_LEVEL).sum()) == recorded["corrected"]
+    assert analysis.count_labels(groundwater["corrected_trend"]) == recorded["corrected_labels"]
+
+
+def test_report_gives_the_dashboard_labels_from_the_corrected_test(tables, report):
+    labels = analysis.count_labels(analysis.groundwater_rows(tables["trends"], tables["checks"])["corrected_trend"])
+    assert (f"{labels['decreasing']} districts are labelled Falling, {labels['increasing']} Rising and "
+            f"{labels['no trend']} No clear trend.") in report
 
 
 @pytest.mark.parametrize("arguments, allowed", [

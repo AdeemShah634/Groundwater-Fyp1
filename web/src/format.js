@@ -29,7 +29,7 @@ export function signed(value, digits = 2) {
 }
 
 export function trendWord(row) {
-  return TREND_WORDS[row.trend.trend];
+  return TREND_WORDS[row.trend.corrected_trend];
 }
 
 export function bandName(meta) {

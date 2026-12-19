@@ -118,9 +118,14 @@ class YearAccuracy(BaseModel):
 
 class DistrictTrend(BaseModel):
     sen_slope_mm_per_year: float = Field(description="Sen's slope of groundwater storage (Seasonal Mann-Kendall)")
-    mk_p_value: float
-    trend: str = Field(description="increasing, decreasing or no trend (plain test; see notes.trend)")
-    significant: bool = Field(description="p-value below 0.05")
+    mk_p_value: float = Field(description="p-value of the plain seasonal test, which is overconfident")
+    trend: str = Field(description="increasing, decreasing or no trend from the plain test, kept for reference")
+    significant: bool = Field(description="Plain p-value below 0.05")
+    corrected_p_value: float = Field(description="p-value of the corrected seasonal test (Hirsch and Slack), which "
+                                                 "allows for neighbouring months being alike")
+    corrected_trend: str = Field(description="The label the dashboard shows: decreasing or increasing when the "
+                                             "corrected p-value is below 0.05, by the sign of Sen's slope, otherwise "
+                                             "no trend (see notes.trend)")
     line_start_mm: float = Field(description="The trend line at the first month: the stored slope through the median "
                                              "value at the median month, as pymannkendall draws it")
     line_end_mm: float = Field(description="The trend line at the newest month")

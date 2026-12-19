@@ -168,9 +168,12 @@ def test_the_dataset_answer_keeps_every_demand_quality_and_trend_field(client):
                                       "shares_pbs_figures_with"}
         assert set(row["quality"]) == {"months", "missing_groundwater", "missing_rainfall", "flagged_months",
                                        "grace_gap_months"}
-        assert set(row["trend"]) == {"sen_slope_mm_per_year", "mk_p_value", "trend", "significant", "line_start_mm",
-                                     "line_end_mm"}
+        assert set(row["trend"]) == {"sen_slope_mm_per_year", "mk_p_value", "trend", "significant", "corrected_p_value",
+                                     "corrected_trend", "line_start_mm", "line_end_mm"}
         assert row["trend"]["significant"] == (row["trend"]["mk_p_value"] < 0.05)
+        slope, corrected = row["trend"]["sen_slope_mm_per_year"], row["trend"]["corrected_p_value"] < 0.05
+        assert row["trend"]["corrected_trend"] == ("no trend" if not corrected else
+                                                   "decreasing" if slope < 0 else "increasing")
 
 
 def test_the_monthly_download_is_every_stored_month_as_csv(client, stored):

@@ -63,6 +63,7 @@ trends = Table(
     Column("sen_slope_mm_per_year", Double, nullable=False),
     Column("mk_p_value", Double, nullable=False),
     Column("trend", Text, nullable=False),
+    Column("corrected_p_value", Double),
 )
 
 evidence_tests = Table(
