@@ -1,5 +1,3 @@
-# The API: nine addresses that give the website the saved results.
-
 import logging
 import threading
 from contextlib import asynccontextmanager
@@ -60,7 +58,6 @@ CACHED = {"meta": build_meta, "districts": db.read_district_list, "boundaries": 
           "demand_csv": build_demand_csv}
 
 
-# Keeps the larger answers in memory until the pipeline saves new results.
 class ResultCache:
     def __init__(self):
         self.lock = threading.Lock()

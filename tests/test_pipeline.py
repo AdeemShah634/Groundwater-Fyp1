@@ -1,5 +1,3 @@
-# Tests that the pipeline runs its four steps in order and stops at a failure.
-
 import pytest
 
 from core import clean, db

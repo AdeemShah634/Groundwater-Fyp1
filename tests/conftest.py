@@ -1,5 +1,3 @@
-# Shared by the tests: the saved backtest, the test database, the browser and the running website.
-
 import csv
 
 import pytest
@@ -13,7 +11,6 @@ from scripts import start_dashboard
 TEST_DATABASE_NAME = "groundwater_test"
 
 
-# The saved backtest as plain numbers, so the tests can work out every score by hand.
 @pytest.fixture(scope="session")
 def saved_backtest():
     rows = []

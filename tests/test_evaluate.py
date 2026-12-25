@@ -1,5 +1,3 @@
-# Tests the backtest: the models see only past months, and the saved results are the right ones.
-
 import csv
 
 import numpy as np
@@ -51,7 +49,6 @@ def test_models_see_only_past_months(matrix, monkeypatch):
     assert seen == [date for date in dates for _ in range(3)]
 
 
-# Every month after the test date is changed by 100 mm. The forecasts and their ranges must equal the saved ones.
 def test_later_months_change_nothing(matrix):
     date = "2017-05"
     changed = matrix.loc[QUETTA].copy()

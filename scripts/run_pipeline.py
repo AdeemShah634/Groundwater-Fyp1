@@ -1,5 +1,3 @@
-# Runs the four steps in order, from the raw files to the database.
-
 import argparse
 import logging
 import subprocess

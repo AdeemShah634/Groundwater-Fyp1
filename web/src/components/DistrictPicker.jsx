@@ -1,5 +1,3 @@
-// The list for choosing a district.
-
 export default function DistrictPicker({ districts, selectedId, onSelect }) {
   return (
     <label className="picker">

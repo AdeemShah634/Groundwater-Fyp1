@@ -1,5 +1,3 @@
-# Tests the three methods on past dates, measures their errors and makes the final forecasts.
-
 import datetime
 import hashlib
 import json
@@ -23,7 +21,6 @@ def to_periods(months):
     return [pd.Period(month, freq="M") for month in months]
 
 
-# The first four forecasts must end before the last five start, so no month both chooses and measures a model.
 def check_cutoffs(months):
     horizon = config.FORECAST_HORIZON_MONTHS
     tuning = to_periods(config.TUNING_ORIGINS)
@@ -48,7 +45,6 @@ def horizon_year(horizon_month):
 def backtest_district(district_id, values, origins, candidates):
     tables = []
     for origin in to_periods(origins):
-        # The method sees only the months up to the test date.
         history = values.loc[:origin]
         for model, settings in candidates.items():
             for setting in settings:
@@ -144,7 +140,6 @@ def input_matrix(combined_csv=config.COMBINED_CSV):
     return forecast.monthly_values(groundwater)
 
 
-# The models are fitted again only when the data, the settings or this code change.
 def input_fingerprint(matrix):
     settings = (config.FORECAST_HORIZON_MONTHS, config.FORECAST_INTERVAL_WIDTH, config.FORECAST_MODELS,
                 config.TUNING_ORIGINS, config.REPORTING_ORIGINS, config.PROPHET_CHANGEPOINT_PRIOR_SCALES,

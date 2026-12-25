@@ -1,5 +1,3 @@
-# Tests that the raw files are unchanged and complete, and that damaged files are refused.
-
 import json
 
 import pandas as pd

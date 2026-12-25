@@ -1,5 +1,3 @@
-# Starts and stops the database, the API and the website, for start_fyp1.bat and stop_fyp1.bat.
-
 import argparse
 import logging
 import shutil

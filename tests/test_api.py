@@ -1,5 +1,3 @@
-# Tests the nine API addresses.
-
 import datetime
 import io
 

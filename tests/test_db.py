@@ -1,5 +1,3 @@
-# Tests that the database holds the same values as the files.
-
 import datetime
 
 import pandas as pd
@@ -23,7 +21,6 @@ def connection(database_url, summary):
     engine.dispose()
 
 
-# Compares every value of a database table with the file, without rounding.
 def assert_same(stored, file):
     stored = stored[file.columns].copy()
     for column in {"month", "origin", "trained_until"} & set(stored.columns):
@@ -69,7 +66,6 @@ def test_results_equal_the_files(connection, read, path):
     assert_same(read(connection), pd.read_csv(path))
 
 
-# District 1 already has this month, and there is no district 99.
 @pytest.mark.parametrize("district_id", [1, 99])
 def test_bad_rows_are_refused(connection, district_id):
     row = pd.DataFrame([{"district_id": district_id, "month": datetime.date(2003, 2, 1), "rain_mm": 1.0,

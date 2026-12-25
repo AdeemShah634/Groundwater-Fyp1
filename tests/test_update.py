@@ -1,5 +1,3 @@
-# Tests the update script with made-up downloads. Nothing is asked from Earth Engine.
-
 import json
 import re
 
@@ -27,7 +25,6 @@ def made_up_shapes():
             for code, name in enumerate(config.DISTRICT_NAMES, start=1)]
 
 
-# A small project whose files end in May 2026, while Earth Engine already has August 2026.
 @pytest.fixture
 def pipeline_runs(tmp_path, monkeypatch):
     updates = tmp_path / "data" / "raw" / "satellite_updates"

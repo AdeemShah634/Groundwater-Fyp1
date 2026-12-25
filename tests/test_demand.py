@@ -1,5 +1,3 @@
-# Tests that the census figures reach the right districts.
-
 import sys
 
 import pandas as pd

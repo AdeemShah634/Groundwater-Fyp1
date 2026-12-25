@@ -1,5 +1,3 @@
-// Settings for building and serving the website.
-
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 

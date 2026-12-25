@@ -1,5 +1,3 @@
-# Tests the accuracy figures and the H rule against a count by hand.
-
 import csv
 import math
 import statistics
@@ -13,7 +11,6 @@ from core import clean, config, evaluate, model_choice
 DISTRICTS = range(1, 36)
 
 
-# RMSE, MAE and the share of real values inside the 80% range, for each group of rows.
 def scores_by_hand(rows, *keys):
     groups = defaultdict(list)
     for row in rows:
@@ -82,7 +79,6 @@ def test_yearly_figures_by_hand(comparison, saved_backtest):
         assert row["coverage_pct"] == pytest.approx(by_year[year, model]["inside"])
 
 
-# One step of three months for 20 districts, in both groups of test dates. Seasonal naive is always 2 mm off.
 def made_up_backtest(wins, inside=60):
     rows = []
     for origin in ("2009-05-01", "2017-05-01"):

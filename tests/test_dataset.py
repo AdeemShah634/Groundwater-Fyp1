@@ -1,5 +1,3 @@
-# Tests the figures of the Dataset Explorer page.
-
 import pandas as pd
 import pytest
 

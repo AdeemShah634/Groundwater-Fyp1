@@ -1,5 +1,3 @@
-# Downloads newer months from Google Earth Engine, checks and saves them, and runs the pipeline.
-
 import argparse
 import json
 import logging

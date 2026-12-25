@@ -1,5 +1,3 @@
-// The Overview page: the project at a glance.
-
 import { useAnswers } from "../api.js";
 import { monthLabel, monthName } from "../format.js";
 import { routeHash } from "../route.js";

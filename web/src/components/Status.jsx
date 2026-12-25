@@ -1,5 +1,3 @@
-// The loading message and the error message.
-
 export function Loading({ text }) {
   return (
     <div className="status" role="status">

@@ -1,5 +1,3 @@
-# Tests Sen's slope and the trend tests against a calculation by hand.
-
 import csv
 import itertools
 import math
@@ -33,7 +31,6 @@ def yearly_totals(rain):
     return [sum(whole_years[start:start + 12]) for start in range(0, len(whole_years), 12)]
 
 
-# Sen's slope and the p-value. Each group holds one value a year; only values of the same group are compared.
 def trend_by_hand(groups):
     slopes, score, variance = [], 0, 0
     for values in groups:
@@ -87,7 +84,6 @@ def test_rainfall_trends_by_hand(trends):
         assert row["mk_p_value"] == pytest.approx(p_value, abs=1e-9)
 
 
-# If all 12 months of a year are the same, they must count as one piece of evidence, not as twelve.
 def test_corrected_trend_by_hand():
     yearly = [3, 1, 4, 2, 6, 5, 8, 7, 9, 12, 10, 11, 14, 13, 15, 18, 16, 17, 20, 19, 21, 23, 22]
     years = len(yearly)

@@ -1,5 +1,3 @@
-# Checks the raw files and joins groundwater and rainfall into one table. No value is changed or filled in.
-
 import hashlib
 import json
 from pathlib import Path

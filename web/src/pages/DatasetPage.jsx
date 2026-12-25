@@ -1,5 +1,3 @@
-// The Dataset Explorer page: one district's data, the table of all districts and the downloads.
-
 import { useMemo, useState } from "react";
 import { useAnswers } from "../api.js";
 import { count, mm, monthLabel, signed, trendWord } from "../format.js";

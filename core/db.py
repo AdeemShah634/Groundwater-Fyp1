@@ -1,5 +1,3 @@
-# Creates the database tables, fills them with the results and reads them for the API.
-
 from datetime import datetime, timezone
 
 import pandas as pd
@@ -391,7 +389,6 @@ def load_problems(connection, loaded):
     return problems
 
 
-# Everything is loaded in one go: if a check fails, the database keeps its old content.
 def load_database(database_url=None, districts_geojson=config.DISTRICTS_GEOJSON, combined_csv=config.COMBINED_CSV,
                   demand_csv=config.DEMAND_CSV, forecast_csv=config.FORECAST_CSV, backtest_csv=config.BACKTEST_CSV,
                   accuracy_csv=config.ACCURACY_CSV, forecast_run_file=config.FORECAST_RUN_FILE, run=None):

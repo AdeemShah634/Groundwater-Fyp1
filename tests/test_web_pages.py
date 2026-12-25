@@ -1,5 +1,3 @@
-# Tests the four pages in a real browser, on a laptop and on a phone.
-
 import json
 import re
 import urllib.request
@@ -11,7 +9,6 @@ from playwright.sync_api import expect
 from core import config
 
 SCREENS = {"laptop": {"width": 1440, "height": 900}, "phone": {"width": 390, "height": 844}}
-# Address: name of the tab, heading of the page and number of charts.
 PAGES = {
     "#/overview": ("Overview", config.PROJECT_TITLE, 0),
     "#/dataset": ("Dataset Explorer", "Dataset Explorer", 2),

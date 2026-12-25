@@ -1,5 +1,3 @@
-# Measures the groundwater and rainfall trends with Sen's slope and the Mann-Kendall tests.
-
 import pandas as pd
 import pymannkendall
 
@@ -23,8 +21,6 @@ def twelve_month_totals(rainfall):
     return whole_years.T.groupby(window_ends).sum(min_count=months_per_year).T
 
 
-# Sen's slope: take the change per year between every two years, then the middle one of all these changes.
-# The test compares each month with the same month of other years, so the seasons do not look like a trend.
 def seasonal_test(values):
     return pymannkendall.seasonal_test(values, period=config.MONTHS_PER_YEAR, alpha=config.SIGNIFICANCE_LEVEL)
 
@@ -33,8 +29,6 @@ def annual_test(values):
     return pymannkendall.original_test(values, alpha=config.SIGNIFICANCE_LEVEL)
 
 
-# Groundwater changes slowly, so nearby months are alike and a trend can look clearer than it is.
-# This test allows for that. A fall is called clear only if this test finds it too.
 def corrected_test(values):
     return pymannkendall.correlated_seasonal_test(values, period=config.MONTHS_PER_YEAR)
 

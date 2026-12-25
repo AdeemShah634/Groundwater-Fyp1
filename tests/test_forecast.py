@@ -1,5 +1,3 @@
-# Tests the three forecasting methods.
-
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
@@ -15,7 +13,6 @@ def monthly_series(values):
     return pd.Series(np.asarray(values, dtype=float), index=pd.period_range("2003-02", periods=len(values), freq="M"))
 
 
-# The same pattern every year, 11 mm from its lowest to its highest month.
 def yearly_cycle(months):
     return 500 + np.resize([5.0, 9, 2, 7, 1, 8, 3, 6, 4, 0, 10, 11], months)
 

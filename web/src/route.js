@@ -1,5 +1,3 @@
-// Reads the page and the district from the web address, for example #/dataset?district=28.
-
 import { useEffect, useState } from "react";
 
 const PAGES = ["overview", "dataset", "models", "about"];

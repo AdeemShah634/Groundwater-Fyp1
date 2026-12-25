@@ -1,5 +1,3 @@
-// The About page: the data sources, how to read the numbers, and how the system is built.
-
 import { Fragment } from "react";
 
 export const SOURCES = [

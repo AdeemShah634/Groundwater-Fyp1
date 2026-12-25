@@ -1,12 +1,9 @@
-# The three forecasting methods: ARIMA, Prophet and Seasonal naive.
-
 import contextlib
 import logging
 import time
 import warnings
 from concurrent.futures import as_completed
 
-# Set before Prophet is imported, to keep its start-up messages off the screen.
 logging.getLogger("cmdstanpy").disabled = True
 logging.getLogger("prophet.plot").disabled = True
 
@@ -97,7 +94,6 @@ def fit_arima(history, candidate, vague_start=False):
         return model.fit(method_kwargs={"maxiter": config.ARIMA_MAX_ITERATIONS})
 
 
-# A few series cannot start the usual way. They get a looser start, and the fit is marked.
 def fitted_arima(history, candidate):
     try:
         result = fit_arima(history, candidate)

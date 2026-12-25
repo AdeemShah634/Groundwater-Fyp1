@@ -1,5 +1,3 @@
-// The bar at the top: the project title and the four page tabs.
-
 import { useEffect, useRef, useState } from "react";
 import { routeHash } from "../route.js";
 

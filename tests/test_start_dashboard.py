@@ -1,5 +1,3 @@
-# Tests the start and stop files and the script behind them.
-
 import contextlib
 import subprocess
 
@@ -73,7 +71,6 @@ def test_silent_server_stops_the_start(monkeypatch):
         start_dashboard.wait_until_answers("http://127.0.0.1:1/", seconds=1)
 
 
-# Process 1100 uses another port, 3300 is only a visitor, and 4400 is not Python or Node.
 def test_stop_ends_only_the_dashboard(monkeypatch):
     ended = []
 
