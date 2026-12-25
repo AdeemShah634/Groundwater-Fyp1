@@ -901,6 +901,13 @@ tbody tr.row-shown {
   border-bottom: 0;
 }
 
+.reading-notes {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding-left: 18px;
+}
+
 .pipeline,
 .tiers {
   display: grid;

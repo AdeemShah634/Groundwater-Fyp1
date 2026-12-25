@@ -142,6 +142,15 @@ def test_h_matches_the_api(open_page, site):
     expect(page.get_by_role("img", name=re.compile(f"dashed line marks H = {months} months"))).to_be_visible()
 
 
+def test_pages_explain_the_numbers(open_page):
+    for address in ("#/dataset", "#/models"):
+        note = open_page(address).locator(".chart-source", has_text="GRACE")
+        expect(note).to_contain_text("not the depth of water in a well")
+    page = open_page("#/about")
+    card = page.locator("section.card", has=page.get_by_role("heading", name="How to read the numbers"))
+    expect(card.locator("li")).to_have_count(3)
+
+
 def test_about_lists_five_sources(open_page):
     sources = open_page("#/about").locator(".sources li")
     expect(sources).to_have_count(5)

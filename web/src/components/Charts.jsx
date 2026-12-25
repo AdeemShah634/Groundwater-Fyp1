@@ -18,6 +18,7 @@ import { TRACK_RECORD_YEAR_TICK_STEP, YEAR_TICK_STEP } from "../settings.js";
 
 const POINT_STYLES = { o: "circle", s: "rect", "^": "triangle" };
 const NEAR_LOWEST = "Close to the lowest level on record";
+const STORED_WATER = "Values are district averages of stored water, not the depth of water in a well.";
 const GROUNDWATER_SOURCE = "Source: NASA GLDAS-2.2 GRACE-DA";
 const RAINFALL_SOURCE = "Source: CHIRPS";
 
@@ -233,7 +234,8 @@ export function GroundwaterChart({ name, monthly: record, forecast, model, meta,
         />
       </div>
       <p className="chart-source">
-        ▼ Close to or below the lowest level on record. Grey: between the GRACE missions. {GROUNDWATER_SOURCE}.
+        ▼ Close to or below the lowest level on record. Grey: between the GRACE missions. {STORED_WATER}{" "}
+        {GROUNDWATER_SOURCE}.
       </p>
     </figure>
   );
@@ -333,7 +335,7 @@ export function RecordChart({ name, monthly, row, meta }) {
         />
       </div>
       <p className="chart-source">
-        ▼ {NEAR_LOWEST}. Grey: between the GRACE missions. {GROUNDWATER_SOURCE}.
+        ▼ {NEAR_LOWEST}. Grey: between the GRACE missions. {STORED_WATER} {GROUNDWATER_SOURCE}.
       </p>
     </figure>
   );

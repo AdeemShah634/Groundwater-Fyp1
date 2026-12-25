@@ -1,4 +1,4 @@
-// The About page: the data sources and how the system is built.
+// The About page: the data sources, how to read the numbers, and how the system is built.
 
 import { Fragment } from "react";
 
@@ -49,6 +49,13 @@ export const SOURCES = [
     via: "Google Earth Engine community catalogue",
     links: [{ label: "Catalogue page", url: "https://gee-community-catalog.org/projects/gaul/" }],
   },
+];
+
+const READING_NOTES = [
+  "Groundwater is the amount of water stored underground, in millimetres, averaged over a whole district. It is not "
+    + "a well measurement.",
+  "NASA's model does not include pumping, so the data may not show the full effect of heavy tubewell use.",
+  "The forecasts are estimates. Do not use them alone to decide where to drill.",
 ];
 
 const STEPS = [
@@ -117,6 +124,15 @@ export default function AboutPage() {
                 ))}
               </span>
             </li>
+          ))}
+        </ul>
+      </section>
+
+      <section className="card">
+        <h2>How to read the numbers</h2>
+        <ul className="reading-notes">
+          {READING_NOTES.map((note) => (
+            <li key={note}>{note}</li>
           ))}
         </ul>
       </section>
