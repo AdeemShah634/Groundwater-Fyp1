@@ -1,3 +1,5 @@
+# Starts and stops the database, the API and the website, for start_fyp1.bat and stop_fyp1.bat.
+
 import argparse
 import logging
 import shutil
@@ -54,7 +56,7 @@ def ensure_results():
     if results_are_current():
         logger.info("The database holds the results for data to %s.", config.LAST_MONTH)
         return
-    logger.info("The database does not hold the results for data to %s: running the pipeline (a few minutes)...",
+    logger.info("The database has no results for data to %s: running the pipeline (a few minutes)...",
                 config.LAST_MONTH)
     subprocess.run([sys.executable, "-m", "scripts.run_pipeline"], cwd=config.PROJECT_ROOT, check=True)
 
@@ -83,9 +85,9 @@ def wait_until_answers(url, process=None, seconds=config.SERVER_START_TIMEOUT_SE
         if answers(url):
             return
         if process is not None and process.poll() is not None:
-            raise DashboardError(f"The server for {url} stopped while starting (exit code {process.returncode}).")
+            raise DashboardError(f"The server for {url} stopped while starting: run stop_fyp1.bat, then start again.")
         time.sleep(0.5)
-    raise DashboardError(f"{url} did not answer within {seconds} seconds.")
+    raise DashboardError(f"{url} did not answer within {seconds} seconds: run stop_fyp1.bat, then start again.")
 
 
 def start_servers(node):
@@ -155,15 +157,14 @@ def stop_servers():
 def stop_database():
     docker = program("docker", "Install Docker Desktop, open it and wait for 'Engine running'.")
     if subprocess.run([docker, "compose", "down"], cwd=config.PROJECT_ROOT).returncode != 0:
-        raise DashboardError("Docker could not stop the database: open Docker Desktop, wait for 'Engine running', then "
-                        "run this again.")
+        raise DashboardError("Docker could not stop the database: open Docker Desktop, then run this again.")
 
 
 def stop_everything():
     if not stop_servers():
         logger.info("The API and the website were not running.")
     stop_database()
-    logger.info("Everything is stopped. The database's data is kept, so the next start is quick.")
+    logger.info("Everything is stopped. The data in the database is kept.")
 
 
 def main(check=False, open_browser=True):
@@ -184,7 +185,7 @@ def main(check=False, open_browser=True):
         logger.info("Press Ctrl+C to stop.")
         while all(process.poll() is None for process in started):
             time.sleep(1)
-        logger.warning("A server stopped by itself; stopping the others.")
+        logger.warning("A server stopped, so the other one is stopped too.")
     except KeyboardInterrupt:
         logger.info("Stopping...")
     finally:

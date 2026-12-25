@@ -1,3 +1,5 @@
+// The Model comparison page: the accuracy of the three methods, H and one district's forecast.
+
 import { useAnswers } from "../api.js";
 import { bandName, mm, monthLabel } from "../format.js";
 import { CoverageChart, ErrorByYearChart, GroundwaterChart } from "../components/Charts.jsx";

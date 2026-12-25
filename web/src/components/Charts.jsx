@@ -1,3 +1,5 @@
+// All the graphs: groundwater, rainfall, error by year and how often the 80% range was right.
+
 import { useMemo } from "react";
 import {
   BarElement,

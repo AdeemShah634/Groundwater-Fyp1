@@ -1,3 +1,5 @@
+# The API: nine addresses that give the website the saved results.
+
 import logging
 import threading
 from contextlib import asynccontextmanager
@@ -21,8 +23,8 @@ def build_meta(connection):
         "title": config.PROJECT_TITLE,
         **db.read_coverage(connection),
         "horizon_months": config.FORECAST_HORIZON_MONTHS,
-        "models": [{"model": model, "label": config.MODEL_LABELS[model], "plain_label": config.MODEL_PLAIN_LABELS[model],
-                    "colour": config.MODEL_COLOURS[model],
+        "models": [{"model": model, "label": config.MODEL_LABELS[model],
+                    "plain_label": config.MODEL_PLAIN_LABELS[model], "colour": config.MODEL_COLOURS[model],
                     "marker": config.MODEL_MARKERS[model], "has_band": model in config.MODELS_WITH_BAND,
                     "is_model_shown": model == config.MODEL_SHOWN,
                     "is_yardstick": model not in config.FORECASTING_MODELS}
@@ -58,6 +60,7 @@ CACHED = {"meta": build_meta, "districts": db.read_district_list, "boundaries": 
           "demand_csv": build_demand_csv}
 
 
+# Keeps the larger answers in memory until the pipeline saves new results.
 class ResultCache:
     def __init__(self):
         self.lock = threading.Lock()
@@ -92,25 +95,24 @@ def no_such_district(district_id):
 router = APIRouter(prefix=config.API_PREFIX)
 
 
-@router.get("/meta", response_model=schemas.Meta,
-            summary="What the data covers, when it was last updated, and the labels and colours to show")
+@router.get("/meta", response_model=schemas.Meta, summary="Title, months, models and colours")
 def meta(request: Request, connection=Depends(open_connection)):
     return cached(request, connection, "meta")
 
 
-@router.get("/districts", response_model=list[schemas.District], summary="The 35 districts, in district_id order")
+@router.get("/districts", response_model=list[schemas.District], summary="The 35 districts")
 def district_list(request: Request, connection=Depends(open_connection)):
     return cached(request, connection, "districts")
 
 
 @router.get("/boundaries", response_class=Response, responses={200: {"content": {"application/geo+json": {}}}},
-            summary="The district shapes for the study-area drawing: GeoJSON, simplified for the web")
+            summary="District shapes for the map")
 def boundaries(request: Request, connection=Depends(open_connection)):
     return Response(cached(request, connection, "boundaries"), media_type="application/geo+json")
 
 
 @router.get("/districts/{district_id}/monthly", response_model=schemas.MonthlySeries,
-            summary="One district's real months: groundwater, rainfall, quality flags and floor months")
+            summary="Groundwater and rainfall of one district")
 def district_monthly(district_id: int = Path(ge=1), connection=Depends(open_connection)):
     series = db.read_district_monthly(connection, district_id)
     if series is None:
@@ -119,7 +121,7 @@ def district_monthly(district_id: int = Path(ge=1), connection=Depends(open_conn
 
 
 @router.get("/districts/{district_id}/forecast", response_model=schemas.ForecastSeries,
-            summary="One district's 60-month forecast, from the model shown unless another model is asked for")
+            summary="Forecast of one district for the next 60 months")
 def district_forecast(district_id: int = Path(ge=1), model: Model = Query(Model(config.MODEL_SHOWN)),
                       connection=Depends(open_connection)):
     series = db.read_district_forecast(connection, district_id, model.value)
@@ -128,16 +130,12 @@ def district_forecast(district_id: int = Path(ge=1), model: Model = Query(Model(
     return series
 
 
-@router.get("/model-accuracy", response_model=schemas.ModelComparison,
-            summary="The three methods compared on the backtest, why the model shown was chosen, and the reliable "
-                    "horizon H")
+@router.get("/model-accuracy", response_model=schemas.ModelComparison, summary="Accuracy of the three methods, and H")
 def model_accuracy(request: Request, connection=Depends(open_connection)):
     return cached(request, connection, "model_accuracy")
 
 
-@router.get("/dataset", response_model=schemas.Dataset,
-            summary="Every district's data at a glance: the newest 12 months against the long-term average, the "
-                    "trend, the floor, how complete the data are, and the demand figures")
+@router.get("/dataset", response_model=schemas.Dataset, summary="Newest value, trend and demand of every district")
 def dataset_overview(request: Request, connection=Depends(open_connection)):
     return cached(request, connection, "dataset")
 
@@ -147,13 +145,13 @@ def csv_download(text, name):
 
 
 @router.get("/download/monthly.csv", response_class=Response, responses={200: {"content": {"text/csv": {}}}},
-            summary="Download every district's months as CSV: the cleaned groundwater and rainfall dataset")
+            summary="Download groundwater and rainfall as CSV")
 def download_monthly(request: Request, connection=Depends(open_connection)):
     return csv_download(cached(request, connection, "monthly_csv"), config.DOWNLOAD_NAMES["monthly"])
 
 
 @router.get("/download/demand.csv", response_class=Response, responses={200: {"content": {"text/csv": {}}}},
-            summary="Download the demand figures (population 2023, tubewells 2024) of every district as CSV")
+            summary="Download population and tubewells as CSV")
 def download_demand(request: Request, connection=Depends(open_connection)):
     return csv_download(cached(request, connection, "demand_csv"), config.DOWNLOAD_NAMES["demand"])
 
@@ -182,12 +180,9 @@ async def lifespan(app):
 
 
 def create_app(database_url=None, warm_cache=True):
-    app = FastAPI(title=f"{config.PROJECT_TITLE} — API", version=config.API_VERSION, lifespan=lifespan,
-                  description="Read-only access to the results the pipeline saved: districts, monthly groundwater "
-                              "and rainfall, forecasts, model accuracy, every district's data at a "
-                              "glance and the cleaned dataset as CSV downloads. "
-                              "Groundwater is stored water in mm, not the depth to the water table; every value is "
-                              "an average over the whole district.")
+    app = FastAPI(title=f"{config.PROJECT_TITLE} - API", version=config.API_VERSION, lifespan=lifespan,
+                  description="Groundwater, rainfall and forecasts for the 35 districts of Balochistan. Groundwater is "
+                              "stored water in mm, averaged over a whole district. It is not a well measurement.")
     app.state.database_url = database_url
     app.state.warm_cache = warm_cache
     app.state.cache = ResultCache()

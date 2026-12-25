@@ -1,3 +1,5 @@
+# All the settings in one place: files, dates, model settings, limits and labels.
+
 import os
 import re
 from pathlib import Path
@@ -39,9 +41,11 @@ DISTRICT_NAMES = (
 FIRST_MONTH = "2003-02"
 LAST_MONTH = SATELLITE_DIR.name
 
+# No GRACE satellite was measuring in these months, so the values come from the model only.
 GRACE_GAP_FIRST_MONTH = "2017-07"
 GRACE_GAP_LAST_MONTH = "2018-05"
 
+# A month is complete with at least 25 daily groundwater images and all six 5-day rainfall totals.
 MIN_DAILY_IMAGES_PER_MONTH = 25
 PENTADS_PER_MONTH = 6
 
@@ -81,6 +85,8 @@ MODEL_PLAIN_LABELS = {**MODEL_LABELS, MODEL_SEASONAL_NAIVE: "Seasonal naive (sam
 MODEL_SHOWN = MODEL_ARIMA
 MODELS_WITH_BAND = tuple(model for model in FORECAST_MODELS if model != MODEL_SEASONAL_NAIVE)
 
+# The nine test dates. At each date a method sees only the months up to it and forecasts the next 60.
+# The first four dates choose the model settings, the last five measure the accuracy.
 TUNING_ORIGINS = ("2009-05", "2010-05", "2011-05", "2012-05")
 REPORTING_ORIGINS = ("2017-05", "2018-05", "2019-05", "2020-05", "2021-05")
 
@@ -97,8 +103,10 @@ ARIMA_MAX_ITERATIONS = 200
 FORECAST_RANDOM_SEED = 2026
 FORECAST_WORKERS = 3
 
+# A month this close to the lowest value on record gets the small triangle on the graphs.
 FLOOR_MARGIN_MM = 0.5
 
+# The H rule, explained in core/model_choice.py.
 RELIABLE_BLOCK_MONTHS = 3
 RELIABLE_YARDSTICK = MODEL_SEASONAL_NAIVE
 RELIABLE_MIN_DISTRICTS = 18

@@ -1,3 +1,5 @@
+# The fields in each API answer.
+
 from pydantic import BaseModel, Field
 
 

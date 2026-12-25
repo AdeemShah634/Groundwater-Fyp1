@@ -1,3 +1,5 @@
+# Matches the census districts to the map districts and writes demand_by_district.csv.
+
 import argparse
 import json
 import math
@@ -9,10 +11,13 @@ import pandas as pd
 
 from core import config
 
+# The census calls this district Surab.
 ALIASES = {"shaheedsikandarabad": "surab"}
 
+# The census counts Sibi and Lehri as one district.
 COMBINED_BLOCKS = {"sibi": ["sibi", "lehri"]}
 
+# The census has no tubewell number for Sohbatpur, so it is estimated from Jaffarabad.
 TUBEWELL_PROXY = {"sohbatpur": "jaffarabad"}
 
 
@@ -25,6 +30,7 @@ def norm(name: str) -> str:
 EARTH_RADIUS_KM = 6371.0088
 
 
+# The area inside a border line on the round Earth.
 def ring_area_km2(ring):
     total = 0.0
     n = len(ring)
@@ -80,10 +86,8 @@ def main():
     unmatched_map = sorted(k for k in map_keys - pbs_keys if k not in block_members)
     unmatched_pbs = sorted(pbs_keys - map_keys - set(COMBINED_BLOCKS))
     if unmatched_map or unmatched_pbs:
-        print("NAME MISMATCH - fix ALIASES at the top of this script, then run again.")
-        print("  On the map but not in PBS:", [m.set_index('key').district[k] for k in unmatched_map])
-        print("  In PBS but not on the map:", unmatched_pbs)
-        sys.exit(1)
+        sys.exit(f"These district names have no match: {unmatched_map + unmatched_pbs}. Add them to ALIASES in "
+                 "scripts/prepare_demand_data.py.")
 
     def block_of(k):
         for block, mems in COMBINED_BLOCKS.items():

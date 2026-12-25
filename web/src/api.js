@@ -1,3 +1,5 @@
+// Gets data from the API and keeps each answer until the page is reloaded.
+
 import { useCallback, useEffect, useState } from "react";
 
 const answers = new Map();

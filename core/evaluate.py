@@ -1,3 +1,5 @@
+# Tests the three methods on past dates, measures their errors and makes the final forecasts.
+
 import datetime
 import hashlib
 import json
@@ -21,19 +23,18 @@ def to_periods(months):
     return [pd.Period(month, freq="M") for month in months]
 
 
+# The first four forecasts must end before the last five start, so no month both chooses and measures a model.
 def check_cutoffs(months):
     horizon = config.FORECAST_HORIZON_MONTHS
     tuning = to_periods(config.TUNING_ORIGINS)
     reporting = to_periods(config.REPORTING_ORIGINS)
     problems = []
     if max(tuning) + horizon > min(reporting):
-        problems.append(f"a tuning forecast runs to {max(tuning) + horizon}, past the first reporting cut-off "
-                        f"{min(reporting)}")
+        problems.append(f"the first group runs to {max(tuning) + horizon}, past {min(reporting)}")
     if max(reporting) + horizon > months[-1]:
-        problems.append(f"a reporting forecast runs to {max(reporting) + horizon}, past the newest month "
-                        f"{months[-1]}")
+        problems.append(f"the second group runs to {max(reporting) + horizon}, past {months[-1]}")
     if problems:
-        raise clean.DataValidationError("Backtest cut-off points: " + "; ".join(problems))
+        raise clean.DataValidationError(f"Choose earlier test dates in core/config.py: {'; '.join(problems)}.")
 
 
 def from_tuning_cutoff(rows):
@@ -47,6 +48,7 @@ def horizon_year(horizon_month):
 def backtest_district(district_id, values, origins, candidates):
     tables = []
     for origin in to_periods(origins):
+        # The method sees only the months up to the test date.
         history = values.loc[:origin]
         for model, settings in candidates.items():
             for setting in settings:
@@ -142,6 +144,7 @@ def input_matrix(combined_csv=config.COMBINED_CSV):
     return forecast.monthly_values(groundwater)
 
 
+# The models are fitted again only when the data, the settings or this code change.
 def input_fingerprint(matrix):
     settings = (config.FORECAST_HORIZON_MONTHS, config.FORECAST_INTERVAL_WIDTH, config.FORECAST_MODELS,
                 config.TUNING_ORIGINS, config.REPORTING_ORIGINS, config.PROPHET_CHANGEPOINT_PRIOR_SCALES,
@@ -206,5 +209,5 @@ def run_forecasting(combined_csv=config.COMBINED_CSV, backtest_csv=config.BACKTE
         save_results(backtest, accuracy, forecasts, table, fingerprint, backtest_csv, accuracy_csv, forecast_csv,
                      run_file)
     else:
-        logger.info("Data, settings and code are unchanged, so the saved results were kept.")
+        logger.info("Nothing has changed, so the saved forecasts are kept.")
     return ran

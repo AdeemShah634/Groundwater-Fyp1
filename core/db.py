@@ -1,3 +1,5 @@
+# Creates the database tables, fills them with the results and reads them for the API.
+
 from datetime import datetime, timezone
 
 import pandas as pd
@@ -126,7 +128,8 @@ class DatabaseUnavailableError(Exception):
 def read_database_url(env_file=config.ENV_FILE):
     database_url = config.env_setting("DATABASE_URL", env_file)
     if not database_url:
-        raise DatabaseSettingsError(f"DATABASE_URL not found. Create {env_file} from .env.example.")
+        raise DatabaseSettingsError("DATABASE_URL is missing: copy .env.example, name the copy .env and set your "
+                                    "password.")
     return database_url
 
 
@@ -366,31 +369,29 @@ def load_problems(connection, loaded):
     problems = [f"{name}: expected {expected}, found {summary[name]}"
                 for name, expected in expected_counts.items() if summary[name] != expected]
     if [row["name"] for row in read_district_list(connection)] != list(config.DISTRICT_NAMES):
-        problems.append("district names or ids differ from core/config.py")
+        problems.append("wrong district names")
     if abs(summary["total_area_km2"] / config.MAP_TOTAL_AREA_KM2 - 1) * 100 > config.MAP_AREA_TOLERANCE_PERCENT:
-        problems.append(f"total area {summary['total_area_km2']:.0f} km2 is far from {config.MAP_TOTAL_AREA_KM2}")
+        problems.append(f"total area {summary['total_area_km2']:.0f} km2 instead of {config.MAP_TOTAL_AREA_KM2}")
     if summary["simplified_boundaries_kb"] > config.MAX_BOUNDARIES_KB:
-        problems.append(f"simplified boundaries are {summary['simplified_boundaries_kb']:.0f} KB")
+        problems.append(f"district shapes too large ({summary['simplified_boundaries_kb']:.0f} KB)")
     if summary["largest_area_change_percent"] > config.MAX_SIMPLIFIED_AREA_CHANGE_PERCENT:
-        problems.append(f"simplifying changed a district's area by {summary['largest_area_change_percent']:.2f}%")
+        problems.append(f"a simplified shape is {summary['largest_area_change_percent']:.2f}% off")
     stored = stored_rows(connection)
-    problems += [f"stored {name} rows differ from the rows that were loaded"
+    problems += [f"{name} differs from its file"
                  for name, rows in loaded.items() if not stored[name].equals(rows)]
 
     newest_month = loaded["groundwater_monthly"]["month"].max()
     trained_until = set(loaded["forecasts"]["trained_until"])
     if trained_until != {newest_month}:
-        problems.append(f"forecasts were trained to {sorted(map(str, trained_until))} but the data ends on "
-                        f"{newest_month}: run python -m scripts.run_pipeline")
+        problems.append(f"the forecasts do not start after {newest_month}")
     if summary["forecast_flags_out_of_date"]:
-        problems.append(f"{summary['forecast_flags_out_of_date']} below_floor flags disagree with the stored "
-                        "groundwater values: run python -m scripts.run_pipeline")
+        problems.append(f"{summary['forecast_flags_out_of_date']} forecast rows are out of date")
     if summary["backtest_rows_out_of_date"]:
-        problems.append(f"{summary['backtest_rows_out_of_date']} backtest rows were scored against other "
-                        "groundwater values than the stored ones: run python -m scripts.run_pipeline")
+        problems.append(f"{summary['backtest_rows_out_of_date']} backtest rows are out of date")
     return problems
 
 
+# Everything is loaded in one go: if a check fails, the database keeps its old content.
 def load_database(database_url=None, districts_geojson=config.DISTRICTS_GEOJSON, combined_csv=config.COMBINED_CSV,
                   demand_csv=config.DEMAND_CSV, forecast_csv=config.FORECAST_CSV, backtest_csv=config.BACKTEST_CSV,
                   accuracy_csv=config.ACCURACY_CSV, forecast_run_file=config.FORECAST_RUN_FILE, run=None):
@@ -420,7 +421,8 @@ def load_database(database_url=None, districts_geojson=config.DISTRICTS_GEOJSON,
                 insert_rows(connection, metadata.tables[name], rows)
             problems = load_problems(connection, loaded)
             if problems:
-                raise clean.DataValidationError("Database load: " + "; ".join(problems))
+                raise clean.DataValidationError("The database was not changed: run python -m scripts.run_pipeline "
+                                                f"--fresh ({'; '.join(problems)}).")
             if run is not None:
                 insert_run(connection, {"started_at": run["started_at"], "finished_at": datetime.now(timezone.utc),
                                         "data_last_month": groundwater["month"].max(),

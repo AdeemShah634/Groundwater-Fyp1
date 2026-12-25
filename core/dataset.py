@@ -1,3 +1,5 @@
+# Prepares the figures of the Dataset Explorer page and the two CSV downloads.
+
 import numpy as np
 import pandas as pd
 
@@ -8,6 +10,7 @@ DEMAND_COLUMNS = ["district_id", "district", "population_2023", "tubewells_total
                   "tubewells_per_100_km2", "tubewells_estimated", "shares_pbs_figures_with", "pct_individually_owned"]
 
 
+# The trend line goes through the middle value at the middle month, with Sen's slope.
 def trend_line(values, slope_per_year):
     present = np.flatnonzero(~np.isnan(values))
     start = np.nanmedian(values) - np.median(present) / config.MONTHS_PER_YEAR * slope_per_year

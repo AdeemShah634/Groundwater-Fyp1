@@ -1,3 +1,5 @@
+# Checks the raw files and joins groundwater and rainfall into one table. No value is changed or filled in.
+
 import hashlib
 import json
 from pathlib import Path
@@ -41,7 +43,7 @@ def ensure_checksums(raw_dir=config.RAW_DIR, checksums_file=config.CHECKSUMS_FIL
     current = compute_checksums(raw_dir, checksums_file)
     if not Path(checksums_file).exists():
         if not create_if_missing:
-            raise DataValidationError(f"{checksums_file} is missing, so the files cannot be proven unchanged")
+            raise DataValidationError(f"{checksums_file} is missing: restore it from git.")
         lines = [f"{fingerprint}  {name}" for name, fingerprint in current.items()]
         Path(checksums_file).write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
         return len(current)
@@ -52,7 +54,8 @@ def ensure_checksums(raw_dir=config.RAW_DIR, checksums_file=config.CHECKSUMS_FIL
     problems += [f"missing: {name}" for name in recorded.keys() - current.keys()]
     problems += [f"not recorded: {name}" for name in current.keys() - recorded.keys()]
     if problems:
-        raise DataValidationError("Raw files differ from CHECKSUMS.txt: " + "; ".join(sorted(problems)))
+        raise DataValidationError("The raw files are not the original ones: restore them from git "
+                                  f"({'; '.join(sorted(problems))}).")
     return len(current)
 
 
@@ -66,23 +69,23 @@ def expected_months(last_month=None):
 
 def validate_monthly(monthly, value_column, completeness_column, last_month=None):
     if set(monthly.columns) != {"district", "gaul2_code", "month", value_column, completeness_column}:
-        raise DataValidationError(f"Unexpected columns for {value_column}: {sorted(monthly.columns)}")
+        raise DataValidationError(f"The {value_column} file has the wrong columns: download it again.")
 
     problems = []
     names = set(monthly["district"])
     if names != set(config.DISTRICT_NAMES):
         wrong = names.symmetric_difference(config.DISTRICT_NAMES)
-        problems.append(f"district names differ from the 35 map names: {sorted(map(str, wrong))}")
+        problems.append(f"wrong district names {sorted(map(str, wrong))}")
     if monthly.duplicated(["district", "month"]).any():
-        problems.append(f"{int(monthly.duplicated(['district', 'month']).sum())} duplicate district-month rows")
+        problems.append(f"{int(monthly.duplicated(['district', 'month']).sum())} duplicate rows")
 
     expected_rows = pd.MultiIndex.from_product([sorted(config.DISTRICT_NAMES), expected_months(last_month)])
     found_rows = pd.MultiIndex.from_frame(monthly[["district", "month"]])
     if expected_rows.difference(found_rows).size or found_rows.difference(expected_rows).size:
-        problems.append(f"{expected_rows.difference(found_rows).size} expected rows absent, "
-                        f"{found_rows.difference(expected_rows).size} rows outside the expected months")
+        problems.append(f"{expected_rows.difference(found_rows).size} rows missing, "
+                        f"{found_rows.difference(expected_rows).size} rows too many")
     if problems:
-        raise DataValidationError(f"{value_column}: " + "; ".join(problems))
+        raise DataValidationError(f"The {value_column} file is wrong: download it again ({'; '.join(problems)}).")
 
 
 def build_flags(monthly, value_column, completeness_column, minimum_complete):
@@ -116,9 +119,8 @@ def check_usable(combined):
     if len(unusable):
         found = sorted(set(flags.stack()) & set(config.UNUSABLE_FLAGS))
         raise DataValidationError(
-            f"{len(unusable)} rows in {', '.join(sorted(unusable['month'].unique()))} are flagged {', '.join(found)}. "
-            "The later steps need whole months. Wait until the month is complete in Earth Engine, then download "
-            "again.")
+            f"{len(unusable)} rows in {', '.join(sorted(unusable['month'].unique()))} are {', '.join(found)}: "
+            "wait until the month is complete, then download it again.")
 
 
 def validate_boundaries(path=config.DISTRICTS_GEOJSON):
@@ -128,23 +130,23 @@ def validate_boundaries(path=config.DISTRICTS_GEOJSON):
 
     stated_crs = json.dumps(geojson.get("crs", "CRS84"))
     if "CRS84" not in stated_crs and "4326" not in stated_crs:
-        problems.append(f"unexpected coordinate system: {stated_crs}")
+        problems.append(f"wrong coordinate system {stated_crs}")
 
     names = [feature["properties"].get("district") for feature in features]
     if sorted(map(str, names)) != sorted(config.DISTRICT_NAMES):
-        problems.append(f"district names differ: {sorted(set(map(str, names)) ^ set(config.DISTRICT_NAMES))}")
+        problems.append(f"wrong district names {sorted(set(map(str, names)) ^ set(config.DISTRICT_NAMES))}")
     if any(not feature["properties"].get("gaul2_code") for feature in features):
         problems.append("a district has no GAUL code")
 
     for name, feature in zip(names, features):
         geometry = shape(feature["geometry"])
         if not geometry.is_valid or geometry.is_empty:
-            problems.append(f"invalid shape: {name}")
+            problems.append(f"{name} has a broken shape")
         elif not (config.MIN_LONGITUDE <= geometry.bounds[0] and geometry.bounds[2] <= config.MAX_LONGITUDE
                   and config.MIN_LATITUDE <= geometry.bounds[1] and geometry.bounds[3] <= config.MAX_LATITUDE):
-            problems.append(f"coordinates outside Balochistan: {name}")
+            problems.append(f"{name} is outside Balochistan")
     if problems:
-        raise DataValidationError("Boundaries: " + "; ".join(problems))
+        raise DataValidationError(f"The district shapes are wrong: download them again ({'; '.join(problems)}).")
 
 
 def to_multipolygon(geometry):
@@ -201,14 +203,14 @@ def check_demand_files(population_csv=config.POPULATION_CSV, tubewells_csv=confi
     if empty_tubewells != [config.PBS_DISTRICT_WITHOUT_TUBEWELLS]:
         problems.append(f"districts with no tubewell figure: {empty_tubewells}")
     if not totals_match:
-        problems.append("Table 8.12 totals differ from Table 8.11")
+        problems.append("Tables 8.11 and 8.12 have different totals")
     if problems:
-        raise DataValidationError("PBS files: " + "; ".join(problems))
+        raise DataValidationError(f"The PBS files are wrong: restore them from git ({'; '.join(problems)}).")
 
 
 def build_demand_rows(path=config.DEMAND_CSV):
     if not Path(path).exists():
-        raise DataValidationError(f"{path} not found. Create it with: python -m scripts.run_pipeline")
+        raise DataValidationError(f"{path} is missing: run python -m scripts.run_pipeline.")
     demand = pd.read_csv(path)
     one_per_pbs_district = demand.drop_duplicates("pbs_district")
     reported_tubewells = one_per_pbs_district.loc[one_per_pbs_district["tubewells_estimated"] == 0, "tubewells_total"]
@@ -218,7 +220,7 @@ def build_demand_rows(path=config.DEMAND_CSV):
 
     problems = []
     if sorted(demand["district"]) != list(config.DISTRICT_NAMES):
-        problems.append("district names differ from core/config.py")
+        problems.append("wrong district names")
     if demand[must_be_filled].isna().any(axis=None):
         problems.append("empty population or tubewell figures")
     if one_per_pbs_district["population_2023"].sum() != config.PBS_POPULATION_TOTAL:
@@ -230,7 +232,8 @@ def build_demand_rows(path=config.DEMAND_CSV):
     if estimated != [config.PBS_DISTRICT_WITHOUT_TUBEWELLS]:
         problems.append(f"districts with estimated tubewells: {estimated}")
     if problems:
-        raise DataValidationError("Demand file: " + "; ".join(problems))
+        raise DataValidationError("The demand file is wrong: run python -m scripts.run_pipeline "
+                                  f"({'; '.join(problems)}).")
 
     demand["district_id"] = demand["district"].map(district_ids())
     demand["tubewells_total"] = demand["tubewells_total"].astype(int)
@@ -239,31 +242,32 @@ def build_demand_rows(path=config.DEMAND_CSV):
 
 def read_forecast_run(run_file=config.FORECAST_RUN_FILE):
     if not Path(run_file).exists():
-        raise DataValidationError(f"{run_file} not found. Create it with: python -m scripts.run_pipeline")
+        raise DataValidationError(f"{run_file} is missing: run python -m scripts.run_pipeline.")
     return json.loads(Path(run_file).read_text(encoding="utf-8"))
 
 
 def read_result_file(path, name, must_be_filled, rows_per_district_and_model):
     if not Path(path).exists():
-        raise DataValidationError(f"{path} not found. Create it with: python -m scripts.run_pipeline")
+        raise DataValidationError(f"{path} is missing: run python -m scripts.run_pipeline.")
     rows = pd.read_csv(path)
     expected_rows = len(config.DISTRICT_NAMES) * len(config.FORECAST_MODELS) * rows_per_district_and_model
     problems = []
     if len(rows) != expected_rows:
-        problems.append(f"{len(rows)} rows, expected {expected_rows}")
+        problems.append(f"{len(rows)} rows instead of {expected_rows}")
     if set(rows["model"]) != set(config.FORECAST_MODELS):
-        problems.append(f"models {sorted(set(rows['model']))}")
+        problems.append("wrong model names")
     if rows[must_be_filled].isna().any(axis=None):
         problems.append("empty values")
     if rows.loc[rows["model"].isin(config.MODELS_WITH_BAND)].isna().any(axis=None):
-        problems.append("a band or coverage figure is empty for a model that has a band")
+        problems.append("empty 80% range")
     if problems:
-        raise DataValidationError(f"{name}: " + "; ".join(problems))
+        raise DataValidationError(f"The {name} file is wrong: run python -m scripts.run_pipeline --fresh "
+                                  f"({'; '.join(problems)}).")
     return rows
 
 
 def build_forecast_rows(forecast_csv=config.FORECAST_CSV, run_file=config.FORECAST_RUN_FILE):
-    forecasts = read_result_file(forecast_csv, "Forecast file", ["yhat_mm", "below_floor", "trained_until"],
+    forecasts = read_result_file(forecast_csv, "forecast", ["yhat_mm", "below_floor", "trained_until"],
                                  config.FORECAST_HORIZON_MONTHS)
     forecasts["month"] = first_day_of_month(forecasts["month"])
     forecasts["trained_until"] = first_day_of_month(forecasts["trained_until"])
@@ -273,7 +277,7 @@ def build_forecast_rows(forecast_csv=config.FORECAST_CSV, run_file=config.FORECA
 
 def build_backtest_rows(backtest_csv=config.BACKTEST_CSV):
     origins = len(config.TUNING_ORIGINS) + len(config.REPORTING_ORIGINS)
-    backtest = read_result_file(backtest_csv, "Backtest file", ["predicted_mm", "actual_mm"],
+    backtest = read_result_file(backtest_csv, "backtest", ["predicted_mm", "actual_mm"],
                                 origins * config.FORECAST_HORIZON_MONTHS)
     backtest["month"] = first_day_of_month(backtest["month"])
     backtest["origin"] = first_day_of_month(backtest["origin"])
@@ -283,7 +287,7 @@ def build_backtest_rows(backtest_csv=config.BACKTEST_CSV):
 def build_accuracy_rows(accuracy_csv=config.ACCURACY_CSV):
     horizon_years = config.FORECAST_HORIZON_MONTHS // config.MONTHS_PER_YEAR
     kinds_of_cutoff = 2
-    accuracy = read_result_file(accuracy_csv, "Accuracy file", ["rmse_mm", "mae_mm"], horizon_years * kinds_of_cutoff)
+    accuracy = read_result_file(accuracy_csv, "accuracy", ["rmse_mm", "mae_mm"], horizon_years * kinds_of_cutoff)
     return accuracy[ACCURACY_COLUMNS]
 
 

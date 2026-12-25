@@ -1,3 +1,5 @@
+# Runs the four steps in order, from the raw files to the database.
+
 import argparse
 import logging
 import subprocess
@@ -24,7 +26,7 @@ def step_demand():
 def step_forecasts(fresh):
     if evaluate.run_forecasting(force=fresh):
         return "models fitted"
-    return "saved results kept: data, settings and code unchanged"
+    return "nothing changed, saved forecasts kept"
 
 
 def step_database(started_at, notes, database_url):
@@ -62,7 +64,7 @@ def record_failure(started_at, notes, database_url):
         db.record_run({"started_at": started_at, "finished_at": datetime.now(timezone.utc), "data_last_month": None,
                        "status": config.RUN_FAILED, "notes": notes}, database_url)
     except Exception as error:
-        logger.warning("The failed run could not be recorded in the run log: %s", error)
+        logger.warning("The failed run could not be saved in the database: %s", error)
 
 
 def run_pipeline(fresh=False, database_url=None, steps=None):
@@ -81,10 +83,9 @@ def run_pipeline(fresh=False, database_url=None, steps=None):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Run every step of the project in order, from the raw files to the "
-                                                 "database.")
+    parser = argparse.ArgumentParser(description="Run every step, from the raw files to the database.")
     parser.add_argument("--fresh", action="store_true",
-                        help="redo every step from data/raw/, refitting the forecasts even if nothing has changed")
+                        help="fit the models again even if nothing has changed")
     arguments = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     started = time.perf_counter()

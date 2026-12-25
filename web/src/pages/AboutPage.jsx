@@ -1,3 +1,5 @@
+// The About page: the data sources and how the system is built.
+
 import { Fragment } from "react";
 
 export const SOURCES = [

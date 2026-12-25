@@ -1,3 +1,5 @@
+# Downloads newer months from Google Earth Engine, checks and saves them, and runs the pipeline.
+
 import argparse
 import json
 import logging
@@ -38,9 +40,9 @@ def connect(project):
     try:
         ee.Initialize(project=project)
     except Exception as error:
-        raise UpdateError("Earth Engine refused the connection. Sign in once with: .\\.venv\\Scripts\\earthengine.exe "
-                          "authenticate --auth_mode localhost, and check EE_PROJECT in .env. "
-                          f"Earth Engine said: {error}") from error
+        raise UpdateError("Earth Engine refused the connection: check EE_PROJECT in .env and sign in with "
+                          ".\\.venv\\Scripts\\earthengine.exe authenticate --auth_mode localhost "
+                          f"({error}).") from error
 
 
 def newest_dates():
@@ -123,7 +125,7 @@ def boundaries_geojson(features):
     for feature in sorted(features, key=lambda feature: feature["properties"]["district"]):
         name, geometry = feature["properties"]["district"], feature["geometry"]
         if geometry["type"] not in ("Polygon", "MultiPolygon"):
-            raise UpdateError(f"{name}: Earth Engine returned a {geometry['type']}, not a polygon")
+            raise UpdateError(f"Earth Engine sent no polygon for {name}: try again later.")
         kept.append({"type": "Feature",
                      "properties": {"district": name, "gaul2_code": feature["properties"].get("gaul2_code")},
                      "geometry": {"type": geometry["type"], "coordinates": geometry["coordinates"]}})
@@ -208,7 +210,7 @@ def show_result(comparison):
 def save_update(staging, record):
     target = config.SATELLITE_UPDATES_DIR / record["last_month"]
     if target.exists():
-        raise UpdateError(f"{target} already exists, and a saved update is never changed")
+        raise UpdateError(f"{target} already exists, so nothing was saved.")
     (staging / config.UPDATE_RECORD_NAME).write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8",
                                                      newline="\n")
     shutil.copytree(staging, target)
@@ -223,20 +225,18 @@ def run_pipeline_process():
 def update(check_only=False):
     project = config.env_setting(config.EE_PROJECT_SETTING)
     if not project:
-        raise UpdateError(f"{config.EE_PROJECT_SETTING} is not set in .env. Add the Google Cloud project registered "
-                          "for Earth Engine (shown at the top right of the Earth Engine Code Editor).")
+        raise UpdateError(f"{config.EE_PROJECT_SETTING} is empty in .env: add the name of your Earth Engine project.")
     connect(project)
     newest_daily_image, newest_pentad = newest_dates()
     last_month = newest_complete_month(newest_daily_image, newest_pentad)
-    logger.info("Newest daily groundwater image %s, newest rainfall pentad %s: newest complete month %s. The files in "
-                "use end in %s.", newest_daily_image, newest_pentad, last_month, config.LAST_MONTH)
+    logger.info("Newest complete month: %s. The files in use end in %s.", last_month, config.LAST_MONTH)
     if last_month <= config.LAST_MONTH and not check_only:
-        logger.info("No newer complete month, so nothing was downloaded or changed.")
+        logger.info("There is no newer month, so nothing was downloaded.")
         return None
 
     with tempfile.TemporaryDirectory() as temporary:
         staging = Path(temporary) / last_month
-        logger.info("Downloading %s to %s from Earth Engine, one year per request...", config.FIRST_MONTH, last_month)
+        logger.info("Downloading %s to %s from Earth Engine...", config.FIRST_MONTH, last_month)
         write_set(staging, monthly_table(fetch_monthly(GROUNDWATER, last_month), GROUNDWATER),
                   monthly_table(fetch_monthly(RAINFALL, last_month), RAINFALL), boundaries_geojson(fetch_boundaries()))
         check_set(staging, last_month)
@@ -252,10 +252,8 @@ def update(check_only=False):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Download newer satellite months from Google Earth Engine as a "
-                                                 "complete new copy, then run the pipeline.")
-    parser.add_argument("--check", action="store_true",
-                        help="download and compare only; save nothing")
+    parser = argparse.ArgumentParser(description="Download newer months from Google Earth Engine and run the pipeline.")
+    parser.add_argument("--check", action="store_true", help="download and compare only, save nothing")
     arguments = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     started = time.perf_counter()

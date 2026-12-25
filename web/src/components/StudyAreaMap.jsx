@@ -1,3 +1,5 @@
+// Draws the district borders on the Overview page.
+
 import { useMemo } from "react";
 
 const WIDTH = 1000;

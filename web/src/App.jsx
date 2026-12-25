@@ -1,3 +1,5 @@
+// Loads the data that every page needs and shows the chosen page.
+
 import { lazy, Suspense, useEffect, useMemo } from "react";
 import { useAnswers } from "./api.js";
 import { routeHash, useRoute } from "./route.js";
