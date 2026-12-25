@@ -25,7 +25,7 @@ export default function DatasetPage({ meta, districts, districtId, onDistrict })
   return (
     <div className="stack dataset-page">
       <header className="page-intro">
-        <p className="eyebrow">FYP-I deliverable · cleaned district-wise GRACE, rainfall and demand dataset</p>
+        <p className="eyebrow">FYP-I deliverable · cleaned district wise GRACE, rainfall and demand dataset</p>
         <h1>Dataset Explorer</h1>
         <p className="lead">
           {districts.length} districts × {row.quality.months} months of groundwater storage and rainfall (

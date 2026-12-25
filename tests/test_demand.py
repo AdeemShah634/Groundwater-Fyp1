@@ -20,8 +20,7 @@ def test_saved_demand_equals_new_run(tmp_path, monkeypatch):
 
 def test_every_census_figure_is_used(demand):
     used = demand.drop_duplicates("pbs_district").set_index("pbs_district")
-    for path, column in ((config.POPULATION_CSV, "population_2023"), (config.TUBEWELLS_CSV, "tubewells_total"),
-                         (config.OWNERSHIP_CSV, "pct_individually_owned")):
+    for path, column in ((config.POPULATION_CSV, "population_2023"), (config.TUBEWELLS_CSV, "tubewells_total")):
         census = pd.read_csv(path).set_index("district")[column].dropna()
         assert used.loc[census.index, column].tolist() == census.tolist()
     assert used["population_2023"].sum() == 14_894_402
@@ -43,7 +42,6 @@ def test_sohbatpur_tubewells_are_estimated(demand):
     by_hand = jaffarabad["tubewells_total"] / jaffarabad["area_km2_map"] * sohbatpur["area_km2_map"]
     assert sohbatpur["tubewells_total"] == round(by_hand) == 45
     assert demand.index[demand["tubewells_estimated"] == 1].tolist() == ["Sohbatpur"]
-    assert pd.isna(sohbatpur["pct_individually_owned"])
 
 
 @pytest.mark.parametrize("column, value, problem", [

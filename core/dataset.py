@@ -5,7 +5,7 @@ from core import analysis, config
 
 MONTHLY_COLUMNS = ["district_id", "district", "month", "gws_mm", "rain_mm", "grace_gap", "gws_flag", "rain_flag"]
 DEMAND_COLUMNS = ["district_id", "district", "population_2023", "tubewells_total", "pop_density_per_km2",
-                  "tubewells_per_100_km2", "tubewells_estimated", "shares_pbs_figures_with", "pct_individually_owned"]
+                  "tubewells_per_100_km2", "tubewells_estimated", "shares_pbs_figures_with"]
 
 
 def trend_line(values, slope_per_year):

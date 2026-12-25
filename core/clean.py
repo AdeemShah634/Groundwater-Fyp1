@@ -9,7 +9,7 @@ from core import config
 
 COMBINED_COLUMNS = ["district_id", "district", "month", "gws_mm", "rain_mm", "grace_gap", "gws_flag", "rain_flag"]
 DEMAND_COLUMNS = ["district_id", "population_2023", "tubewells_total", "pop_density_per_km2", "tubewells_per_100_km2",
-                  "tubewells_estimated", "shares_pbs_figures_with", "pct_individually_owned"]
+                  "tubewells_estimated", "shares_pbs_figures_with"]
 FORECAST_FILE_COLUMNS = ["district_id", "model", "month", "horizon_month", "yhat_mm", "lower_mm", "upper_mm",
                          "below_floor", "trained_until"]
 FORECAST_COLUMNS = FORECAST_FILE_COLUMNS + ["run_at"]
@@ -180,28 +180,22 @@ def split_combined(path=config.COMBINED_CSV):
     return groundwater, rainfall
 
 
-def check_demand_files(population_csv=config.POPULATION_CSV, tubewells_csv=config.TUBEWELLS_CSV,
-                       ownership_csv=config.OWNERSHIP_CSV):
+def check_demand_files(population_csv=config.POPULATION_CSV, tubewells_csv=config.TUBEWELLS_CSV):
     population = pd.read_csv(population_csv)
     tubewells = pd.read_csv(tubewells_csv)
-    ownership = pd.read_csv(ownership_csv)
     population_total = int(population["population_2023"].sum())
     tubewells_total = int(tubewells["tubewells_total"].sum())
     empty_tubewells = tubewells.loc[tubewells["tubewells_total"].isna(), "district"].tolist()
-    totals_match = tubewells.set_index("district")["tubewells_total"].equals(
-        ownership.set_index("district")["private_tubewells_total"])
 
     problems = []
-    if not len(population) == len(tubewells) == len(ownership) == config.PBS_DISTRICT_COUNT:
-        problems.append(f"row counts {len(population)}, {len(tubewells)}, {len(ownership)}")
+    if not len(population) == len(tubewells) == config.PBS_DISTRICT_COUNT:
+        problems.append(f"row counts {len(population)}, {len(tubewells)}")
     if population_total != config.PBS_POPULATION_TOTAL:
         problems.append(f"population total {population_total}")
     if abs(tubewells_total - config.PBS_TUBEWELLS_TOTAL_ABOUT) > config.PBS_TUBEWELLS_TOLERANCE:
         problems.append(f"tubewell total {tubewells_total}")
     if empty_tubewells != [config.PBS_DISTRICT_WITHOUT_TUBEWELLS]:
         problems.append(f"districts with no tubewell figure: {empty_tubewells}")
-    if not totals_match:
-        problems.append("Tables 8.11 and 8.12 have different totals")
     if problems:
         raise DataValidationError(f"The PBS files are wrong: restore them from git ({'; '.join(problems)}).")
 
@@ -213,7 +207,6 @@ def build_demand_rows(path=config.DEMAND_CSV):
     one_per_pbs_district = demand.drop_duplicates("pbs_district")
     reported_tubewells = one_per_pbs_district.loc[one_per_pbs_district["tubewells_estimated"] == 0, "tubewells_total"]
     must_be_filled = ["population_2023", "tubewells_total", "pop_density_per_km2", "tubewells_per_100_km2"]
-    no_ownership = demand.loc[demand["pct_individually_owned"].isna(), "district"].tolist()
     estimated = demand.loc[demand["tubewells_estimated"] == 1, "district"].tolist()
 
     problems = []
@@ -225,8 +218,6 @@ def build_demand_rows(path=config.DEMAND_CSV):
         problems.append(f"population total {one_per_pbs_district['population_2023'].sum()}")
     if abs(reported_tubewells.sum() - config.PBS_TUBEWELLS_TOTAL_ABOUT) > config.PBS_TUBEWELLS_TOLERANCE:
         problems.append(f"tubewell total {reported_tubewells.sum()}")
-    if no_ownership != [config.PBS_DISTRICT_WITHOUT_TUBEWELLS]:
-        problems.append(f"districts with no ownership figure: {no_ownership}")
     if estimated != [config.PBS_DISTRICT_WITHOUT_TUBEWELLS]:
         problems.append(f"districts with estimated tubewells: {estimated}")
     if problems:

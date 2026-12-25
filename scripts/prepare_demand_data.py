@@ -60,7 +60,6 @@ def main():
     ap.add_argument("--geojson", default=config.DISTRICTS_GEOJSON)
     ap.add_argument("--population", default=config.POPULATION_CSV)
     ap.add_argument("--tubewells", default=config.TUBEWELLS_CSV)
-    ap.add_argument("--ownership", default=config.OWNERSHIP_CSV)
     ap.add_argument("--outdir", default=config.PROCESSED_DIR)
     a = ap.parse_args()
     out = Path(a.outdir)
@@ -69,10 +68,8 @@ def main():
     m = load_map(a.geojson)
     pop = pd.read_csv(a.population)
     tw = pd.read_csv(a.tubewells)
-    own = pd.read_csv(a.ownership)
     pop["key"] = pop["district"].map(norm)
     tw["key"] = tw["district"].map(norm)
-    own["key"] = own["district"].map(norm)
 
     block_members = {mem for mems in COMBINED_BLOCKS.values() for mem in mems}
     map_keys = set(m.key)
@@ -95,7 +92,6 @@ def main():
     pbs = pop[["key", "district", "area_sq_km", "population_2023"]].rename(
         columns={"district": "pbs_district", "area_sq_km": "area_km2_pbs"})
     pbs = pbs.merge(tw[["key", "tubewells_total"]], on="key", how="left")
-    pbs = pbs.merge(own[["key", "pct_individually_owned"]], on="key", how="left")
     pbs["block_area_km2_map"] = pbs.key.map(block_area)
 
     pbs["tubewells_estimated"] = 0
@@ -114,8 +110,7 @@ def main():
     pbs_idx = pbs.set_index("key")
     res = m.copy()
     for col in ["pbs_district", "area_km2_pbs", "population_2023", "tubewells_total", "tubewells_estimated",
-                "pop_density_per_km2", "tubewells_per_100_km2", "tubewells_per_10k_people",
-                "pct_individually_owned"]:
+                "pop_density_per_km2", "tubewells_per_100_km2", "tubewells_per_10k_people"]:
         res[col] = res.pbs_block.map(pbs_idx[col])
 
     res["population_year"] = 2023
@@ -129,16 +124,13 @@ def main():
         res[c] = res[c].round(2)
     cols = ["district", "pbs_district", "area_km2_map", "area_km2_pbs", "population_2023", "tubewells_total",
             "pop_density_per_km2", "tubewells_per_100_km2", "tubewells_per_10k_people",
-            "tubewells_estimated", "shares_pbs_figures_with", "pct_individually_owned",
-            "population_year", "tubewell_year"]
+            "tubewells_estimated", "shares_pbs_figures_with", "population_year", "tubewell_year"]
     res[cols].to_csv(out / "demand_by_district.csv", index=False, lineterminator="\n")
 
     assert res.district.is_unique, "a map district appears twice"
     assert res.population_2023.notna().all(), "population missing for a district"
     assert res.tubewells_total.notna().all(), "tubewells missing for a district"
     assert len(res) == len(m), "row count differs from the map"
-    no_ownership = res.loc[res.pct_individually_owned.isna(), "district"].map(norm)
-    assert set(no_ownership) == set(TUBEWELL_PROXY), f"ownership missing for: {sorted(no_ownership)}"
 
     print(f"OK: {len(res)} districts written to {out/'demand_by_district.csv'}")
 

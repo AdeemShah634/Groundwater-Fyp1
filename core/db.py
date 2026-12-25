@@ -48,7 +48,6 @@ demand = Table(
     Column("tubewells_per_100_km2", Double, nullable=False),
     Column("tubewells_estimated", SmallInteger, nullable=False),
     Column("shares_pbs_figures_with", Text),
-    Column("pct_individually_owned", Double),
 )
 
 trends = Table(

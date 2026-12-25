@@ -33,7 +33,7 @@ def write_map(path, ring=SQUARE, names=config.DISTRICT_NAMES, crs="CRS84"):
 
 def test_real_raw_files_are_unchanged():
     update = config.SATELLITE_DIR
-    assert clean.ensure_checksums(create_if_missing=False) == 6
+    assert clean.ensure_checksums(create_if_missing=False) == 4
     assert clean.ensure_checksums(update, update / "CHECKSUMS.txt", create_if_missing=False) == 4
 
 

@@ -30,15 +30,12 @@ export const SOURCES = [
     ],
   },
   {
-    name: "PBS Agricultural Census 2024, Balochistan Tables 8.11 and 8.12",
-    gives:
-      "Number of tubewells in each district in 2024 (Table 8.11), and the share of them individually owned "
-      + "(Table 8.12)",
+    name: "PBS Agricultural Census 2024, Balochistan Table 8.11",
+    gives: "Number of tubewells in each district in 2024",
     note: "Table 8.11 lists tubewells and lift pumps together; only the tubewells are counted.",
     via: "Pakistan Bureau of Statistics",
     links: [
-      { label: "Table 8.11 (Excel)", url: "https://www.pbs.gov.pk/wp-content/uploads/2020/07/Table-8.11.xlsx" },
-      { label: "Table 8.12 (Excel)", url: "https://www.pbs.gov.pk/wp-content/uploads/2020/07/Table-8.12.xlsx" },
+      { label: "Table 8.11 (PDF)", url: "https://www.pbs.gov.pk/wp-content/uploads/2020/07/Table-8.11.pdf" },
     ],
   },
   {

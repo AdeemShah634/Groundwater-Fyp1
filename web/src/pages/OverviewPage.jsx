@@ -7,7 +7,7 @@ import { SOURCES } from "./AboutPage.jsx";
 
 const FYP1_DELIVERABLES = [
   { text: "Approved proposal, literature review and dataset discovery", page: "about", link: "Data sources" },
-  { text: "Cleaned district-wise GRACE, rainfall and demand dataset", page: "dataset", link: "Dataset Explorer" },
+  { text: "Cleaned district wise GRACE, rainfall and demand dataset", page: "dataset", link: "Dataset Explorer" },
   { text: "Validated ARIMA/Prophet forecasting models", page: "models", link: "Model comparison" },
 ];
 const FYP2_SCOPE = [
@@ -32,7 +32,7 @@ export default function OverviewPage({ meta, districts, boundaries }) {
         <p className="eyebrow">Final year project · part I (FYP-I)</p>
         <h1>{meta.title}</h1>
         <p className="lead">
-          Satellite groundwater (GRACE), rainfall and demand data for Balochistan, joined into one district-wise
+          Satellite groundwater (GRACE), rainfall and demand data for Balochistan, joined into one district wise
           dataset. {forecasting.map((model) => model.label).join(" and ")} forecast groundwater 1 to 5 years ahead and
           were tested on years they had never seen.
         </p>
