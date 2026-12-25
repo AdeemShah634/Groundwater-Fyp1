@@ -51,20 +51,19 @@ def test_models_see_only_past_months(matrix, monkeypatch):
     assert seen == [date for date in dates for _ in range(3)]
 
 
-# Every month after the test date is changed by 100 mm. The three forecasts must stay the same as the saved ones.
-def test_later_months_change_nothing(matrix, saved_backtest):
+# Every month after the test date is changed by 100 mm. The forecasts and their ranges must equal the saved ones.
+def test_later_months_change_nothing(matrix):
     date = "2017-05"
     changed = matrix.loc[QUETTA].copy()
     changed[changed.index > pd.Period(date, "M")] += 100
     chosen = evaluate.chosen_settings(pd.DataFrame(clean.read_forecast_run()["tuning"]))
     rows = evaluate.backtest_district(QUETTA, changed, (date,), {model: (chosen[model],) for model in chosen})
-    saved = {(row["model"], row["ahead"]): row for row in saved_backtest
-             if row["district"] == QUETTA and row["origin"] == date}
-    assert len(rows) == len(saved) == 3 * 60
-    for row in rows.itertuples():
-        expected = saved[row.model, row.horizon_month]
-        assert row.predicted_mm == pytest.approx(expected["predicted"], abs=1e-6)
-        assert row.actual_mm == pytest.approx(expected["actual"] + 100)
+    saved = pd.read_csv(config.BACKTEST_CSV).query("district_id == @QUETTA and origin == @date")
+    both = rows.merge(saved, on=["model", "horizon_month"], suffixes=("", "_saved"))
+    assert len(rows) == len(both) == 3 * 60
+    for column in ("predicted_mm", "lower_mm", "upper_mm"):
+        assert both[column].tolist() == pytest.approx(both[f"{column}_saved"].tolist(), abs=1e-6, nan_ok=True)
+    assert both["actual_mm"].tolist() == pytest.approx((both["actual_mm_saved"] + 100).tolist())
 
 
 def test_lowest_error_is_chosen():

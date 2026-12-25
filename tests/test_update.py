@@ -73,9 +73,11 @@ def test_newer_month_is_saved(pipeline_runs):
     assert pipeline_runs == ["run"]
 
 
-def test_check_only_saves_nothing(pipeline_runs):
+def test_check_only_saves_nothing(pipeline_runs, caplog):
+    caplog.set_level("INFO")
     groundwater = update.update(check_only=True)["comparison"]["groundwater"]
     assert (groundwater["shared_rows"], groundwater["new_rows"], groundwater["rows_differing"]) == (9800, 105, 0)
+    assert "105 new rows. 0 of the 9800 old rows differ" in caplog.text
     assert saved_updates() == ["2026-05"]
     assert pipeline_runs == []
 

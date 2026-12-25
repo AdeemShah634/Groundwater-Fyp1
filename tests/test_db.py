@@ -98,13 +98,14 @@ def test_outdated_results_are_refused(database_url, tmp_path, argument, path, co
         db.load_database(database_url, **{argument: tmp_path / path.name})
 
 
-def test_good_load_is_recorded(database_url, connection):
+def test_second_load_changes_nothing(database_url, connection, summary):
     before = db.read_latest_run(connection)
     connection.rollback()
     db.load_database(database_url, run={"started_at": datetime.datetime.now(datetime.timezone.utc), "notes": "test"})
     after = db.read_latest_run(connection)
     assert after["data_last_month"] == config.LAST_MONTH
     assert after != before
+    assert db.database_summary(connection) == summary
 
 
 def test_unreachable_database_is_reported():

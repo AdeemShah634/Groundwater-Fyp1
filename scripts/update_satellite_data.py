@@ -200,8 +200,9 @@ def extraction_record(last_month, newest_daily_image, newest_pentad, comparison)
 def show_result(comparison):
     for kind in SOURCES:
         result = comparison[kind]
-        logger.info("%s: %d new rows. Largest difference from the files in use: %.6f mm (%s).", kind.capitalize(),
-                    result["new_rows"], result["largest_difference_mm"], result["largest_difference_at"])
+        logger.info("%s: %d new rows. %d of the %d old rows differ by more than %s mm, the largest by %.6f mm (%s).",
+                    kind.capitalize(), result["new_rows"], result["rows_differing"], result["shared_rows"],
+                    config.UPDATE_DIFFERENCE_MM, result["largest_difference_mm"], result["largest_difference_at"])
     shapes = comparison["boundaries"]
     logger.info("District shapes: largest change %.4f%% of the area (%s).", shapes["largest_shape_change_percent"],
                 shapes["district"])
