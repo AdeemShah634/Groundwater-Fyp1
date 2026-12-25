@@ -27,6 +27,8 @@ def test_start_and_stop_files():
         assert 'cd /d "%~dp0"' in text
         assert 'if not exist ".venv\\Scripts\\python.exe"' in text
         assert f'".venv\\Scripts\\python.exe" -m scripts.start_dashboard {command}' in text
+    assert 'if not exist ".env"' in read("start_fyp1.bat")
+    assert read(".env.example").count("CHANGE_ME") == 2
 
 
 def test_ports_match_in_every_file():
