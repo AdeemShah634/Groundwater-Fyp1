@@ -290,7 +290,7 @@ def build_accuracy_rows(accuracy_csv=config.ACCURACY_CSV):
 
 
 def run_cleaning():
-    ensure_checksums()
+    ensure_checksums(config.RAW_DIR, config.CHECKSUMS_FILE, create_if_missing=False)
     ensure_checksums(config.SATELLITE_DIR, config.SATELLITE_DIR / config.CHECKSUMS_FILE.name, create_if_missing=False)
     groundwater = load_monthly(config.GROUNDWATER_CSV)
     rainfall = load_monthly(config.RAINFALL_CSV)

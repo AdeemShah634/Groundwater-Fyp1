@@ -3,7 +3,7 @@ import threading
 from contextlib import asynccontextmanager
 from enum import Enum
 
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Path, Query, Request
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 from sqlalchemy.exc import OperationalError
@@ -110,7 +110,7 @@ def boundaries(request: Request, connection=Depends(open_connection)):
 
 @router.get("/districts/{district_id}/monthly", response_model=schemas.MonthlySeries,
             summary="Groundwater and rainfall of one district")
-def district_monthly(district_id: int = Path(ge=1), connection=Depends(open_connection)):
+def district_monthly(district_id: int, connection=Depends(open_connection)):
     series = db.read_district_monthly(connection, district_id)
     if series is None:
         raise no_such_district(district_id)
@@ -119,7 +119,7 @@ def district_monthly(district_id: int = Path(ge=1), connection=Depends(open_conn
 
 @router.get("/districts/{district_id}/forecast", response_model=schemas.ForecastSeries,
             summary="Forecast of one district for the next 60 months")
-def district_forecast(district_id: int = Path(ge=1), model: Model = Query(Model(config.MODEL_SHOWN)),
+def district_forecast(district_id: int, model: Model = Query(Model(config.MODEL_SHOWN)),
                       connection=Depends(open_connection)):
     series = db.read_district_forecast(connection, district_id, model.value)
     if series is None:

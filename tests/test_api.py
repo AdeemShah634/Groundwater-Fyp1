@@ -67,9 +67,12 @@ def test_forecasts_equal_the_file(client, model):
         assert client.get(address).json() == series
 
 
+@pytest.mark.parametrize("district_id", [36, 0, -1])
 @pytest.mark.parametrize("series", ["monthly", "forecast"])
-def test_unknown_district_404(client, series):
-    assert client.get(f"/api/districts/36/{series}").status_code == 404
+def test_unknown_district_404(client, series, district_id):
+    answer = client.get(f"/api/districts/{district_id}/{series}")
+    assert answer.status_code == 404
+    assert "1 to 35" in answer.json()["detail"]
 
 
 def test_unknown_model_422(client):

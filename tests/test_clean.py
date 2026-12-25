@@ -33,7 +33,7 @@ def write_map(path, ring=SQUARE, names=config.DISTRICT_NAMES, crs="CRS84"):
 
 def test_real_raw_files_are_unchanged():
     update = config.SATELLITE_DIR
-    assert clean.ensure_checksums() == 6
+    assert clean.ensure_checksums(create_if_missing=False) == 6
     assert clean.ensure_checksums(update, update / "CHECKSUMS.txt", create_if_missing=False) == 4
 
 
@@ -73,6 +73,12 @@ def test_checksums_catch_any_change(tmp_path, change, problem):
     change(tmp_path)
     with pytest.raises(clean.DataValidationError, match=problem):
         clean.ensure_checksums(tmp_path, checksums)
+
+
+def test_missing_list_stops_the_run(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "CHECKSUMS_FILE", tmp_path / "CHECKSUMS.txt")
+    with pytest.raises(clean.DataValidationError, match="CHECKSUMS.txt is missing"):
+        clean.run_cleaning()
 
 
 @pytest.mark.parametrize("damage, problem", [
