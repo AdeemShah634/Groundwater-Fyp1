@@ -3,6 +3,7 @@ import { monthLabel, monthName } from "../format.js";
 import { routeHash } from "../route.js";
 import StudyAreaMap from "../components/StudyAreaMap.jsx";
 import { ErrorMessage, Loading } from "../components/Status.jsx";
+import { SOURCES } from "./AboutPage.jsx";
 
 const FYP1_DELIVERABLES = [
   { text: "Approved proposal, literature review and dataset discovery", page: "about", link: "Data sources" },
@@ -54,7 +55,7 @@ export default function OverviewPage({ meta, districts, boundaries }) {
           <p className="card-label">Datasets</p>
           <p className="summary-big">{meta.datasets.length}</p>
           <p className="card-foot">
-            From {meta.sources.length} sources: {meta.datasets.join(" · ")}
+            From {SOURCES.length} sources: {meta.datasets.join(" · ")}
           </p>
         </div>
         <div className="card summary-card">

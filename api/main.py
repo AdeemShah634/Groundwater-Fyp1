@@ -19,10 +19,8 @@ Model = Enum("Model", {model: model for model in config.FORECAST_MODELS}, type=s
 def build_meta(connection):
     return {
         "title": config.PROJECT_TITLE,
-        "data_files": config.DATA_FILES_LABEL,
         **db.read_coverage(connection),
         "horizon_months": config.FORECAST_HORIZON_MONTHS,
-        "model_shown": config.MODEL_SHOWN,
         "models": [{"model": model, "label": config.MODEL_LABELS[model], "plain_label": config.MODEL_PLAIN_LABELS[model],
                     "colour": config.MODEL_COLOURS[model],
                     "marker": config.MODEL_MARKERS[model], "has_band": model in config.MODELS_WITH_BAND,
@@ -30,14 +28,9 @@ def build_meta(connection):
                     "is_yardstick": model not in config.FORECASTING_MODELS}
                    for model in model_choice.MODELS],
         "interval_width": config.FORECAST_INTERVAL_WIDTH,
-        "floor_margin_mm": config.FLOOR_MARGIN_MM,
         "grace_gap": [config.GRACE_GAP_FIRST_MONTH, config.GRACE_GAP_LAST_MONTH],
         "band_opacity": config.CHART_BAND_OPACITY,
-        "last_run": db.read_latest_run(connection),
-        "source_line": config.SOURCE_LINE,
-        "notes": config.USER_NOTES,
         "datasets": list(config.DATASETS),
-        "sources": list(config.DATA_SOURCES),
     }
 
 
@@ -122,7 +115,7 @@ def district_monthly(district_id: int = Path(ge=1), connection=Depends(open_conn
     series = db.read_district_monthly(connection, district_id)
     if series is None:
         raise no_such_district(district_id)
-    return {"district_id": district_id, **series}
+    return series
 
 
 @router.get("/districts/{district_id}/forecast", response_model=schemas.ForecastSeries,
@@ -132,8 +125,7 @@ def district_forecast(district_id: int = Path(ge=1), model: Model = Query(Model(
     series = db.read_district_forecast(connection, district_id, model.value)
     if series is None:
         raise no_such_district(district_id)
-    return {"district_id": district_id, "model": model.value, "is_model_shown": model.value == config.MODEL_SHOWN,
-            **series}
+    return series
 
 
 @router.get("/model-accuracy", response_model=schemas.ModelComparison,

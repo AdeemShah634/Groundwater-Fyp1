@@ -93,7 +93,6 @@ function DistrictMonths({ row, meta }) {
 
 function DemandCard({ row }) {
   const { demand } = row;
-  const notes = row.notes.filter((note) => !note.includes("ownership"));
   return (
     <section className="card card-stack">
       <h2>Demand · {row.name}</h2>
@@ -110,7 +109,7 @@ function DemandCard({ row }) {
           </span>
         </div>
       </div>
-      {notes.map((note) => (
+      {row.notes.map((note) => (
         <p key={note} className="callout callout-warning">
           {note}
         </p>

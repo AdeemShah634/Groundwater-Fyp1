@@ -1,5 +1,3 @@
-import logging
-import time
 from datetime import datetime, timezone
 
 import pandas as pd
@@ -11,8 +9,6 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.exc import OperationalError
 
 from core import analysis, clean, config
-
-logger = logging.getLogger(__name__)
 
 metadata = MetaData()
 
@@ -63,15 +59,6 @@ trends = Table(
     Column("mk_p_value", Double, nullable=False),
     Column("trend", Text, nullable=False),
     Column("corrected_p_value", Double),
-)
-
-evidence_tests = Table(
-    "evidence_tests", metadata,
-    Column("test_name", Text, primary_key=True),
-    Column("n_districts", SmallInteger, nullable=False),
-    Column("spearman_rho", Double, nullable=False),
-    Column("p_value", Double, nullable=False),
-    Column("excludes_boundary_mismatch", Boolean, primary_key=True),
 )
 
 forecasts = Table(
@@ -218,12 +205,6 @@ def compute_area_and_simplified_shapes(connection):
     """), {"square_metres": config.SQUARE_METRES_PER_KM2, "tolerance": config.SIMPLIFY_TOLERANCE_DEGREES})
 
 
-def read_districts(connection):
-    rows = connection.execute(select(districts.c.district_id, districts.c.name, districts.c.gaul_code,
-                                     districts.c.area_km2).order_by(districts.c.district_id)).mappings().all()
-    return pd.DataFrame(rows)
-
-
 def read_monthly(connection, table):
     rows = connection.execute(select(table).order_by(table.c.district_id, table.c.month)).mappings().all()
     return pd.DataFrame(rows)
@@ -236,12 +217,6 @@ def read_demand(connection):
 
 def read_trends(connection):
     rows = connection.execute(select(trends).order_by(trends.c.district_id, trends.c.variable)).mappings().all()
-    return pd.DataFrame(rows)
-
-
-def read_evidence_tests(connection):
-    rows = connection.execute(select(evidence_tests).order_by(
-        evidence_tests.c.test_name, evidence_tests.c.excludes_boundary_mismatch)).mappings().all()
     return pd.DataFrame(rows)
 
 
@@ -267,16 +242,11 @@ def read_model_accuracy(connection):
     return pd.DataFrame(rows)
 
 
-def read_pipeline_runs(connection):
-    rows = connection.execute(select(pipeline_runs).order_by(pipeline_runs.c.run_id)).mappings().all()
-    return pd.DataFrame(rows, columns=list(pipeline_runs.c.keys()))
-
-
 def read_latest_run(connection):
     if not inspect(connection).has_table(pipeline_runs.name):
         return None
     row = connection.execute(text("""
-        SELECT run_id, finished_at, to_char(data_last_month, 'YYYY-MM') AS data_last_month
+        SELECT run_id, to_char(data_last_month, 'YYYY-MM') AS data_last_month
         FROM pipeline_runs WHERE status = :success ORDER BY run_id DESC LIMIT 1
     """), {"success": config.RUN_SUCCESS}).mappings().first()
     return dict(row) if row else None
@@ -284,19 +254,14 @@ def read_latest_run(connection):
 
 def read_coverage(connection):
     return dict(connection.execute(text("""
-        SELECT (SELECT to_char(MIN(month), 'YYYY-MM') FROM groundwater_monthly) AS first_month,
-               (SELECT to_char(MAX(month), 'YYYY-MM') FROM groundwater_monthly) AS last_month,
-               to_char(MIN(month), 'YYYY-MM') AS first_forecast_month,
-               to_char(MAX(month), 'YYYY-MM') AS last_forecast_month
-        FROM forecasts WHERE model = :shown
-    """), {"shown": config.MODEL_SHOWN}).mappings().one())
+        SELECT to_char(MIN(month), 'YYYY-MM') AS first_month, to_char(MAX(month), 'YYYY-MM') AS last_month
+        FROM groundwater_monthly
+    """)).mappings().one())
 
 
 def read_district_list(connection):
-    rows = connection.execute(select(
-        districts.c.district_id, districts.c.name, districts.c.gaul_code, districts.c.area_km2,
-        districts.c.name.in_(config.BOUNDARY_MISMATCH_DISTRICTS).label("boundary_mismatch"),
-    ).order_by(districts.c.district_id)).mappings().all()
+    rows = connection.execute(select(districts.c.district_id, districts.c.name, districts.c.gaul_code,
+                                     districts.c.area_km2).order_by(districts.c.district_id)).mappings().all()
     return [dict(row) for row in rows]
 
 
@@ -319,8 +284,6 @@ def read_district_monthly(connection, district_id):
                array_agg(g.gws_mm ORDER BY g.month) AS gws_mm,
                array_agg(r.rain_mm ORDER BY g.month) AS rain_mm,
                array_agg(g.grace_gap = 1 ORDER BY g.month) AS grace_gap,
-               array_agg(g.quality_flag ORDER BY g.month) AS gws_flag,
-               array_agg(r.quality_flag ORDER BY g.month) AS rain_flag,
                array_agg(g.gws_mm - lowest.gws_mm <= :margin ORDER BY g.month) AS on_floor
         FROM groundwater_monthly AS g
         LEFT JOIN rainfall_monthly AS r ON r.district_id = g.district_id AND r.month = g.month
@@ -333,15 +296,12 @@ def read_district_monthly(connection, district_id):
 def read_district_forecast(connection, district_id, model):
     row = connection.execute(text("""
         SELECT array_agg(to_char(f.month, 'YYYY-MM') ORDER BY f.month) AS months,
-               array_agg(f.horizon_month ORDER BY f.month) AS horizon_month,
                array_agg(f.yhat_mm ORDER BY f.month) AS yhat_mm,
                array_agg(f.lower_mm ORDER BY f.month) AS lower_mm,
                array_agg(f.upper_mm ORDER BY f.month) AS upper_mm,
                array_agg(f.below_floor ORDER BY f.month) AS below_floor,
                array_agg(CASE WHEN f.model = :shown THEN f.yhat_mm - lowest.gws_mm <= :margin END
-                         ORDER BY f.month) AS on_floor,
-               to_char(MIN(f.trained_until), 'YYYY-MM') AS trained_until,
-               MIN(f.run_at) AS run_at
+                         ORDER BY f.month) AS on_floor
         FROM forecasts AS f
         CROSS JOIN (SELECT MIN(gws_mm) AS gws_mm FROM groundwater_monthly WHERE district_id = :district_id) AS lowest
         WHERE f.district_id = :district_id AND f.model = :model
@@ -356,7 +316,6 @@ def stored_rows(connection):
         "rainfall_monthly": read_monthly(connection, rainfall_monthly),
         "demand": read_demand(connection),
         "trends": read_trends(connection),
-        "evidence_tests": read_evidence_tests(connection),
         "forecasts": read_forecasts(connection),
         "backtest_results": read_backtest_results(connection),
         "model_accuracy": read_model_accuracy(connection),
@@ -371,46 +330,28 @@ def database_summary(connection):
                COUNT(*) FILTER (WHERE GeometryType(geom) = 'MULTIPOLYGON'
                                   AND GeometryType(geom_simplified) = 'MULTIPOLYGON') AS multipolygons,
                COUNT(*) FILTER (WHERE ST_SRID(geom) = :srid AND ST_SRID(geom_simplified) = :srid) AS correct_srid,
-               COUNT(gaul_code) AS gaul_codes,
                SUM(area_km2) AS total_area_km2,
                MAX(ABS(ST_Area(geom_simplified::geography) / :square_metres - area_km2) / area_km2 * 100)
                    AS largest_area_change_percent,
-               SUM(OCTET_LENGTH(ST_AsGeoJSON(geom, :decimals)))::float8 / 1024 AS full_boundaries_kb,
                SUM(OCTET_LENGTH(ST_AsGeoJSON(geom_simplified, :decimals)))::float8 / 1024 AS simplified_boundaries_kb
         FROM districts
     """), {"srid": config.MAP_SRID, "square_metres": config.SQUARE_METRES_PER_KM2,
            "decimals": config.GEOJSON_DECIMALS}).mappings().one()
-    groundwater = connection.execute(text("""
-        SELECT COUNT(*) AS groundwater_rows, SUM(grace_gap) AS grace_gap_rows FROM groundwater_monthly
-    """)).mappings().one()
-    rainfall_rows = connection.execute(text("SELECT COUNT(*) FROM rainfall_monthly")).scalar()
-    demand_counts = connection.execute(text("""
-        SELECT COUNT(*) AS demand_rows,
-               SUM(tubewells_estimated) AS districts_with_estimated_tubewells,
-               COUNT(pct_individually_owned) AS districts_with_ownership
-        FROM demand
-    """)).mappings().one()
-    trend_rows = connection.execute(text("SELECT COUNT(*) FROM trends")).scalar()
-    evidence_test_rows = connection.execute(text("SELECT COUNT(*) FROM evidence_tests")).scalar()
-    forecasting = connection.execute(text("""
-        SELECT (SELECT COUNT(*) FROM forecasts) AS forecast_rows,
-               (SELECT COUNT(*) FROM forecasts WHERE below_floor AND model = :shown) AS shown_forecasts_below_floor,
+    counts = connection.execute(text("""
+        SELECT (SELECT COUNT(*) FROM groundwater_monthly) AS groundwater_rows,
+               (SELECT COUNT(*) FROM rainfall_monthly) AS rainfall_rows,
+               (SELECT COUNT(*) FROM demand) AS demand_rows,
+               (SELECT COUNT(*) FROM forecasts) AS forecast_rows,
                (SELECT COUNT(*) FROM forecasts
                 JOIN (SELECT district_id, MIN(gws_mm) AS lowest FROM groundwater_monthly GROUP BY district_id)
                      AS lowest_values USING (district_id)
                 WHERE below_floor IS DISTINCT FROM (yhat_mm < lowest)) AS forecast_flags_out_of_date,
-               (SELECT COUNT(*) FROM model_accuracy) AS accuracy_rows,
-               COUNT(*) AS backtest_rows,
                COUNT(*) FILTER (WHERE backtest.actual_mm IS DISTINCT FROM groundwater.gws_mm)
                    AS backtest_rows_out_of_date
         FROM backtest_results AS backtest
         LEFT JOIN groundwater_monthly AS groundwater USING (district_id, month)
-    """), {"shown": config.MODEL_SHOWN}).mappings().one()
-    indexes = connection.execute(text("""
-        SELECT indexname FROM pg_indexes WHERE tablename = ANY(:tables) ORDER BY indexname
-    """), {"tables": list(metadata.tables)}).scalars().all()
-    return {**shapes, **groundwater, "rainfall_rows": rainfall_rows, **demand_counts, "trend_rows": trend_rows,
-            "evidence_test_rows": evidence_test_rows, **forecasting, "indexes": list(indexes)}
+    """)).mappings().one()
+    return {**shapes, **counts}
 
 
 def load_problems(connection, loaded):
@@ -424,7 +365,7 @@ def load_problems(connection, loaded):
     }
     problems = [f"{name}: expected {expected}, found {summary[name]}"
                 for name, expected in expected_counts.items() if summary[name] != expected]
-    if read_districts(connection)["name"].tolist() != list(config.DISTRICT_NAMES):
+    if [row["name"] for row in read_district_list(connection)] != list(config.DISTRICT_NAMES):
         problems.append("district names or ids differ from core/config.py")
     if abs(summary["total_area_km2"] / config.MAP_TOTAL_AREA_KM2 - 1) * 100 > config.MAP_AREA_TOLERANCE_PERCENT:
         problems.append(f"total area {summary['total_area_km2']:.0f} km2 is far from {config.MAP_TOTAL_AREA_KM2}")
@@ -440,13 +381,13 @@ def load_problems(connection, loaded):
     trained_until = set(loaded["forecasts"]["trained_until"])
     if trained_until != {newest_month}:
         problems.append(f"forecasts were trained to {sorted(map(str, trained_until))} but the data ends on "
-                        f"{newest_month}: run python -m core.evaluate")
+                        f"{newest_month}: run python -m scripts.run_pipeline")
     if summary["forecast_flags_out_of_date"]:
         problems.append(f"{summary['forecast_flags_out_of_date']} below_floor flags disagree with the stored "
-                        "groundwater values: run python -m core.evaluate")
+                        "groundwater values: run python -m scripts.run_pipeline")
     if summary["backtest_rows_out_of_date"]:
         problems.append(f"{summary['backtest_rows_out_of_date']} backtest rows were scored against other "
-                        "groundwater values than the stored ones: run python -m core.evaluate")
+                        "groundwater values than the stored ones: run python -m scripts.run_pipeline")
     return problems
 
 
@@ -457,15 +398,11 @@ def load_database(database_url=None, districts_geojson=config.DISTRICTS_GEOJSON,
     clean.validate_boundaries(districts_geojson)
     district_rows = clean.build_district_rows(districts_geojson)
     groundwater, rainfall = clean.split_combined(combined_csv)
-    demand_rows = clean.build_demand_rows(demand_csv)
-    trend_rows = analysis.build_trend_rows(groundwater, rainfall)
-    evidence_rows = analysis.build_evidence_rows(trend_rows, demand_rows, analysis.district_latitudes(district_rows))
     loaded = {
         "groundwater_monthly": groundwater,
         "rainfall_monthly": rainfall,
-        "demand": demand_rows,
-        "trends": trend_rows,
-        "evidence_tests": evidence_rows,
+        "demand": clean.build_demand_rows(demand_csv),
+        "trends": analysis.build_trend_rows(groundwater, rainfall),
         "forecasts": clean.build_forecast_rows(forecast_csv, forecast_run_file),
         "backtest_results": clean.build_backtest_rows(backtest_csv),
         "model_accuracy": clean.build_accuracy_rows(accuracy_csv),
@@ -491,12 +428,3 @@ def load_database(database_url=None, districts_geojson=config.DISTRICTS_GEOJSON,
             return database_summary(connection)
     finally:
         engine.dispose()
-
-
-if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format="%(message)s")
-    started = time.perf_counter()
-    summary = load_database()
-    for name, value in summary.items():
-        logger.info("%s: %s", name, f"{value:,.2f}" if isinstance(value, float) else value)
-    logger.info("Finished in %.1f seconds", time.perf_counter() - started)

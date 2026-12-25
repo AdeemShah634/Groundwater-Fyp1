@@ -252,22 +252,6 @@ a {
   outline-color: #ffffff;
 }
 
-button.tab {
-  border: 0;
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-button.tab:not(.tab-active) {
-  background: transparent;
-}
-
-button.tab:not(.tab-active):hover {
-  background: var(--hover);
-}
-
 .page {
   max-width: 1440px;
   margin: 0 auto;
@@ -364,13 +348,8 @@ button.tab:not(.tab-active):hover {
   cursor: pointer;
 }
 
-.button:hover:not(:disabled) {
+.button:hover {
   background: var(--hover);
-}
-
-.button:disabled {
-  opacity: 0.4;
-  cursor: default;
 }
 
 .button-link {
@@ -383,12 +362,6 @@ button.tab:not(.tab-active):hover {
   text-decoration: underline;
   text-underline-offset: 2px;
   cursor: pointer;
-}
-
-.button-link:disabled {
-  color: var(--text-3);
-  text-decoration: none;
-  cursor: default;
 }
 
 .picker select,
@@ -424,11 +397,6 @@ button.tab:not(.tab-active):hover {
   text-transform: var(--label-case);
 }
 
-.card-label .badge {
-  letter-spacing: normal;
-  text-transform: none;
-}
-
 .card-foot {
   margin: 6px 0 0;
   color: var(--text-3);
@@ -440,14 +408,6 @@ button.tab:not(.tab-active):hover {
   font-size: 18px;
   font-weight: 650;
   line-height: 1.3;
-}
-
-.summary-big .button-link {
-  text-decoration: none;
-}
-
-.summary-big .button-link:hover {
-  text-decoration: underline;
 }
 
 .facts {
@@ -536,11 +496,6 @@ button.tab:not(.tab-active):hover {
   margin-bottom: 10px;
 }
 
-.page-head h1 {
-  margin: 0 0 6px;
-  font-size: 22px;
-}
-
 .search input {
   width: 260px;
   max-width: 100%;
@@ -614,13 +569,6 @@ tbody tr.row-shown {
 .sort-mark {
   color: var(--text-3);
   font-size: 10px;
-}
-
-.score {
-  display: inline-flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
 }
 
 .empty {
@@ -1165,7 +1113,6 @@ tbody tr.row-shown {
     margin: 2px 0 0 18px;
   }
 
-  .narrow,
   .wide {
     display: none;
   }

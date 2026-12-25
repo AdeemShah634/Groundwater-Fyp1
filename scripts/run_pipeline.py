@@ -5,7 +5,7 @@ import sys
 import time
 from datetime import datetime, timezone
 
-from core import analysis, clean, config, db, evaluate, model_choice
+from core import clean, config, db, evaluate
 
 logger = logging.getLogger(__name__)
 
@@ -21,18 +21,10 @@ def step_demand():
     subprocess.run([sys.executable, "-m", "scripts.prepare_demand_data"], check=True, cwd=config.PROJECT_ROOT)
 
 
-def step_trends():
-    analysis.run_analysis()
-
-
 def step_forecasts(fresh):
     if evaluate.run_forecasting(force=fresh):
         return "models fitted"
     return "saved results kept: data, settings and code unchanged"
-
-
-def step_reliable_horizon():
-    return f"H = {model_choice.write_horizon_report()} months"
 
 
 def step_database(started_at, notes, database_url):
@@ -42,13 +34,10 @@ def step_database(started_at, notes, database_url):
 
 def pipeline_steps(fresh, started_at, finished, database_url):
     return [
-        ("Check and clean the raw files", step_clean),
+        ("Check the raw files", step_clean),
         ("Prepare the demand data", step_demand),
-        ("Trends and evidence test", step_trends),
-        ("Forecasts and backtest", lambda: step_forecasts(fresh)),
-        ("Reliable horizon H", step_reliable_horizon),
-        ("Rebuild the database and record the run",
-         lambda: step_database(started_at, run_notes(fresh, finished), database_url)),
+        ("Make and test the forecasts", lambda: step_forecasts(fresh)),
+        ("Fill the database", lambda: step_database(started_at, run_notes(fresh, finished), database_url)),
     ]
 
 

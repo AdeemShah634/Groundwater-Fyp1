@@ -1,6 +1,6 @@
 import { Fragment } from "react";
 
-const SOURCES = [
+export const SOURCES = [
   {
     name: "NASA GLDAS-2.2 CLSM GRACE-DA",
     gives: "Monthly groundwater storage for each district",

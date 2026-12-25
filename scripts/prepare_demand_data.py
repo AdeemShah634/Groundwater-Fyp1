@@ -9,41 +9,11 @@ import pandas as pd
 
 from core import config
 
-ALIASES = {
-    "qilaabdullah": "killaabdullah",
-    "qillaabdullah": "killaabdullah",
-    "killaabdulla": "killaabdullah",
-    "qilasaifullah": "killasaifullah",
-    "qillasaifullah": "killasaifullah",
-    "bolan": "kachhi",
-    "kachi": "kachhi",
-    "lasbella": "lasbela",
-    "lasbila": "lasbela",
-    "turbat": "kech",
-    "kechturbat": "kech",
-    "chaghi": "chagai",
-    "shirani": "sherani",
-    "musakhail": "musakhel",
-    "musakhil": "musakhel",
-    "noshki": "nushki",
-    "panjgoor": "panjgur",
-    "jhalmagasi": "jhalmagsi",
-    "jafarabad": "jaffarabad",
-    "naseerabad": "nasirabad",
-    "tamboo": "nasirabad",
-    "harnay": "harnai",
-    "deragbugti": "derabugti",
-    "hubchowki": "hub",
-    "sorab": "surab",
-    "shaheedsikandarabad": "surab",
-    "sikandarabad": "surab",
-}
+ALIASES = {"shaheedsikandarabad": "surab"}
 
-COMBINED_BLOCKS = {"lasbela": ["lasbela", "hub"], "sibi": ["sibi", "lehri"]}
+COMBINED_BLOCKS = {"sibi": ["sibi", "lehri"]}
 
 TUBEWELL_PROXY = {"sohbatpur": "jaffarabad"}
-
-NAME_KEYS = ["gaul2_name", "ADM2_NAME", "ADM2_EN", "NAME_2", "district", "District", "name", "NAME"]
 
 
 def norm(name: str) -> str:
@@ -76,20 +46,13 @@ def geometry_area_km2(geom):
 
 
 def load_map(path):
-    gj = json.loads(Path(path).read_text(encoding="utf-8"))
-    feats = gj["features"]
-    props = feats[0]["properties"]
-    key = next((k for k in NAME_KEYS if k in props), None)
-    if key is None:
-        sys.exit(f"Could not find the district-name field. Fields available: {list(props)}. "
-                 f"Add the right one to NAME_KEYS.")
     rows = {}
-    for f in feats:
-        name = f["properties"][key]
+    for f in json.loads(Path(path).read_text(encoding="utf-8"))["features"]:
+        name = f["properties"]["district"]
         k = norm(name)
         rows.setdefault(k, {"district": name, "area_km2_map": 0.0})
         rows[k]["area_km2_map"] += geometry_area_km2(f["geometry"])
-    return pd.DataFrame([{"key": k, **v} for k, v in rows.items()]), key
+    return pd.DataFrame([{"key": k, **v} for k, v in rows.items()])
 
 
 def main():
@@ -103,7 +66,7 @@ def main():
     out = Path(a.outdir)
     out.mkdir(parents=True, exist_ok=True)
 
-    m, name_key = load_map(a.geojson)
+    m = load_map(a.geojson)
     pop = pd.read_csv(a.population)
     tw = pd.read_csv(a.tubewells)
     own = pd.read_csv(a.ownership)
@@ -179,48 +142,7 @@ def main():
     no_ownership = res.loc[res.pct_individually_owned.isna(), "district"].map(norm)
     assert set(no_ownership) == set(TUBEWELL_PROXY), f"ownership missing for: {sorted(no_ownership)}"
 
-    blocks = res[res.shares_pbs_figures_with != ""]
-    res["block_area"] = res.pbs_block.map(block_area)
-    big_diff = res[(res.block_area - res.area_km2_pbs).abs() / res.block_area > 0.2]
-    est = res[res.tubewells_estimated == 1]
-    lines = [
-        "# Demand data notes",
-        "",
-        f"Map districts: {len(res)} (name field: `{name_key}`). PBS districts: {len(pop)}.",
-        "",
-        "## Sources",
-        "- Population: Pakistan Bureau of Statistics, 7th Population & Housing Census 2023, Table 1 (Balochistan districts).",
-        "- Tubewells: Pakistan Bureau of Statistics, Agricultural Census 2024, Balochistan Table 8.11 "
-        "(Tubewells and Lift Pumps by Type of Operating Power).",
-        "- Tubewell ownership: Pakistan Bureau of Statistics, Agricultural Census 2024, Balochistan Table 8.12 "
-        "(Private Tubewells and Lift Pumps by Type of Ownership).",
-        "",
-        "## Decisions",
-        "1. **Districts combined by PBS:** " + (", ".join(sorted(set(blocks.shares_pbs_figures_with))) or "none") +
-        ". PBS reports these as one district, so their densities are calculated over the combined map area "
-        "and the same values are used for each. Absolute counts shown are for the combined block.",
-        "2. **Estimated tubewells:** " + (", ".join(est.district) or "none") +
-        ". PBS gives no figure; estimated from the parent district's tubewells per km2 times the district's "
-        "map area, flagged `tubewells_estimated = 1`.",
-        "3. **Only total tubewells are used.** PBS power-type columns (electric, solar, diesel) add up to more "
-        "than the total, so they are not used.",
-        "4. **Areas come from the map polygons**, not from PBS. Districts where PBS area differs by more than "
-        "20%: " + (", ".join(f"{r.district} (map {r.block_area:,.0f} vs PBS {r.area_km2_pbs:,.0f} km2)"
-                              for r in big_diff.itertuples()) or "none") + ".",
-        "5. **Snapshots:** population is 2023, tubewells are 2024. Used as fixed population and tubewell figures, "
-        "not as a time series.",
-        "6. **Ownership is context only.** Table 8.12 counts the same tubewells as Table 8.11, so it is never added "
-        "to the tubewell count; only `pct_individually_owned` is carried forward. Districts combined by PBS share "
-        "the block's percentage. Districts with no figure stay empty, never zero: " +
-        ", ".join(res.loc[res.pct_individually_owned.isna(), "district"]) + ".",
-    ]
-    (out / "demand_data_notes.md").write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
-
     print(f"OK: {len(res)} districts written to {out/'demand_by_district.csv'}")
-    print(f"Combined blocks: {sorted(set(blocks.shares_pbs_figures_with)) or 'none'}")
-    print(f"Estimated tubewells: {list(est.district) or 'none'}")
-    print(f"Area differences >20% vs PBS: {list(big_diff.district) or 'none'}")
-    print(f"No ownership figure: {list(res.loc[res.pct_individually_owned.isna(), 'district'])}")
 
 
 if __name__ == "__main__":

@@ -14,9 +14,7 @@ import { Bar, Line } from "react-chartjs-2";
 import { bandName, mm, monthLabel, signed, trendWord } from "../format.js";
 import { TRACK_RECORD_YEAR_TICK_STEP, YEAR_TICK_STEP } from "../settings.js";
 
-const POINT_STYLES = { o: "circle", s: "rect", "^": "triangle", D: "rectRot", X: "crossRot", "*": "star", P: "cross",
-  v: "triangle" };
-const POINT_ROTATION = { v: 180 };
+const POINT_STYLES = { o: "circle", s: "rect", "^": "triangle" };
 const NEAR_LOWEST = "Close to the lowest level on record";
 const GROUNDWATER_SOURCE = "Source: NASA GLDAS-2.2 GRACE-DA";
 const RAINFALL_SOURCE = "Source: CHIRPS";
@@ -410,7 +408,6 @@ export function ErrorByYearChart({ comparison, models }) {
         backgroundColor: model.colour,
         borderWidth: model.is_model_shown ? 2.6 : 1.6,
         pointStyle: POINT_STYLES[model.marker],
-        pointRotation: POINT_ROTATION[model.marker] ?? 0,
         pointRadius: 5,
         pointHoverRadius: 6,
       })),
@@ -463,7 +460,6 @@ export function CoverageChart({ comparison, models, meta }) {
             backgroundColor: model.colour,
             borderWidth: model.is_model_shown ? 2.6 : 1.6,
             pointStyle: POINT_STYLES[model.marker],
-            pointRotation: POINT_ROTATION[model.marker] ?? 0,
             pointRadius: 5,
             pointHoverRadius: 6,
           })),
