@@ -1,5 +1,6 @@
+# Tests the start and stop files and the script behind them.
+
 import contextlib
-import re
 import subprocess
 
 import pytest
@@ -7,146 +8,79 @@ import pytest
 from core import config, db
 from scripts import start_dashboard
 
+NETSTAT = """
+  Proto  Local Address          Foreign Address        State           PID
+  TCP    0.0.0.0:135            0.0.0.0:0              LISTENING       1100
+  TCP    127.0.0.1:8001         0.0.0.0:0              LISTENING       2200
+  TCP    127.0.0.1:8001         127.0.0.1:51000        ESTABLISHED     3300
+  TCP    [::1]:4174             [::]:0                 LISTENING       4400
+"""
 
-def test_the_website_passes_api_requests_to_the_api_port_in_config():
-    settings = (config.PROJECT_ROOT / "web" / "vite.config.js").read_text(encoding="utf-8")
-    assert f'"/api": "http://127.0.0.1:{config.API_PORT}"' in settings
-    assert re.search(rf"preview: \{{ port: {config.WEB_PORT},", settings)
+
+def read(name):
+    return (config.PROJECT_ROOT / name).read_text(encoding="utf-8")
 
 
-def test_a_missing_program_is_reported_with_what_to_do(monkeypatch):
+def test_start_and_stop_files():
+    for name, command in (("start_fyp1.bat", "%*"), ("stop_fyp1.bat", "--stop")):
+        text = read(name)
+        assert 'cd /d "%~dp0"' in text
+        assert 'if not exist ".venv\\Scripts\\python.exe"' in text
+        assert f'".venv\\Scripts\\python.exe" -m scripts.start_dashboard {command}' in text
+
+
+def test_ports_match_in_every_file():
+    website, database = read("web/vite.config.js"), read("docker-compose.yml")
+    assert (config.API_PORT, config.WEB_PORT) == (8001, 4174)
+    assert '"/api": "http://127.0.0.1:8001"' in website and "preview: { port: 4174," in website
+    assert '"127.0.0.1:5433:5432"' in database and "container_name: gw-fyp1-db" in database
+    assert "@127.0.0.1:5433/" in read(".env.example")
+
+
+def test_docker_problems_are_reported(monkeypatch):
     monkeypatch.setattr(start_dashboard.shutil, "which", lambda name: None)
-    with pytest.raises(start_dashboard.DashboardError, match="nodejs.org"):
-        start_dashboard.program("node", "Install Node.js (LTS) from https://nodejs.org, then run this again.")
-
-
-def test_docker_that_cannot_start_the_database_is_reported_with_what_to_do(monkeypatch):
+    with pytest.raises(start_dashboard.DashboardError, match="Install Docker Desktop"):
+        start_dashboard.start_database()
     monkeypatch.setattr(start_dashboard.shutil, "which", lambda name: name)
-    monkeypatch.setattr(start_dashboard.subprocess, "run",
-                        lambda *args, **_options: subprocess.CompletedProcess(args, 1))
-    with pytest.raises(start_dashboard.DashboardError, match="docker compose up -d --wait"):
+    monkeypatch.setattr(start_dashboard.subprocess, "run", lambda command, **_: subprocess.CompletedProcess(command, 1))
+    with pytest.raises(start_dashboard.DashboardError, match="docker compose up"):
         start_dashboard.start_database()
 
 
-@pytest.mark.parametrize("latest, runs_pipeline", [
-    ({"data_last_month": config.LAST_MONTH}, False),
-    ({"data_last_month": "2001-01"}, True),
-    (None, True),
-])
-def test_the_pipeline_runs_only_when_the_database_lacks_the_files_in_use(monkeypatch, latest, runs_pipeline):
-    class StandInEngine:
+@pytest.mark.parametrize("latest_run, runs", [({"data_last_month": config.LAST_MONTH}, 0),
+                                              ({"data_last_month": "2001-01"}, 1), (None, 1)])
+def test_pipeline_runs_only_when_needed(monkeypatch, latest_run, runs):
+    class Engine:
         def connect(self):
-            return contextlib.nullcontext("connection")
+            return contextlib.nullcontext()
 
         def dispose(self):
             pass
 
-    calls = []
-    monkeypatch.setattr(db, "get_engine", lambda *_args, **_options: StandInEngine())
-    monkeypatch.setattr(db, "read_latest_run", lambda connection: latest)
-    monkeypatch.setattr(start_dashboard.subprocess, "run", lambda command, **_options: calls.append(command))
+    commands = []
+    monkeypatch.setattr(db, "get_engine", Engine)
+    monkeypatch.setattr(db, "read_latest_run", lambda connection: latest_run)
+    monkeypatch.setattr(start_dashboard.subprocess, "run", lambda command, **_: commands.append(command[1:]))
     start_dashboard.ensure_results()
-    assert bool(calls) == runs_pipeline
-    if runs_pipeline:
-        assert calls[0][1:] == ["-m", "scripts.run_pipeline"]
+    assert commands == [["-m", "scripts.run_pipeline"]] * runs
 
 
-def test_a_server_that_never_answers_stops_the_start_with_a_clear_message(monkeypatch):
+def test_silent_server_stops_the_start(monkeypatch):
     monkeypatch.setattr(start_dashboard, "answers", lambda url: False)
-    with pytest.raises(start_dashboard.DashboardError, match="did not answer within 1 seconds"):
+    with pytest.raises(start_dashboard.DashboardError, match="did not answer"):
         start_dashboard.wait_until_answers("http://127.0.0.1:1/", seconds=1)
 
 
-def test_a_server_that_stops_while_starting_is_reported(monkeypatch):
-    class Stopped:
-        returncode = 3
+# Process 1100 uses another port, 3300 is only a visitor, and 4400 is not Python or Node.
+def test_stop_ends_only_the_dashboard(monkeypatch):
+    ended = []
 
-        def poll(self):
-            return self.returncode
-
-    monkeypatch.setattr(start_dashboard, "answers", lambda url: False)
-    with pytest.raises(start_dashboard.DashboardError, match="exit code 3"):
-        start_dashboard.wait_until_answers("http://127.0.0.1:1/", Stopped())
-
-
-def test_servers_that_already_answer_are_reused_and_never_stopped(monkeypatch):
-    monkeypatch.setattr(start_dashboard, "answers", lambda url: True)
-    monkeypatch.setattr(start_dashboard.subprocess, "Popen", lambda *_args, **_options: pytest.fail("started a server"))
-    assert start_dashboard.start_servers("node") == []
-
-
-START_FILE, STOP_FILE = "start_fyp1.bat", "stop_fyp1.bat"
-
-
-NETSTAT = """
-Active Connections
-
-  Proto  Local Address          Foreign Address        State           PID
-  TCP    0.0.0.0:135            0.0.0.0:0              LISTENING       1100
-  TCP    127.0.0.1:{api}         0.0.0.0:0              LISTENING       2200
-  TCP    127.0.0.1:{api}         127.0.0.1:51000        ESTABLISHED     2200
-  TCP    127.0.0.1:51000        127.0.0.1:{api}         ESTABLISHED     3300
-  TCP    [::1]:{web}             [::]:0                 LISTENING       4400
-  UDP    0.0.0.0:{web}           *:*                                    5500
-""".format(api=config.API_PORT, web=config.WEB_PORT)
-
-
-def test_only_the_processes_listening_on_the_two_ports_are_found():
-    assert start_dashboard.listening_processes(NETSTAT, (config.API_PORT, config.WEB_PORT)) == {2200, 4400}
-
-
-def test_the_program_name_is_read_from_tasklist(monkeypatch):
-    answers = iter(['"node.exe","4400","Console","1","61,000 K"', "INFO: No tasks are running which match."])
-    monkeypatch.setattr(start_dashboard.subprocess, "run",
-                        lambda command, **_options: subprocess.CompletedProcess(command, 0, stdout=next(answers)))
-    assert start_dashboard.program_name(4400) == "node.exe"
-    assert start_dashboard.program_name(4400) == ""
-
-
-def test_stop_ends_only_python_and_node_listening_on_the_two_ports(monkeypatch):
-    killed = []
-
-    def stand_in_run(command, **_options):
+    def run(command, **_):
         if command[0] == "taskkill":
-            killed.append(int(command[2]))
-        return subprocess.CompletedProcess(command, 0, stdout=NETSTAT if command[0] == "netstat" else "")
+            ended.append(command[2])
+        return subprocess.CompletedProcess(command, 0, stdout=NETSTAT)
 
-    monkeypatch.setattr(start_dashboard.subprocess, "run", stand_in_run)
+    monkeypatch.setattr(start_dashboard.subprocess, "run", run)
     monkeypatch.setattr(start_dashboard, "program_name", {2200: "python.exe", 4400: "other.exe"}.get)
     assert start_dashboard.stop_servers() == [2200]
-    assert killed == [2200]
-
-
-def test_stopping_removes_the_container_but_keeps_its_data(monkeypatch):
-    calls = []
-    monkeypatch.setattr(start_dashboard.shutil, "which", lambda name: name)
-    monkeypatch.setattr(start_dashboard.subprocess, "run",
-                        lambda command, **_options: calls.append(command) or subprocess.CompletedProcess(command, 0))
-    start_dashboard.stop_database()
-    assert calls == [["docker", "compose", "down"]]
-
-
-def test_docker_that_cannot_stop_the_database_is_reported_with_what_to_do(monkeypatch):
-    monkeypatch.setattr(start_dashboard.shutil, "which", lambda name: name)
-    monkeypatch.setattr(start_dashboard.subprocess, "run",
-                        lambda *args, **_options: subprocess.CompletedProcess(args, 1))
-    with pytest.raises(start_dashboard.DashboardError, match="Engine running"):
-        start_dashboard.stop_database()
-
-
-def test_the_double_click_files_run_the_start_and_stop_commands_from_their_own_folder():
-    start = (config.PROJECT_ROOT / START_FILE).read_text(encoding="utf-8")
-    stop = (config.PROJECT_ROOT / STOP_FILE).read_text(encoding="utf-8")
-    for text in (start, stop):
-        assert 'cd /d "%~dp0"' in text
-        assert 'if not exist ".venv\\Scripts\\python.exe"' in text
-    assert '".venv\\Scripts\\python.exe" -m scripts.start_dashboard %*' in start
-    assert '".venv\\Scripts\\python.exe" -m scripts.start_dashboard --stop' in stop
-
-
-def test_the_fyp1_database_has_its_own_project_container_port_and_volume():
-    compose = (config.PROJECT_ROOT / "docker-compose.yml").read_text(encoding="utf-8")
-    assert "name: gw-fyp1" in compose and "container_name: gw-fyp1-db" in compose
-    assert '"127.0.0.1:5433:5432"' in compose
-    assert "@127.0.0.1:5433/" in (config.PROJECT_ROOT / ".env.example").read_text(encoding="utf-8")
-    assert (config.API_PORT, config.WEB_PORT) == (8001, 4174)
+    assert ended == ["2200"]

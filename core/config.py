@@ -133,7 +133,6 @@ def env_setting(name, env_file=ENV_FILE):
 MAINTENANCE_DATABASE = "postgres"
 DATABASE_CONNECT_TIMEOUT_SECONDS = 5
 DATABASE_HELP = "Open Docker Desktop, wait for 'Engine running', then run: docker compose up -d --wait"
-TEST_DATABASE_NAME = "groundwater_test"
 MAP_SRID = 4326
 SQUARE_METRES_PER_KM2 = 1_000_000
 

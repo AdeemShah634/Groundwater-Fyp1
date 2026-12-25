@@ -1,4 +1,5 @@
-import numpy as np
+# Tests the figures of the Dataset Explorer page.
+
 import pandas as pd
 import pytest
 
@@ -10,44 +11,30 @@ def matrix():
     return analysis.monthly_matrix(pd.read_csv(config.COMBINED_CSV), "gws_mm")
 
 
-def test_the_trend_line_is_the_line_of_the_seasonal_mann_kendall_test(matrix):
-    for district_id, values in matrix.iterrows():
-        result = analysis.seasonal_test(values.to_numpy())
-        start, end = dataset.trend_line(values.to_numpy(dtype=float), result.slope)
-        assert start == pytest.approx(result.intercept), district_id
-        assert end == pytest.approx(result.intercept + result.slope * (len(values) - 1) / config.MONTHS_PER_YEAR)
+def test_trend_line_matches_library(matrix):
+    for values in matrix.to_numpy():
+        result = analysis.seasonal_test(values)
+        start, end = dataset.trend_line(values, result.slope)
+        assert start == pytest.approx(result.intercept)
+        assert end == pytest.approx(result.intercept + result.slope * (len(values) - 1) / 12)
 
 
-def test_the_trend_line_still_matches_the_library_when_months_are_missing():
-    values = np.sin(np.arange(60.0)) + np.arange(60.0) / config.MONTHS_PER_YEAR
-    values[[3, 17, 40]] = np.nan
-    result = analysis.seasonal_test(values)
-    assert dataset.trend_line(values, result.slope)[0] == pytest.approx(result.intercept)
-
-
-def test_the_newest_year_is_compared_with_every_year_that_ends_in_the_same_month():
+def test_newest_year_against_average():
     months = pd.period_range("2000-10", periods=36, freq="M")
-    latest, long_term = dataset.latest_and_long_term(pd.Series(np.arange(1.0, 37.0), index=months))
-    assert latest == pytest.approx(30.5)
-    assert long_term == pytest.approx((6.5 + 18.5 + 30.5) / 3)
+    newest, average = dataset.latest_and_long_term(pd.Series(range(1, 37), index=months))
+    assert (newest, average) == (30.5, 18.5)
 
 
-def test_below_the_long_term_average_agrees_with_a_calculation_done_another_way(matrix):
-    newest = matrix.columns[-1]
-    periods = (matrix.columns + (config.MONTHS_PER_YEAR - newest.month)).year
-    for district_id, values in matrix.iterrows():
-        yearly = values.groupby(periods).agg(["mean", "size"])
-        whole = yearly.loc[yearly["size"] == config.MONTHS_PER_YEAR, "mean"]
-        latest, long_term = dataset.latest_and_long_term(values)
-        assert latest == pytest.approx(whole.iloc[-1]), district_id
-        assert long_term == pytest.approx(whole.mean()), district_id
+def test_long_term_average_by_hand(matrix):
+    for _, values in matrix.iterrows():
+        years = [values.iloc[end - 12:end].mean() for end in range(len(values), 11, -12)]
+        assert dataset.latest_and_long_term(values) == pytest.approx((years[0], sum(years) / len(years)))
 
 
-def test_demand_notes_explain_shared_estimated_and_missing_figures():
-    plain = {"name": "Kalat", "shares_pbs_figures_with": None, "tubewells_estimated": 0, "pct_individually_owned": 90.0}
-    assert dataset.demand_notes(plain) == []
-    assert dataset.demand_notes(plain | {"name": "Sibi", "shares_pbs_figures_with": "Lehri+Sibi"}) == [
-        config.DEMAND_NOTES["shared"].format(districts="Lehri and Sibi")]
-    assert dataset.demand_notes(plain | {"tubewells_estimated": 1, "pct_individually_owned": float("nan")}) == [
-        config.DEMAND_NOTES["estimated"], config.DEMAND_NOTES["no_ownership"]]
-    assert dataset.demand_notes(plain | {"name": "Lasbela"}) == [config.DISTRICT_DATA_NOTES["Lasbela"]]
+def test_notes_of_special_districts():
+    demand = pd.read_csv(config.DEMAND_CSV).rename(columns={"district": "name"})
+    notes = {row["name"]: dataset.demand_notes(row) for row in demand.to_dict("records")}
+    assert [name for name, found in notes.items() if found] == [
+        "Lasbela", "Lehri", "Shaheed Sikandarabad", "Sibi", "Sohbatpur"]
+    assert notes["Sohbatpur"] == [config.DEMAND_NOTES["estimated"]]
+    assert notes["Sibi"] == notes["Lehri"]

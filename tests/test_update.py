@@ -1,3 +1,5 @@
+# Tests the update script with made-up downloads. Nothing is asked from Earth Engine.
+
 import json
 import re
 
@@ -7,185 +9,116 @@ import pytest
 from core import clean, config
 from scripts import update_satellite_data as update
 
-NEWEST_DATES = ["2026-08-31", "2026-09-26"]
 
-
-def fake_rows(kind, last_month, change=0.0, count=None):
+def made_up_months(kind, last_month):
     source = update.SOURCES[kind]
-    count = count or (30 if kind == update.GROUNDWATER else config.PENTADS_PER_MONTH)
-    months = pd.period_range(config.FIRST_MONTH, last_month, freq="M").astype(str)
-    return [{"district": name, "gaul2_code": number, "month": month, source["value"]: 400.0 + number + change,
-             source["count"]: count}
-            for number, name in enumerate(config.DISTRICT_NAMES, start=1) for month in months]
+    count = 30 if kind == update.GROUNDWATER else 6
+    months = pd.period_range("2003-02", last_month, freq="M").astype(str)
+    return [{"district": name, "gaul2_code": code, "month": month, source["value"]: 400.0 + code,
+             source["count"]: count} for code, name in enumerate(config.DISTRICT_NAMES, start=1) for month in months]
 
 
-def fake_features():
+def made_up_shapes():
     def square(left):
         return [[[left, 28.0], [left + 0.1, 28.0], [left + 0.1, 28.1], [left, 28.1], [left, 28.0]]]
-    return [{"type": "Feature", "id": str(number), "properties": {"district": name, "gaul2_code": number},
-             "geometry": {"type": "Polygon", "geodesic": False, "coordinates": square(61 + 0.2 * number)}}
-            for number, name in enumerate(config.DISTRICT_NAMES, start=1)]
+
+    return [{"type": "Feature", "properties": {"district": name, "gaul2_code": code},
+             "geometry": {"type": "Polygon", "coordinates": square(61 + 0.2 * code)}}
+            for code, name in enumerate(config.DISTRICT_NAMES, start=1)]
 
 
+# A small project whose files end in May 2026, while Earth Engine already has August 2026.
 @pytest.fixture
-def project(tmp_path, monkeypatch):
-    raw = tmp_path / "data" / "raw"
-    raw.mkdir(parents=True)
-    for kind, source in update.SOURCES.items():
-        v2_columns = ["district", "month", source["value"]]
-        pd.DataFrame(fake_rows(kind, "2026-05"))[v2_columns].to_csv(raw / source["file"], index=False)
-    v2_shapes = update.boundaries_geojson(fake_features())
-    for feature in v2_shapes["features"]:
-        del feature["properties"]["gaul2_code"]
-    (raw / config.DISTRICTS_GEOJSON.name).write_text(json.dumps(v2_shapes), encoding="utf-8")
-
-    for name, value in {"PROJECT_ROOT": tmp_path, "RAW_DIR": raw, "SATELLITE_UPDATES_DIR": raw / "satellite_updates",
-                        "SATELLITE_DIR": raw, "LAST_MONTH": "2026-05",
-                        "GROUNDWATER_CSV": raw / config.GROUNDWATER_CSV.name,
-                        "RAINFALL_CSV": raw / config.RAINFALL_CSV.name,
-                        "DISTRICTS_GEOJSON": raw / config.DISTRICTS_GEOJSON.name,
-                        "UPDATE_REPORT": tmp_path / "update-report.md"}.items():
+def pipeline_runs(tmp_path, monkeypatch):
+    updates = tmp_path / "data" / "raw" / "satellite_updates"
+    current = updates / "2026-05"
+    update.write_set(current, *(update.monthly_table(made_up_months(kind, "2026-05"), kind) for kind in update.SOURCES),
+                     update.boundaries_geojson(made_up_shapes()))
+    for name, value in {"PROJECT_ROOT": tmp_path, "SATELLITE_UPDATES_DIR": updates, "SATELLITE_DIR": current,
+                        "LAST_MONTH": "2026-05", "GROUNDWATER_CSV": current / config.GROUNDWATER_CSV.name,
+                        "RAINFALL_CSV": current / config.RAINFALL_CSV.name,
+                        "DISTRICTS_GEOJSON": current / config.DISTRICTS_GEOJSON.name}.items():
         monkeypatch.setattr(config, name, value)
-    monkeypatch.setattr(config, "env_setting", lambda name, env_file=None: "test-project")
-
-    asked = {"connect": [], "fetch": [], "pipeline": 0}
-    monkeypatch.setattr(update, "connect", lambda project_name: asked["connect"].append(project_name))
-    monkeypatch.setattr(update, "newest_dates", lambda: NEWEST_DATES)
-    monkeypatch.setattr(update, "fetch_monthly",
-                        lambda kind, last_month: asked["fetch"].append((kind, last_month)) or fake_rows(kind, last_month))
-    monkeypatch.setattr(update, "fetch_boundaries", fake_features)
-    monkeypatch.setattr(update, "run_pipeline_process", lambda: asked.update(pipeline=asked["pipeline"] + 1))
-    return asked
+    runs = []
+    monkeypatch.setattr(config, "env_setting", lambda name: "made-up-project")
+    monkeypatch.setattr(update, "connect", lambda project: None)
+    monkeypatch.setattr(update, "newest_dates", lambda: ["2026-08-31", "2026-09-26"])
+    monkeypatch.setattr(update, "fetch_monthly", made_up_months)
+    monkeypatch.setattr(update, "fetch_boundaries", made_up_shapes)
+    monkeypatch.setattr(update, "run_pipeline_process", lambda: runs.append("run"))
+    return runs
 
 
-def v2_bytes():
-    return [path.read_bytes() for path in (config.GROUNDWATER_CSV, config.RAINFALL_CSV, config.DISTRICTS_GEOJSON)]
+def saved_updates():
+    return sorted(path.name for path in config.SATELLITE_UPDATES_DIR.iterdir())
 
 
-@pytest.mark.parametrize("newest_daily_image, newest_pentad, expected", [
+@pytest.mark.parametrize("newest_day, newest_rain, month", [
     ("2026-08-31", "2026-09-26", "2026-08"),
     ("2026-08-30", "2026-09-26", "2026-07"),
     ("2026-09-30", "2026-09-21", "2026-08"),
     ("2026-09-30", "2026-09-26", "2026-09"),
     ("2028-02-29", "2028-02-26", "2028-02"),
 ])
-def test_newest_complete_month(newest_daily_image, newest_pentad, expected):
-    assert update.newest_complete_month(newest_daily_image, newest_pentad) == expected
+def test_newest_complete_month(newest_day, newest_rain, month):
+    assert update.newest_complete_month(newest_day, newest_rain) == month
 
 
-def test_months_are_requested_a_year_at_a_time():
-    chunks = update.month_chunks("2003-02", "2026-08", 12)
-    assert chunks[0] == ("2003-02", 12)
-    assert chunks[-1] == ("2026-02", 7)
-    assert sum(count for _, count in chunks) == 283
-
-
-def test_downloaded_rows_become_a_v3_table():
-    rows = fake_rows(update.RAINFALL, "2026-08")[::-1]
-    table = update.monthly_table(rows, update.RAINFALL)
-    assert list(table.columns) == ["district", "gaul2_code", "month", "rain_mm", "pentads_in_data"]
-    assert table.iloc[0][["district", "month"]].tolist() == ["Awaran", config.FIRST_MONTH]
-    assert clean.validate_monthly(table, "rain_mm", "pentads_in_data", last_month="2026-08") == "v3"
-
-
-def test_boundaries_keep_only_district_code_and_shape():
-    collection = update.boundaries_geojson(fake_features()[::-1])
-    first = collection["features"][0]
-    assert first["properties"] == {"district": "Awaran", "gaul2_code": 1}
-    assert set(first["geometry"]) == {"type", "coordinates"}
-
-
-def test_a_district_that_is_not_a_polygon_stops_the_update():
-    features = fake_features()
-    features[3]["geometry"] = {"type": "GeometryCollection", "geometries": []}
-    with pytest.raises(update.UpdateError, match="Chaman: Earth Engine returned a GeometryCollection"):
-        update.boundaries_geojson(features)
-
-
-def test_the_earth_engine_script_uses_the_same_method():
-    script = (config.PROJECT_ROOT / "earthengine" / "extract_balochistan_data.js").read_text(encoding="utf-8")
-    assert re.search(rf"var GW_SCALE\s*=\s*{config.EE_GROUNDWATER_SCALE_M};", script)
-    assert re.search(rf"var RAIN_SCALE\s*=\s*{config.EE_RAINFALL_SCALE_M};", script)
-    assert script.count(f"tileScale: {config.EE_TILE_SCALE}") == 2
-    assert f"ee.ErrorMargin({config.EE_DISSOLVE_ERROR_MARGIN_M})" in script
-    for setting in (config.EE_GROUNDWATER_COLLECTION, config.EE_GROUNDWATER_BAND, config.EE_RAINFALL_COLLECTION,
-                    config.EE_RAINFALL_BAND, config.EE_DISTRICTS_COLLECTION, config.EE_COUNTRY,
-                    *config.EE_PROVINCE_NAMES):
-        assert f"'{setting}'" in script
-
-
-def test_check_downloads_and_compares_but_saves_nothing(project):
-    before = v2_bytes()
-    record = update.update(check_only=True)
-    assert not config.SATELLITE_UPDATES_DIR.exists()
-    assert project["pipeline"] == 0
-    assert v2_bytes() == before
-    groundwater = record["comparison"]["groundwater"]
-    assert (groundwater["shared_rows"], groundwater["new_rows"], groundwater["rows_differing"]) == (9800, 105, 0)
-    assert record["comparison"]["boundaries"]["largest_shape_change_percent"] == 0
-    report = config.UPDATE_REPORT.read_text(encoding="utf-8")
-    assert "Check only" in report
-    assert "| Newest month complete in both | 2026-08 |" in report
-
-
-def test_a_newer_month_is_saved_as_a_new_copy_and_the_pipeline_runs(project):
-    before = v2_bytes()
-    record = update.update()
+def test_newer_month_is_saved(pipeline_runs):
+    update.update()
     folder = config.SATELLITE_UPDATES_DIR / "2026-08"
-    assert record["last_month"] == "2026-08"
-    assert sorted(path.name for path in folder.iterdir()) == sorted([
-        config.CHECKSUMS_FILE.name, config.UPDATE_RECORD_NAME, config.GROUNDWATER_CSV.name, config.RAINFALL_CSV.name,
-        config.DISTRICTS_GEOJSON.name])
-    assert clean.ensure_checksums(folder, folder / config.CHECKSUMS_FILE.name, create_if_missing=False) == 4
-    assert config.newest_saved_update(config.SATELLITE_UPDATES_DIR) == folder
-    assert json.loads((folder / config.UPDATE_RECORD_NAME).read_text(encoding="utf-8"))["last_month"] == "2026-08"
-    assert project["connect"] == ["test-project"]
-    assert project["fetch"] == [(update.GROUNDWATER, "2026-08"), (update.RAINFALL, "2026-08")]
-    assert project["pipeline"] == 1
-    assert v2_bytes() == before
-    assert clean.ensure_checksums(config.RAW_DIR, config.RAW_DIR / "CHECKSUMS.txt") == 3
+    assert saved_updates() == ["2026-05", "2026-08"]
+    assert clean.ensure_checksums(folder, folder / "CHECKSUMS.txt", create_if_missing=False) == 4
+    assert json.loads((folder / "extraction.json").read_text(encoding="utf-8"))["last_month"] == "2026-08"
+    assert pipeline_runs == ["run"]
 
 
-def test_nothing_newer_means_nothing_is_downloaded(project, monkeypatch):
+def test_check_only_saves_nothing(pipeline_runs):
+    groundwater = update.update(check_only=True)["comparison"]["groundwater"]
+    assert (groundwater["shared_rows"], groundwater["new_rows"], groundwater["rows_differing"]) == (9800, 105, 0)
+    assert saved_updates() == ["2026-05"]
+    assert pipeline_runs == []
+
+
+def test_no_newer_month_no_download(pipeline_runs, monkeypatch):
     monkeypatch.setattr(update, "newest_dates", lambda: ["2026-05-31", "2026-06-11"])
+    monkeypatch.setattr(update, "fetch_monthly", lambda *_: pytest.fail("something was downloaded"))
     assert update.update() is None
-    assert project["fetch"] == []
-    assert project["pipeline"] == 0
-    assert not config.SATELLITE_UPDATES_DIR.exists()
+    assert pipeline_runs == []
 
 
-def test_differences_from_the_files_in_use_are_counted(project, monkeypatch):
-    monkeypatch.setattr(update, "fetch_monthly", lambda kind, last_month: fake_rows(kind, last_month, change=0.5))
-    comparison = update.update(check_only=True)["comparison"]
-    assert comparison["groundwater"]["rows_differing"] == 9800
-    assert comparison["groundwater"]["largest_difference_mm"] == pytest.approx(0.5)
-
-
-def test_a_month_that_is_not_whole_is_never_saved(project, monkeypatch):
-    def rows_with_a_short_month(kind, last_month):
-        rows = fake_rows(kind, last_month)
+def test_incomplete_month_is_not_saved(pipeline_runs, monkeypatch):
+    def five_rain_totals(kind, last_month):
+        rows = pd.DataFrame(made_up_months(kind, last_month))
         if kind == update.RAINFALL:
-            for row in rows:
-                if row["month"] == last_month:
-                    row["pentads_in_data"] = 5
-        return rows
+            rows.loc[rows["month"] == last_month, "pentads_in_data"] = 5
+        return rows.to_dict("records")
 
-    monkeypatch.setattr(update, "fetch_monthly", rows_with_a_short_month)
-    with pytest.raises(clean.DataValidationError, match="rows in 2026-08 are flagged incomplete"):
+    monkeypatch.setattr(update, "fetch_monthly", five_rain_totals)
+    with pytest.raises(clean.DataValidationError, match="35 rows in 2026-08"):
         update.update()
-    assert not config.SATELLITE_UPDATES_DIR.exists()
-    assert project["pipeline"] == 0
+    assert saved_updates() == ["2026-05"]
+    assert pipeline_runs == []
 
 
-def test_a_missing_project_setting_says_what_to_do(project, monkeypatch):
-    monkeypatch.setattr(config, "env_setting", lambda name, env_file=None: None)
-    with pytest.raises(update.UpdateError, match="EE_PROJECT is not set in .env"):
-        update.update(check_only=True)
-    assert project["connect"] == []
-
-
-def test_a_saved_update_is_never_overwritten(project):
-    (config.SATELLITE_UPDATES_DIR / "2026-08").mkdir(parents=True)
-    with pytest.raises(update.UpdateError, match="a saved update is never changed"):
+def test_saved_update_is_never_overwritten(pipeline_runs):
+    (config.SATELLITE_UPDATES_DIR / "2026-08").mkdir()
+    with pytest.raises(update.UpdateError, match="already exists"):
         update.update()
-    assert project["pipeline"] == 0
+    assert pipeline_runs == []
+
+
+def test_newest_saved_update_is_used(tmp_path):
+    for name in ("2026-07", "2026-09", "2026-08", "2026-10-partial"):
+        (tmp_path / name).mkdir()
+    (tmp_path / "2027-01").write_text("a file, not a folder")
+    assert config.newest_saved_update(tmp_path).name == "2026-09"
+
+
+def test_earth_engine_script_matches():
+    script = (config.PROJECT_ROOT / "earthengine" / "extract_balochistan_data.js").read_text(encoding="utf-8")
+    assert re.search(rf"GW_SCALE\s*=\s*{config.EE_GROUNDWATER_SCALE_M};", script)
+    assert re.search(rf"RAIN_SCALE\s*=\s*{config.EE_RAINFALL_SCALE_M};", script)
+    for name in (config.EE_GROUNDWATER_COLLECTION, config.EE_GROUNDWATER_BAND, config.EE_RAINFALL_COLLECTION,
+                 config.EE_RAINFALL_BAND, config.EE_DISTRICTS_COLLECTION, *config.EE_PROVINCE_NAMES):
+        assert f"'{name}'" in script

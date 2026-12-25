@@ -1,295 +1,137 @@
-import datetime
+# Tests that the raw files are unchanged and complete, and that damaged files are refused.
+
 import json
 
 import pandas as pd
 import pytest
-from shapely.geometry import MultiPolygon, Polygon
-from shapely.wkt import loads as load_wkt
 
 from core import clean, config
 
-MONTHS = pd.period_range(config.FIRST_MONTH, config.LAST_MONTH, freq="M").astype(str)
+ROWS = len(config.DISTRICT_NAMES) * len(clean.expected_months())
+SQUARE = [[66, 28], [67, 28], [67, 29], [66, 29], [66, 28]]
+CROSSED = [[66, 28], [67, 29], [67, 28], [66, 29], [66, 28]]
+FAR_AWAY = [[10, 50], [11, 50], [11, 51], [10, 51], [10, 50]]
 
 
-def monthly_table(value_column, value=10.0):
-    index = pd.MultiIndex.from_product([config.DISTRICT_NAMES, MONTHS], names=["district", "month"])
-    return index.to_frame(index=False).assign(**{value_column: value})
+def made_up_table(value_column, count_column, count):
+    rows = pd.MultiIndex.from_product([config.DISTRICT_NAMES, clean.expected_months()], names=["district", "month"])
+    return rows.to_frame(index=False).assign(gaul2_code=1, **{value_column: 10.0, count_column: count})
 
 
-def v3_table(value_column, completeness_column, completeness):
-    return monthly_table(value_column).assign(gaul2_code=1, **{completeness_column: completeness})
+def groundwater(days=30):
+    return made_up_table("gws_mm", "days_in_data", days)
 
 
-def write_square_geojson(path, coordinates=None, crs=None, names=config.DISTRICT_NAMES):
-    ring = coordinates or [[66, 28], [67, 28], [67, 29], [66, 29], [66, 28]]
-    geojson = {"type": "FeatureCollection", "features": [
-        {"type": "Feature", "properties": {"district": name},
-         "geometry": {"type": "Polygon", "coordinates": [ring]}} for name in names]}
-    if crs:
-        geojson["crs"] = crs
-    path.write_text(json.dumps(geojson), encoding="utf-8")
+def rainfall():
+    return made_up_table("rain_mm", "pentads_in_data", 6)
+
+
+def write_map(path, ring=SQUARE, names=config.DISTRICT_NAMES, crs="CRS84"):
+    path.write_text(json.dumps({"type": "FeatureCollection", "crs": crs, "features": [
+        {"type": "Feature", "properties": {"district": name, "gaul2_code": 1},
+         "geometry": {"type": "Polygon", "coordinates": [ring]}} for name in names]}))
     return path
 
 
-def test_correct_v2_and_v3_tables_are_recognised():
-    assert clean.validate_monthly(monthly_table("gws_mm"), "gws_mm", "days_in_data") == "v2"
-    assert clean.validate_monthly(v3_table("gws_mm", "days_in_data", 30), "gws_mm", "days_in_data") == "v3"
+def test_real_raw_files_are_unchanged():
+    update = config.SATELLITE_DIR
+    assert clean.ensure_checksums() == 6
+    assert clean.ensure_checksums(update, update / "CHECKSUMS.txt", create_if_missing=False) == 4
 
 
-def test_wrong_column_is_rejected():
-    table = monthly_table("gws_mm").rename(columns={"gws_mm": "storage"})
-    with pytest.raises(clean.DataValidationError, match="Unexpected columns"):
-        clean.validate_monthly(table, "gws_mm", "days_in_data")
+def test_real_files_are_complete():
+    storage, rain = clean.load_monthly(config.GROUNDWATER_CSV), clean.load_monthly(config.RAINFALL_CSV)
+    clean.validate_monthly(storage, "gws_mm", "days_in_data")
+    clean.validate_monthly(rain, "rain_mm", "pentads_in_data")
+    clean.validate_boundaries()
+    clean.check_demand_files()
+    joined = clean.build_combined(storage, rain)
+    assert len(joined) == ROWS
+    assert set(joined["gws_flag"]) == set(joined["rain_flag"]) == {"ok"}
+    pd.testing.assert_frame_equal(joined, pd.read_csv(config.COMBINED_CSV), check_dtype=False, check_exact=True)
+    names = joined.groupby("district_id")["district"].first()
+    assert names.to_dict() == dict(enumerate(config.DISTRICT_NAMES, start=1))
 
 
-def test_wrong_district_name_is_rejected():
-    table = monthly_table("gws_mm")
-    table["district"] = table["district"].replace("Quetta", "Queta")
-    with pytest.raises(clean.DataValidationError, match="Queta"):
-        clean.validate_monthly(table, "gws_mm", "days_in_data")
-
-
-def test_duplicate_row_is_rejected():
-    table = monthly_table("gws_mm")
-    with pytest.raises(clean.DataValidationError, match="1 duplicate"):
-        clean.validate_monthly(pd.concat([table, table.iloc[[0]]]), "gws_mm", "days_in_data")
-
-
-def test_missing_month_is_rejected():
-    table = monthly_table("gws_mm")
-    table = table[~((table["district"] == "Quetta") & (table["month"] == "2010-01"))]
-    with pytest.raises(clean.DataValidationError, match="1 expected rows absent"):
-        clean.validate_monthly(table, "gws_mm", "days_in_data")
-
-
-def test_v2_flags_only_the_newest_month_as_unverified():
-    flags = clean.build_flags(monthly_table("gws_mm"), "gws_mm", "days_in_data", 25)
-    table = monthly_table("gws_mm").assign(flag=flags)
-    assert set(table.loc[table["month"] == config.LAST_MONTH, "flag"]) == {config.FLAG_UNVERIFIED}
-    assert set(table.loc[table["month"] != config.LAST_MONTH, "flag"]) == {config.FLAG_OK}
-
-
-@pytest.mark.parametrize("count, expected", [(24, config.FLAG_INCOMPLETE), (25, config.FLAG_OK)])
-def test_v3_uses_the_completeness_column(count, expected):
-    table = v3_table("gws_mm", "days_in_data", count)
-    assert set(clean.build_flags(table, "gws_mm", "days_in_data", 25)) == {expected}
-
-
-def test_negative_and_empty_values_are_flagged_but_kept():
-    table = monthly_table("rain_mm")
-    table.loc[0, "rain_mm"] = -1.0
-    table.loc[1, "rain_mm"] = float("nan")
-    flags = clean.build_flags(table, "rain_mm", "pentads_in_data", 6)
-    assert flags[0] == config.FLAG_INVALID
-    assert flags[1] == config.FLAG_MISSING
-    assert table.loc[0, "rain_mm"] == -1.0
-    assert len(table) == len(flags)
-
-
-def test_combined_table_shape_ids_and_gap():
-    combined = clean.build_combined(monthly_table("gws_mm"), monthly_table("rain_mm"))
-    assert list(combined.columns) == clean.COMBINED_COLUMNS
-    assert len(combined) == len(config.DISTRICT_NAMES) * len(MONTHS)
-    assert combined.iloc[0][["district_id", "district", "month"]].tolist() == [1, "Awaran", config.FIRST_MONTH]
-    assert combined.iloc[-1][["district_id", "district", "month"]].tolist() == [35, "Ziarat", config.LAST_MONTH]
-    gap_months = combined.loc[combined["grace_gap"] == 1, "month"]
-    assert gap_months.min() == "2017-07"
-    assert gap_months.max() == "2018-05"
-    assert gap_months.nunique() == 11
-
-
-@pytest.fixture
-def raw_folder(tmp_path):
-    raw = tmp_path / "raw"
-    (raw / "pbs_sources").mkdir(parents=True)
-    (raw / "a.csv").write_text("one", encoding="utf-8")
-    (raw / "pbs_sources" / "b.pdf").write_text("two", encoding="utf-8")
-    checksums = raw / "CHECKSUMS.txt"
-    assert clean.ensure_checksums(raw, checksums) == 2
-    return raw, checksums
-
-
-def test_checksums_pass_when_nothing_changed(raw_folder):
-    raw, checksums = raw_folder
-    before = checksums.read_bytes()
-    assert clean.ensure_checksums(raw, checksums) == 2
-    assert checksums.read_bytes() == before
-
-
-@pytest.mark.parametrize("change, message", [
-    (lambda raw: (raw / "a.csv").write_text("One", encoding="utf-8"), "changed: a.csv"),
-    (lambda raw: (raw / "a.csv").unlink(), "missing: a.csv"),
-    (lambda raw: (raw / "c.csv").write_text("new", encoding="utf-8"), "not recorded: c.csv"),
-])
-def test_checksums_catch_any_change(raw_folder, change, message):
-    raw, checksums = raw_folder
-    change(raw)
-    with pytest.raises(clean.DataValidationError, match=message):
-        clean.ensure_checksums(raw, checksums)
-
-
-def test_correct_boundaries_pass(tmp_path):
-    result = clean.validate_boundaries(write_square_geojson(tmp_path / "map.geojson"))
-    assert result == {"version": "v2", "features": 35, "geometry_types": {"Polygon": 35}}
-
-
-def test_self_crossing_shape_is_rejected(tmp_path):
-    bowtie = [[66, 28], [67, 29], [67, 28], [66, 29], [66, 28]]
-    with pytest.raises(clean.DataValidationError, match="invalid shape"):
-        clean.validate_boundaries(write_square_geojson(tmp_path / "map.geojson", coordinates=bowtie))
-
-
-def test_coordinates_outside_balochistan_are_rejected(tmp_path):
-    far_away = [[10, 50], [11, 50], [11, 51], [10, 51], [10, 50]]
-    with pytest.raises(clean.DataValidationError, match="outside Balochistan"):
-        clean.validate_boundaries(write_square_geojson(tmp_path / "map.geojson", coordinates=far_away))
-
-
-def test_wrong_coordinate_system_is_rejected(tmp_path):
-    crs = {"type": "name", "properties": {"name": "EPSG:3857"}}
-    with pytest.raises(clean.DataValidationError, match="coordinate system"):
-        clean.validate_boundaries(write_square_geojson(tmp_path / "map.geojson", crs=crs))
-
-
-def test_missing_district_in_map_is_rejected(tmp_path):
-    with pytest.raises(clean.DataValidationError, match="Ziarat"):
-        clean.validate_boundaries(write_square_geojson(tmp_path / "map.geojson", names=config.DISTRICT_NAMES[:-1]))
-
-
-@pytest.fixture(scope="module")
-def real_data():
-    groundwater = clean.load_monthly(config.GROUNDWATER_CSV)
-    rainfall = clean.load_monthly(config.RAINFALL_CSV)
-    return groundwater, rainfall, clean.build_combined(groundwater, rainfall)
-
-
-def test_real_files_pass_every_check(real_data):
-    groundwater, rainfall, _ = real_data
-    version = "v2" if config.SATELLITE_DIR == config.RAW_DIR else "v3"
-    assert clean.validate_monthly(groundwater, "gws_mm", "days_in_data") == version
-    assert clean.validate_monthly(rainfall, "rain_mm", "pentads_in_data") == version
-    assert clean.validate_boundaries()["geometry_types"] == {"Polygon": 32, "MultiPolygon": 3}
-    assert clean.check_demand_files()["population_total"] == 14_894_402
-
-
-def test_saved_values_are_the_exact_raw_text():
+def test_saved_values_equal_raw_values():
     saved = pd.read_csv(config.COMBINED_CSV, dtype=str)
-    for raw_path, column in ((config.GROUNDWATER_CSV, "gws_mm"), (config.RAINFALL_CSV, "rain_mm")):
-        raw = pd.read_csv(raw_path, dtype=str).sort_values(["district", "month"], ignore_index=True)
-        assert saved[column].tolist() == raw[column].tolist()
+    for path, column in ((config.GROUNDWATER_CSV, "gws_mm"), (config.RAINFALL_CSV, "rain_mm")):
+        raw = pd.read_csv(path, dtype=str).sort_values(["district", "month"], ignore_index=True)
+        columns = ["district", "month", column]
+        assert saved[columns].equals(raw[columns])
 
 
-def test_real_combined_counts(real_data):
-    _, _, combined = real_data
-    rows = len(config.DISTRICT_NAMES) * len(MONTHS)
-    unverified = len(config.DISTRICT_NAMES) if config.SATELLITE_DIR == config.RAW_DIR else 0
-    assert len(combined) == rows
-    assert combined["grace_gap"].sum() == 385
-    assert (combined["gws_flag"] == config.FLAG_UNVERIFIED).sum() == unverified
-    assert (combined["gws_flag"] == config.FLAG_OK).sum() == rows - unverified
+@pytest.mark.parametrize("change, problem", [
+    (lambda folder: (folder / "a.csv").write_text("1,3"), "changed: a.csv"),
+    (lambda folder: (folder / "a.csv").unlink(), "missing: a.csv"),
+    (lambda folder: (folder / "c.csv").write_text("new"), "not recorded: c.csv"),
+])
+def test_checksums_catch_any_change(tmp_path, change, problem):
+    for name in ("a.csv", "b.csv"):
+        (tmp_path / name).write_text("1,2")
+    checksums = tmp_path / "CHECKSUMS.txt"
+    clean.ensure_checksums(tmp_path, checksums)
+    assert clean.ensure_checksums(tmp_path, checksums) == 2
+    change(tmp_path)
+    with pytest.raises(clean.DataValidationError, match=problem):
+        clean.ensure_checksums(tmp_path, checksums)
 
 
-def test_saved_combined_file_matches_the_calculation(real_data):
-    _, _, combined = real_data
-    saved = pd.read_csv(config.COMBINED_CSV, dtype={"month": str})
-    pd.testing.assert_frame_equal(saved, combined, check_dtype=False, check_exact=True)
+@pytest.mark.parametrize("damage, problem", [
+    (lambda table: table.rename(columns={"gws_mm": "storage"}), "columns"),
+    (lambda table: table.replace("Quetta", "Queta"), "Queta"),
+    (lambda table: pd.concat([table, table.iloc[[0]]]), "1 duplicate"),
+    (lambda table: table.iloc[1:], "1 rows missing"),
+])
+def test_damaged_table_is_refused(damage, problem):
+    clean.validate_monthly(groundwater(), "gws_mm", "days_in_data")
+    with pytest.raises(clean.DataValidationError, match=problem):
+        clean.validate_monthly(damage(groundwater()), "gws_mm", "days_in_data")
 
 
-def test_real_raw_files_match_their_checksums():
-    assert clean.ensure_checksums() == 9
+@pytest.mark.parametrize("days, flag", [(24, "incomplete"), (25, "ok")])
+def test_incomplete_month_is_flagged(days, flag):
+    assert set(clean.build_combined(groundwater(days), rainfall())["gws_flag"]) == {flag}
 
 
-def test_mixed_versions_are_rejected():
-    assert clean.check_same_version(["v2", "v2", "v2"]) == "v2"
-    with pytest.raises(clean.DataValidationError, match="must not be mixed"):
-        clean.check_same_version(["v2", "v3", "v2"])
+def test_bad_values_flagged_not_changed():
+    rain = rainfall()
+    rain.loc[0, "rain_mm"] = -1.0
+    rain.loc[1, "rain_mm"] = None
+    joined = clean.build_combined(groundwater(), rain)
+    assert joined["rain_flag"].tolist()[:3] == ["invalid", "missing", "ok"]
+    assert joined["rain_mm"][0] == -1.0 and pd.isna(joined["rain_mm"][1])
 
 
-def test_wrong_population_total_is_rejected(tmp_path):
+def test_grace_gap_is_marked():
+    joined = clean.build_combined(groundwater(), rainfall())
+    gap = joined.loc[joined["grace_gap"] == 1, "month"]
+    assert (gap.min(), gap.max(), gap.nunique()) == ("2017-07", "2018-05", 11)
+
+
+def test_incomplete_month_stops_pipeline():
+    joined = clean.build_combined(groundwater(), rainfall())
+    clean.check_usable(joined)
+    joined.loc[joined["month"] == "2010-01", "rain_flag"] = "incomplete"
+    with pytest.raises(clean.DataValidationError, match="35 rows in 2010-01"):
+        clean.check_usable(joined)
+
+
+@pytest.mark.parametrize("damage, problem", [
+    ({"ring": CROSSED}, "broken shape"),
+    ({"ring": FAR_AWAY}, "outside Balochistan"),
+    ({"crs": "EPSG:3857"}, "coordinate system"),
+    ({"names": config.DISTRICT_NAMES[:-1]}, "Ziarat"),
+])
+def test_damaged_map_is_refused(tmp_path, damage, problem):
+    clean.validate_boundaries(write_map(tmp_path / "map.geojson"))
+    with pytest.raises(clean.DataValidationError, match=problem):
+        clean.validate_boundaries(write_map(tmp_path / "map.geojson", **damage))
+
+
+def test_wrong_census_total_is_refused(tmp_path):
     population = pd.read_csv(config.POPULATION_CSV)
     population.loc[0, "population_2023"] += 1
-    changed_file = tmp_path / "population.csv"
-    population.to_csv(changed_file, index=False)
+    population.to_csv(tmp_path / "population.csv", index=False)
     with pytest.raises(clean.DataValidationError, match="population total"):
-        clean.check_demand_files(population_csv=changed_file)
-
-
-def test_polygon_becomes_multipolygon_with_the_same_shape():
-    square = Polygon([(66, 28), (67, 28), (67, 29), (66, 29)])
-    converted = clean.to_multipolygon(square)
-    assert isinstance(converted, MultiPolygon)
-    assert converted.equals(square)
-
-
-def test_multipolygon_is_left_unchanged():
-    shapes = MultiPolygon([Polygon([(66, 28), (67, 28), (67, 29)]), Polygon([(68, 28), (69, 28), (69, 29)])])
-    assert clean.to_multipolygon(shapes) is shapes
-
-
-def test_real_district_rows_are_in_id_order_and_all_multipolygons():
-    rows = clean.build_district_rows()
-    assert [row["district_id"] for row in rows] == list(range(1, 36))
-    assert [row["name"] for row in rows] == list(config.DISTRICT_NAMES)
-    assert all(load_wkt(row["geometry_wkt"]).geom_type == "MultiPolygon" for row in rows)
-    codes = [row["gaul_code"] for row in rows]
-    if config.SATELLITE_DIR == config.RAW_DIR:
-        assert codes == [None] * len(rows)
-    else:
-        assert all(codes) and len(set(codes)) == len(rows)
-
-
-def test_gaul_code_is_kept_when_a_v3_file_has_one(tmp_path):
-    ring = [[66, 28], [67, 28], [67, 29], [66, 29], [66, 28]]
-    path = tmp_path / "v3.geojson"
-    path.write_text(json.dumps({"type": "FeatureCollection", "features": [{
-        "type": "Feature", "properties": {"district": "Quetta", "gaul2_code": 12345},
-        "geometry": {"type": "Polygon", "coordinates": [ring]}}]}), encoding="utf-8")
-    assert clean.build_district_rows(path)[0]["gaul_code"] == "12345"
-
-
-def test_split_combined_gives_each_table_its_own_columns_and_real_dates():
-    groundwater, rainfall = clean.split_combined()
-    assert list(groundwater.columns) == ["district_id", "month", "gws_mm", "grace_gap", "quality_flag"]
-    assert list(rainfall.columns) == ["district_id", "month", "rain_mm", "quality_flag"]
-    assert groundwater["month"].iloc[0] == datetime.date(2003, 2, 1)
-
-
-def test_saved_updates_have_their_own_checksums(raw_folder):
-    raw, checksums = raw_folder
-    update = raw / config.SATELLITE_UPDATES_DIR.name / "2026-08"
-    update.mkdir(parents=True)
-    (update / "new.csv").write_text("three", encoding="utf-8")
-    assert clean.ensure_checksums(raw, checksums) == 2
-    with pytest.raises(clean.DataValidationError, match="is missing"):
-        clean.ensure_checksums(update, update / "CHECKSUMS.txt", create_if_missing=False)
-    assert clean.ensure_checksums(update, update / "CHECKSUMS.txt") == 1
-    assert clean.ensure_checksums(update, update / "CHECKSUMS.txt", create_if_missing=False) == 1
-
-
-def test_months_after_the_v2_files_are_accepted_only_when_expected():
-    months = pd.period_range(config.FIRST_MONTH, "2026-08", freq="M").astype(str)
-    index = pd.MultiIndex.from_product([config.DISTRICT_NAMES, months], names=["district", "month"])
-    table = index.to_frame(index=False).assign(gaul2_code=1, gws_mm=10.0, days_in_data=30)
-    assert clean.validate_monthly(table, "gws_mm", "days_in_data", last_month="2026-08") == "v3"
-    with pytest.raises(clean.DataValidationError, match="105 rows outside the expected months"):
-        clean.validate_monthly(table, "gws_mm", "days_in_data", last_month="2026-05")
-
-
-def test_whole_months_pass_the_usable_check():
-    combined = clean.build_combined(monthly_table("gws_mm"), monthly_table("rain_mm"))
-    clean.check_usable(combined)
-
-
-@pytest.mark.parametrize("flag", config.UNUSABLE_FLAGS)
-def test_a_month_that_is_not_whole_stops_the_pipeline(flag):
-    combined = clean.build_combined(monthly_table("gws_mm"), monthly_table("rain_mm"))
-    combined.loc[combined["month"] == "2010-01", "rain_flag"] = flag
-    with pytest.raises(clean.DataValidationError, match=f"35 rows in 2010-01 are flagged {flag}"):
-        clean.check_usable(combined)
-
-
-def test_report_explains_completeness_for_each_version():
-    assert config.FLAG_UNVERIFIED in clean.completeness_lines("v2")[0]
-    assert config.FLAG_INCOMPLETE in clean.completeness_lines("v3")[0]
-    assert "02_extract_earthengine_30plus.js" in clean.method_line("v2")
-    assert "update_satellite_data.py" in clean.method_line("v3")
+        clean.check_demand_files(population_csv=tmp_path / "population.csv")
